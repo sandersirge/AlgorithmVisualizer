@@ -1,0 +1,48 @@
+#pragma once
+
+#include <cstdint>
+
+// One step of an algorithm. Algorithms are coroutines that co_yield events; the player applies
+// them to a visual state one by one and can undo them again, so every event that changes the
+// state also stores what it overwrote (the "old" field).
+enum class EventType : std::uint8_t {
+	// Sorting
+	Compare,    // a and b were compared (see the Operand flags); value = sign of a - b (-1, 0, 1)
+	Swap,       // values[a] <-> values[b]
+	Set,        // values[a] = value (old = previous value)
+	AuxSet,     // aux[a] = value (old = previous value)
+	MarkSorted, // a is in its final place (old = previous mark)
+	Pivot,      // the pivot is now index a (-1 = none; old = previous pivot)
+	Range,      // the algorithm works on [a, b] (-1 = whole array; old = previous range, packed)
+	// Any algorithm
+	Message, // a = index into the tracer's message list (shown in the info panel)
+};
+
+// Flags for Compare: which array each side refers to
+namespace operand {
+inline constexpr std::uint8_t AUX_A = 1;   // a is an index into aux, not values
+inline constexpr std::uint8_t AUX_B = 2;   // b is an index into aux
+inline constexpr std::uint8_t CONST_B = 4; // b is not an index: the compared value is in "old"
+} // namespace operand
+
+struct Event {
+	EventType type = EventType::Message;
+	std::uint8_t flags = 0;
+	int a = -1;
+	int b = -1;
+	int line = -1; // pseudocode line to highlight (0-based), -1 = none
+	long long value = 0;
+	long long old = 0;
+};
+
+// Two ints in one long long (for undoing a Range event)
+constexpr long long packPair(int first, int second) {
+	return static_cast<long long>((static_cast<unsigned long long>(static_cast<unsigned>(first)) << 32) |
+	                              static_cast<unsigned>(second));
+}
+constexpr int pairFirst(long long packed) {
+	return static_cast<int>(static_cast<unsigned>(static_cast<unsigned long long>(packed) >> 32));
+}
+constexpr int pairSecond(long long packed) {
+	return static_cast<int>(static_cast<unsigned>(static_cast<unsigned long long>(packed) & 0xffffffffULL));
+}

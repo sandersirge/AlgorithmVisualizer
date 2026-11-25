@@ -1,0 +1,34 @@
+#pragma once
+
+#include "core/event.hpp"
+#include "core/generator.hpp"
+#include "core/sort_tracer.hpp"
+
+#include <span>
+#include <string_view>
+#include <vector>
+
+struct Complexity {
+	std::string_view best;
+	std::string_view average;
+	std::string_view worst;
+	std::string_view space;
+};
+
+// Everything the app shows about a sorting algorithm, and the algorithm itself
+struct SortAlgorithm {
+	std::string_view id;   // stable identifier used by the tests, e.g. "bubble"
+	std::string_view name; // shown in the app
+	std::string_view description;
+	std::vector<std::string_view> pseudocode; // Event::line indexes into this
+	Complexity complexity;
+	bool stable = false;
+	bool inPlace = true;
+	bool usesAux = false; // shows the helper array under the bars
+	int maxSize = 300;    // largest input the app offers (keeps slow algorithms watchable)
+	Generator<Event> (*run)(SortTracer&) = nullptr;
+};
+
+// All sorting algorithms in the order the app lists them
+std::span<const SortAlgorithm> sortAlgorithms();
+const SortAlgorithm* findSort(std::string_view id);

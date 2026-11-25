@@ -1,0 +1,67 @@
+#pragma once
+
+#include "core/event.hpp"
+
+#include <string>
+#include <vector>
+
+// The data a sorting algorithm works on. Every method does the operation on the tracer's own copy
+// of the array and returns the matching event, which the algorithm passes on with co_yield:
+//
+//     co_yield t.compare(j, j + 1, LINE_COMPARE);
+//     if (t.greater()) {
+//         co_yield t.swap(j, j + 1, LINE_SWAP);
+//     }
+//
+// Comparisons use key(value) = value / keyDivisor. The app uses keyDivisor 1; the tests store
+// "key * 1000 + original index" with keyDivisor 1000 to check that stable sorts keep equal keys
+// in their original order. Non-comparison sorts (counting, radix, bucket) read digits from key().
+class SortTracer {
+public:
+	explicit SortTracer(std::vector<int> input, int keyDivisor = 1);
+
+	int size() const { return static_cast<int>(values_.size()); }
+	int at(int i) const { return values_[static_cast<size_t>(i)]; }
+	int auxAt(int i) const { return aux_[static_cast<size_t>(i)]; }
+	int key(int value) const { return value / keyDivisor_; }
+	int keyAt(int i) const { return key(at(i)); }
+	// Largest key in the input (counting/radix/bucket sorts size their buckets with it)
+	int maxKey() const { return maxKey_; }
+	bool isSorted(int i) const { return sorted_[static_cast<size_t>(i)] != 0; }
+	int pivotIndex() const { return pivot_; }
+	int rangeLo() const { return rangeLo_; }
+	const std::vector<int>& values() const { return values_; }
+	const std::vector<int>& aux() const { return aux_; }
+	const std::vector<std::string>& messages() const { return messages_; }
+
+	// Three-way comparisons. The result is kept for less()/greater()/equal().
+	Event compare(int i, int j, int line);          // values[i] vs values[j]
+	Event compareAux(int i, int j, int line);       // aux[i] vs aux[j]
+	Event compareValue(int i, int value, int line); // values[i] vs a value the algorithm holds
+	bool less() const { return result_ < 0; }
+	bool greater() const { return result_ > 0; }
+	bool equal() const { return result_ == 0; }
+	bool lessOrEqual() const { return result_ <= 0; }
+
+	Event swap(int i, int j, int line);
+	Event set(int i, int value, int line);
+	Event setAux(int i, int value, int line);
+	Event markSorted(int i, int line);
+	Event pivot(int i, int line);
+	Event range(int lo, int hi, int line);
+	Event message(std::string text, int line = -1);
+
+private:
+	Event compareKeys(int left, int right, Event event);
+
+	std::vector<int> values_;
+	std::vector<int> aux_;
+	std::vector<std::uint8_t> sorted_;
+	std::vector<std::string> messages_;
+	int keyDivisor_;
+	int maxKey_ = 0;
+	int result_ = 0;
+	int pivot_ = -1;
+	int rangeLo_ = -1;
+	int rangeHi_ = -1;
+};

@@ -1,0 +1,132 @@
+name: Package
+
+# Builds a ready-to-run download of the app for Windows, Linux and macOS.
+# SFML (and FreeType) are downloaded and linked statically, so the archives need no installed
+# SFML; on Windows the compiler runtime is linked in as well, so algoviz.exe has no DLLs next to it.
+#
+# Runs by hand (Actions -> Package -> Run workflow), when this file changes, and from the Release
+# workflow, which attaches the archives to a GitHub release.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version in the archive names (default: short commit hash)"
+        required: false
+        type: string
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+  push:
+    branches: [master, main]
+    paths: [".github/workflows/package.yml"]
+
+env:
+  # Release build; SFML always downloaded and built statically (even where it is installed)
+  CMAKE_OPTIONS: >-
+    -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF
+    -DALGOVIZ_FETCH_SFML=ON -DCMAKE_DISABLE_FIND_PACKAGE_SFML=ON
+
+jobs:
+  package:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows x64
+            runner: windows-latest
+            platform: windows-x64
+            shell: msys2 {0}
+          # Built on the oldest supported Ubuntu, so the binary also runs on newer systems
+          - name: Linux x64
+            runner: ubuntu-24.04
+            platform: linux-x64
+            shell: bash
+          - name: macOS arm64
+            runner: macos-latest
+            platform: macos-arm64
+            shell: bash
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install build tools (Windows)
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: git zip
+          pacboy: gcc:p cmake:p ninja:p
+
+      - name: Install build tools (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake ninja-build \
+            libxrandr-dev libxcursor-dev libxi-dev libudev-dev libfreetype-dev \
+            libgl1-mesa-dev libegl1-mesa-dev
+
+      - name: Install build tools (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ninja
+
+      - name: Version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          version="${VERSION:-${GITHUB_SHA::7}}"
+          echo "PACKAGE=algorithm-visualizer-$version-${{ matrix.platform }}" >> "$GITHUB_ENV"
+
+      - name: Configure
+        run: |
+          extra=""
+          case "${{ runner.os }}" in
+            Windows) extra="-DCMAKE_EXE_LINKER_FLAGS=-static" ;;
+            macOS) extra="-DCMAKE_OSX_DEPLOYMENT_TARGET=13.3" ;;
+          esac
+          cmake -S . -B build -G Ninja $CMAKE_OPTIONS $extra
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Check the app's dependencies
+        run: |
+          case "${{ runner.os }}" in
+            Windows)
+              ldd build/bin/algoviz.exe
+              # Only Windows' own DLLs may remain
+              if ldd build/bin/algoviz.exe | grep -iv '/windows/' | grep -q '=>'; then
+                echo "::error::algoviz.exe needs DLLs that are not part of Windows"; exit 1
+              fi ;;
+            Linux) ldd build/bin/algoviz; ! ldd build/bin/algoviz | grep -iq sfml ;;
+            macOS) otool -L build/bin/algoviz; ! otool -L build/bin/algoviz | grep -iq -e sfml -e homebrew ;;
+          esac
+
+      - name: Make the archive
+        run: |
+          mkdir -p "dist/$PACKAGE"
+          cp build/bin/algoviz* README.md "dist/$PACKAGE/"
+          rm -f "dist/$PACKAGE"/*.dll
+          cd dist
+          if [ "${{ runner.os }}" = Linux ]; then
+            tar -czf "$PACKAGE.tar.gz" "$PACKAGE"
+          else
+            zip -r "$PACKAGE.zip" "$PACKAGE"
+          fi
+          ls -l
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.PACKAGE }}
+          path: dist/${{ env.PACKAGE }}.*
+          if-no-files-found: error

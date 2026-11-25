@@ -3,6 +3,7 @@
 #include "core/random.hpp"
 #include "gui/playback.hpp"
 #include "gui/theme.hpp"
+#include "gui/ui.hpp"
 
 #include <SFML/Graphics/RectangleShape.hpp>
 #include <SFML/Graphics/VertexArray.hpp>
@@ -21,16 +22,6 @@ sf::Color mix(sf::Color a, sf::Color b, float t) {
 		    std::lround(static_cast<float>(x) + (static_cast<float>(y) - x) * t));
 	};
 	return {lerp(a.r, b.r), lerp(a.g, b.g), lerp(a.b, b.b)};
-}
-
-ImVec4 toImGui(sf::Color color) {
-	return {color.r / 255.f, color.g / 255.f, color.b / 255.f, 1.f};
-}
-
-void legend(sf::Color color, const char* label) {
-	ImGui::ColorButton(label, toImGui(color), ImGuiColorEditFlags_NoTooltip, ImVec2{14.f, 14.f});
-	ImGui::SameLine();
-	ImGui::TextUnformatted(label);
 }
 
 void addQuad(sf::VertexArray& vertices, sf::FloatRect rect, sf::Color color) {
@@ -181,7 +172,7 @@ void GridMode::mouseEvent(const sf::Event& event, sf::Vector2f mouse, sf::FloatR
 }
 
 void GridMode::controls() {
-	ImGui::SeparatorText("Algorithm");
+	ui::section("Algorithm");
 	ImGui::SetNextItemWidth(-1.f);
 	if (ImGui::BeginCombo("##algorithm", std::string(algorithm().name).c_str(),
 	                      ImGuiComboFlags_HeightLarge)) {
@@ -199,7 +190,7 @@ void GridMode::controls() {
 		ImGui::EndCombo();
 	}
 
-	ImGui::SeparatorText("Grid");
+	ui::section("Grid");
 	ImGui::SetNextItemWidth(-90.f);
 	bool resized = ImGui::SliderInt("Columns", &columns_, 5, 101, "%d", ImGuiSliderFlags_AlwaysClamp);
 	ImGui::SetNextItemWidth(-90.f);
@@ -213,7 +204,7 @@ void GridMode::controls() {
 		restartRun();
 	}
 
-	ImGui::SeparatorText("View");
+	ui::section("View");
 	ImGui::Checkbox("Numbers", &showNumbers_);
 	ImGui::SetItemTooltip("Weights and distances in the cells (when the cells are big enough)");
 	ImGui::SameLine();
@@ -224,7 +215,7 @@ void GridMode::controls() {
 	ImGui::Checkbox("Recent", &showRecent_);
 	ImGui::SetItemTooltip("The cells changed by the last steps glow and fade out");
 
-	ImGui::SeparatorText("Draw (left mouse)");
+	ui::section("Draw with the left mouse button");
 	auto toolButton = [this](const char* label, Tool tool) {
 		if (ImGui::RadioButton(label, tool_ == tool)) {
 			tool_ = tool;
@@ -242,9 +233,9 @@ void GridMode::controls() {
 		ImGui::SetNextItemWidth(-90.f);
 		ImGui::SliderInt("Weight", &brushWeight_, 2, Grid::MAX_WEIGHT);
 	}
-	ImGui::TextDisabled("Right mouse erases; drag the start\nand goal to move them.");
+	ui::paragraph("Right mouse button erases. Drag the start (green) and goal (red) to move them.");
 
-	ImGui::SeparatorText("Generate");
+	ui::section("Generate");
 	ImGui::SetNextItemWidth(-1.f);
 	if (ImGui::BeginCombo("##maze", std::string(mazeName(ALL_MAZES[mazeIndex_])).c_str())) {
 		for (int i = 0; i < static_cast<int>(std::size(ALL_MAZES)); i++) {
@@ -268,18 +259,33 @@ void GridMode::controls() {
 		restartRun();
 	}
 
-	ImGui::SeparatorText("Colours");
-	legend(theme::FRONTIER, "frontier (queue / open set)");
-	legend(theme::VISITED, "visited (closed)");
+	ui::section("Colours");
+	std::vector<std::pair<sf::Color, const char*>> colours{{theme::FRONTIER, "frontier"},
+	                                                       {theme::VISITED, "visited"}};
 	if (algorithm().id == "bidirectional_bfs") {
-		legend(theme::FRONTIER_B, "frontier from the goal");
-		legend(theme::VISITED_B, "visited from the goal");
+		colours.push_back({theme::FRONTIER_B, "frontier (goal side)"});
+		colours.push_back({theme::VISITED_B, "visited (goal side)"});
 	}
 	if (algorithm().id == "jps") {
-		legend(theme::SCANNED, "scanned while jumping");
+		colours.push_back({theme::SCANNED, "scanned by a jump"});
 	}
-	legend(theme::PATH, "path");
-	legend(theme::CELL_HEAVY, "heavy cell (weight 9)");
+	colours.push_back({theme::PATH, "path"});
+	colours.push_back({theme::CELL_HEAVY, "weight 9"});
+	colours.push_back({theme::START, "start"});
+	colours.push_back({theme::GOAL, "goal"});
+	if (ImGui::BeginTable("legend", 2)) {
+		for (const auto& [color, label] : colours) {
+			ImGui::TableNextColumn();
+			ui::legend(color, label);
+		}
+		ImGui::EndTable();
+	}
+
+	ui::section("Keys");
+	ui::keys("Space", "play / pause");
+	ui::keys("\u2190 \u2192", "step back / forward");
+	ui::keys("R", "generate again");
+	ui::keys("[  ]", "hide / show the side panels");
 }
 
 std::string GridMode::formatDistance(long long distance) const {
@@ -393,49 +399,35 @@ Caption GridMode::captionFor(const Event* event) const {
 
 void GridMode::info() {
 	const PathAlgorithm& algo = algorithm();
-	ImGui::SeparatorText(std::string(algo.name).c_str());
-	ImGui::TextWrapped("%s", std::string(algo.description).c_str());
-	if (ImGui::BeginTable("complexity", 2, ImGuiTableFlags_Borders | ImGuiTableFlags_SizingStretchSame)) {
-		ImGui::TableSetupColumn("Time");
-		ImGui::TableSetupColumn("Space");
-		ImGui::TableHeadersRow();
-		ImGui::TableNextRow();
-		ImGui::TableNextColumn();
-		ImGui::TextUnformatted(std::string(algo.time).c_str());
-		ImGui::TableNextColumn();
-		ImGui::TextUnformatted(std::string(algo.space).c_str());
-		ImGui::EndTable();
-	}
-	ImGui::TextWrapped("Finds %s.", std::string(optimalityText(algo)).c_str());
+	ui::title(algo.name, algo.family);
+	ui::paragraph(algo.description);
+	ui::section("Complexity");
+	ui::chips({{"Time", std::string(algo.time)}, {"Memory", std::string(algo.space)}});
+	ui::paragraph(std::format("Finds {}.", optimalityText(algo)));
 	if (algo.ignoresWeights && !runGrid_->uniform()) {
-		ImGui::TextColored(ImVec4{0.95f, 0.7f, 0.35f, 1.f}, "This grid has weights; they are ignored.");
+		ui::note("This grid has weights; this algorithm ignores them.");
 	}
 
-	ImGui::SeparatorText("Counters");
+	ui::section("Counters");
 	const GraphState& state = player_.state();
-	ImGui::Text("Visited:   %lld", state.visited);
-	ImGui::Text("Reached:   %lld", state.reached);
-	ImGui::SetItemTooltip("Nodes found or improved (queue pushes)");
+	std::vector<std::pair<std::string, std::string>> counters{
+	    {"cells visited", std::to_string(state.visited)},
+	    {"cells reached", std::to_string(state.reached)},
+	};
 	const std::vector<int>& path = tracer_->path();
 	if (player_.atEnd() && !path.empty()) {
-		long long cost = pathCost();
-		ImGui::Text("Path:      %zu steps, cost %.1f", path.size() - 1, static_cast<double>(cost) / 10.0);
+		counters.push_back({"path steps", std::to_string(path.size() - 1)});
+		counters.push_back({"path cost", std::format("{:.1f}", static_cast<double>(pathCost()) / 10.0)});
 	}
+	counters.push_back({"step", std::format("{} / {}{}", player_.cursor(), player_.recorded(),
+	                                        player_.finished() ? "" : "+")});
+	ui::stats(counters);
 
-	ImGui::SeparatorText("Step");
-	if (const Event* current = player_.current()) {
-		ImGui::TextWrapped("%s", describe(*current).c_str());
-	} else {
-		ImGui::TextDisabled("Not started: press Play or Right.");
-	}
+	ui::section("Current step");
+	ui::stepCard(captionFor(player_.current()));
 
-	ImGui::SeparatorText("Pseudocode");
-	int line = player_.current() ? player_.current()->line : -1;
-	for (int i = 0; i < static_cast<int>(algo.pseudocode.size()); i++) {
-		ImGui::PushID(i);
-		ImGui::Selectable(std::string(algo.pseudocode[static_cast<size_t>(i)]).c_str(), i == line);
-		ImGui::PopID();
-	}
+	ui::section("Pseudocode");
+	ui::pseudocode(algo.pseudocode, player_.current() ? player_.current()->line : -1);
 }
 
 void GridMode::playback() {

@@ -3,6 +3,7 @@
 #include "core/random.hpp"
 #include "gui/playback.hpp"
 #include "gui/theme.hpp"
+#include "gui/ui.hpp"
 
 #include <SFML/Graphics/CircleShape.hpp>
 #include <SFML/Graphics/VertexArray.hpp>
@@ -36,10 +37,7 @@ ImU32 toU32(sf::Color color, std::uint8_t alpha = 255) {
 }
 
 void legend(sf::Color color, const char* label) {
-	ImGui::ColorButton(label, ImVec4{color.r / 255.f, color.g / 255.f, color.b / 255.f, 1.f},
-	                   ImGuiColorEditFlags_NoTooltip, ImVec2{14.f, 14.f});
-	ImGui::SameLine();
-	ImGui::TextUnformatted(label);
+	ui::legend(color, label);
 }
 
 std::string number(long long value) {
@@ -326,7 +324,7 @@ void GraphMode::popups() {
 }
 
 void GraphMode::controls() {
-	ImGui::SeparatorText("Algorithm");
+	ui::section("Algorithm");
 	ImGui::SetNextItemWidth(-1.f);
 	if (ImGui::BeginCombo("##algorithm", std::string(entry().name()).c_str(), ImGuiComboFlags_HeightLarge)) {
 		for (int i = 0; i < static_cast<int>(entries_.size()); i++) {
@@ -342,7 +340,7 @@ void GraphMode::controls() {
 		ImGui::EndCombo();
 	}
 
-	ImGui::SeparatorText("Graph");
+	ui::section("Graph");
 	ImGui::SetNextItemWidth(-1.f);
 	if (ImGui::BeginCombo("##preset", std::string(presetName(ALL_PRESETS[presetIndex_])).c_str())) {
 		for (int i = 0; i < static_cast<int>(std::size(ALL_PRESETS)); i++) {
@@ -373,20 +371,21 @@ void GraphMode::controls() {
 	}
 	ImGui::SetItemTooltip("Edges go one way (arrows). The negative presets and the DAG are always directed.");
 
-	ImGui::SeparatorText("Edit");
-	ImGui::PushTextWrapPos(0.f);
-	ImGui::TextDisabled("Click empty space: add a node. Drag a node: move it. Right-drag from one node to "
-	                    "another: add an edge. Right-click a node: start / goal / delete. Click an edge: "
-	                    "weight. Delete key: remove what is under the mouse.");
-	ImGui::PopTextWrapPos();
+	ui::section("Edit with the mouse");
+	ui::keys("Click", "add a node");
+	ui::keys("Drag", "move a node");
+	ui::keys("Right-drag", "edge to another node");
+	ui::keys("Right-click", "node: start, goal, delete");
+	ui::keys("Click edge", "weight, direction, delete");
+	ui::keys("Delete", "remove what is under the mouse");
 
-	ImGui::SeparatorText("View");
+	ui::section("View");
 	ImGui::Checkbox("Weights", &showWeights_);
 	ImGui::SameLine();
 	ImGui::Checkbox("Values", &showValues_);
 	ImGui::SetItemTooltip("Distances, keys, indexes and labels next to the nodes");
 
-	ImGui::SeparatorText("Colours");
+	ui::section("Colours");
 	if (entry().path) {
 		legend(theme::FRONTIER, "frontier (in the queue)");
 		legend(theme::VISITED, "visited");
@@ -552,7 +551,7 @@ void GraphMode::matrixTable() {
 	if (n == 0) {
 		return;
 	}
-	ImGui::SeparatorText("Distance matrix (row = from)");
+	ui::section("Distance matrix (row = from)");
 	const Event* current = player_.current();
 	int k = -1;
 	for (int v = 0; v < n; v++) {
@@ -598,67 +597,51 @@ void GraphMode::matrixTable() {
 
 void GraphMode::info() {
 	const Entry& e = entry();
-	ImGui::SeparatorText(std::string(e.name()).c_str());
-	std::string_view description = e.path ? e.path->description : e.graph->description;
-	ImGui::TextWrapped("%s", std::string(description).c_str());
-	if (ImGui::BeginTable("complexity", 2, ImGuiTableFlags_Borders | ImGuiTableFlags_SizingStretchSame)) {
-		ImGui::TableSetupColumn("Time");
-		ImGui::TableSetupColumn("Space");
-		ImGui::TableHeadersRow();
-		ImGui::TableNextRow();
-		ImGui::TableNextColumn();
-		ImGui::TextUnformatted(std::string(e.path ? e.path->time : e.graph->time).c_str());
-		ImGui::TableNextColumn();
-		ImGui::TextUnformatted(std::string(e.path ? e.path->space : e.graph->space).c_str());
-		ImGui::EndTable();
-	}
-	const ImVec4 warning{0.95f, 0.7f, 0.35f, 1.f};
-	ImGui::PushTextWrapPos(0.f);
+	ui::title(e.name(), e.family());
+	ui::paragraph(e.path ? e.path->description : e.graph->description);
+	ui::section("Complexity");
+	ui::chips({{"Time", std::string(e.path ? e.path->time : e.graph->time)},
+	           {"Memory", std::string(e.path ? e.path->space : e.graph->space)}});
 	if (e.path && runGraph_->hasNegativeWeight() && !e.path->negativeWeights) {
-		ImGui::TextColored(warning,
-		                   "This graph has negative weights: %s may give a wrong answer (Bellman-Ford "
-		                   "handles them).",
-		                   std::string(e.path->name).c_str());
+		ui::note(std::format(
+		    "This graph has negative weights: {} may give a wrong answer. Bellman-Ford handles them.",
+		    e.path->name));
 	}
 	if (e.graph && e.graph->kind == GraphKind::Directed && !runGraph_->directed()) {
-		ImGui::TextColored(warning, "Needs a directed graph: tick Directed or pick the DAG preset.");
+		ui::note("Needs a directed graph: tick Directed or pick the DAG preset.");
 	}
 	if (e.graph && e.graph->kind == GraphKind::Undirected && runGraph_->directed()) {
-		ImGui::TextColored(warning, "Spanning trees ignore directions: the edges count as undirected.");
+		ui::note("Spanning trees ignore directions: the edges count as undirected.", ui::ACCENT);
 	}
 	if (e.path && e.path->usesHeuristic) {
-		ImGui::TextDisabled("h = straight-line distance x the smallest weight per length of any edge, so it "
-		                    "never overestimates (0 with negative weights).");
+		ui::paragraph(
+		    "h = straight-line distance \u00D7 the smallest weight per length of any edge, so it never "
+		    "overestimates (0 with negative weights).");
 	}
-	ImGui::PopTextWrapPos();
 
-	ImGui::SeparatorText("Counters");
+	ui::section("Counters");
 	const GraphState& state = player_.state();
+	std::vector<std::pair<std::string, std::string>> counters;
 	if (e.path) {
-		ImGui::Text("Visited: %lld    Reached: %lld", state.visited, state.reached);
+		counters = {{"nodes visited", std::to_string(state.visited)},
+		            {"nodes reached", std::to_string(state.reached)}};
 	} else if (e.graph->usesMatrix) {
-		ImGui::Text("Matrix updates: %lld", state.matrixWrites);
+		counters = {{"matrix updates", std::to_string(state.matrixWrites)}};
 	} else if (e.graph->family == "Minimum spanning tree") {
-		ImGui::Text("Edges kept: %lld", state.accepted);
+		counters = {{"edges kept", std::to_string(state.accepted)}};
 	} else {
-		ImGui::Text("Nodes done: %lld", state.visited);
+		counters = {{"nodes done", std::to_string(state.visited)}};
 	}
+	counters.push_back({"step", std::format("{} / {}{}", player_.cursor(), player_.recorded(),
+	                                        player_.finished() ? "" : "+")});
+	ui::stats(counters);
 
-	ImGui::SeparatorText("Step");
-	if (const Event* current = player_.current()) {
-		ImGui::TextWrapped("%s", describe(*current).c_str());
-	} else {
-		ImGui::TextDisabled("Not started: press Play or Right.");
-	}
+	ui::section("Current step");
+	ui::stepCard(captionFor(player_.current()));
 
-	ImGui::SeparatorText("Pseudocode");
-	int line = player_.current() ? player_.current()->line : -1;
-	const auto& pseudocode = e.path ? e.path->pseudocode : e.graph->pseudocode;
-	for (int i = 0; i < static_cast<int>(pseudocode.size()); i++) {
-		ImGui::PushID(i);
-		ImGui::Selectable(std::string(pseudocode[static_cast<size_t>(i)]).c_str(), i == line);
-		ImGui::PopID();
-	}
+	ui::section("Pseudocode");
+	ui::pseudocode(e.path ? e.path->pseudocode : e.graph->pseudocode,
+	               player_.current() ? player_.current()->line : -1);
 	matrixTable();
 }
 

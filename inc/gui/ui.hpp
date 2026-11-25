@@ -1,0 +1,56 @@
+#pragma once
+
+#include "gui/caption.hpp"
+
+#include <SFML/Graphics/Color.hpp>
+#include <imgui.h>
+
+#include <initializer_list>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+// Look and building blocks of the side panels, shared by all tabs
+namespace ui {
+
+struct Fonts {
+	ImFont* body = nullptr;
+	ImFont* heading = nullptr; // semibold, larger: algorithm names, numbers in stat tiles
+	ImFont* mono = nullptr;    // pseudocode
+	ImFont* small = nullptr;   // labels, hints
+};
+void setFonts(const Fonts& fonts);
+const Fonts& fonts();
+
+inline constexpr ImVec4 ACCENT{0.47f, 0.64f, 1.f, 1.f};
+inline constexpr ImVec4 MUTED{0.60f, 0.64f, 0.73f, 1.f};
+inline constexpr ImVec4 WARNING{0.96f, 0.72f, 0.38f, 1.f};
+
+// Colours and spacing of all ImGui widgets
+void applyTheme();
+
+// A section heading: small accent-coloured capitals with a thin line and space above
+void section(const char* title);
+// The algorithm's name in the heading font with its family as a small tag below
+void title(std::string_view name, std::string_view tag);
+// Wrapped text in the muted colour
+void paragraph(std::string_view text);
+// A tinted card with wrapped text (warnings, hints)
+void note(std::string_view text, ImVec4 color = WARNING);
+// Small labelled tiles in one row, e.g. {"Best", "O(n)"}, {"Worst", "O(n^2)"}
+void chips(std::initializer_list<std::pair<std::string_view, std::string>> items);
+// Big numbers with a label under each, two per row
+void stats(const std::vector<std::pair<std::string, std::string>>& items);
+// Multicolour text that wraps at word boundaries (the step caption, inside a card)
+void richText(const Caption& parts);
+// The caption of the current step in a card
+void stepCard(const Caption& parts);
+// Pseudocode with line numbers; the current line is highlighted
+void pseudocode(const std::vector<std::string_view>& lines, int current);
+// A colour square and a label; two per row when `sameLine` is set for the second
+void legend(sf::Color color, const char* label);
+// Key caps followed by an explanation, e.g. keys("Space", "play / pause")
+void keys(const char* keys, const char* what);
+
+} // namespace ui

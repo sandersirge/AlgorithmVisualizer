@@ -1,0 +1,114 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+    branches: [master, main]
+  workflow_dispatch:
+
+jobs:
+  linux:
+    name: Linux (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Neither Ubuntu ships SFML 3.1 yet, so CMake downloads and builds it (with these dev packages).
+        # 24.04 checks the oldest supported compiler (GCC 13), 26.04 a current one.
+        runner: [ubuntu-24.04, ubuntu-26.04]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake ninja-build pkg-config \
+            libxrandr-dev libxcursor-dev libxi-dev libudev-dev libfreetype-dev \
+            libgl1-mesa-dev libegl1-mesa-dev
+
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Makefile wrapper
+        if: matrix.runner == 'ubuntu-26.04'
+        run: make test BUILD_DIR=build-make
+
+  windows:
+    name: Windows (MSYS2 UCRT64)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: git make
+          pacboy: >-
+            gcc:p cmake:p ninja:p pkgconf:p sfml:p
+
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  macos:
+    name: macOS
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install SFML and Ninja
+        run: brew install sfml ninja pkgconf
+
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  core-only:
+    # The algorithms and tests without SFML or ImGui (-DALGOVIZ_BUILD_GUI=OFF)
+    name: Core only (no GUI)
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Configure, build and test
+        run: |
+          sudo apt-get update && sudo apt-get install -y ninja-build
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DALGOVIZ_BUILD_GUI=OFF
+          cmake --build build
+          ctest --test-dir build --output-on-failure
+
+  format:
+    # Reports formatting differences. clang-format versions format a few constructs differently,
+    # so this job does not fail the run; format locally with "make format".
+    name: clang-format
+    runs-on: ubuntu-26.04
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check formatting
+        run: |
+          sudo apt-get update && sudo apt-get install -y clang-format
+          clang-format --version
+          find src inc tests -name '*.cpp' -o -name '*.hpp' | xargs clang-format --dry-run --Werror

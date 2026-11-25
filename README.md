@@ -1,5 +1,7 @@
 # Algorithm Visualizer
 
+[![CI](https://github.com/sandersirge/AlgorithmVisualizer/actions/workflows/ci.yml/badge.svg)](https://github.com/sandersirge/AlgorithmVisualizer/actions/workflows/ci.yml)
+
 A desktop app that shows sorting and pathfinding/graph algorithms step by step: play, pause, step
 forward and back, scrub to any step and change the speed, with live counters and the pseudocode line
 that produced each step.
@@ -18,7 +20,7 @@ for the panels.
 | 2 | All 22 sorts, helper-array and counts strips | done |
 | 3 | Grid tab: editor, mazes, BFS, DFS, bidirectional BFS, Dijkstra, greedy, A*, IDA*, JPS | done |
 | 4 | Graph tab: Bellman-Ford, Floyd-Warshall, Johnson, Prim, Kruskal, Borůvka, topological sort, Tarjan SCC | done |
-| 5 | CI, packages, release | planned |
+| 5 | CI, packages, release; collapsible panels, restyled side panels, Exit button | done |
 
 ## Reading the animation
 
@@ -92,7 +94,9 @@ ctest --test-dir build --output-on-failure
 build/bin/algoviz
 ```
 
-Or `make`, `make run`, `make test`. SFML 3.1 is used when installed (MSYS2:
+Or `make`, `make run`, `make test`. Details for every platform, CLion, the CI and releases:
+[docs/building.md](docs/building.md). Ready-made downloads are attached to the
+[releases](https://github.com/sandersirge/AlgorithmVisualizer/releases). SFML 3.1 is used when installed (MSYS2:
 `pacman -S mingw-w64-ucrt-x86_64-sfml`, Homebrew: `brew install sfml`) and downloaded and built
 otherwise. Configure with `-DALGOVIZ_BUILD_GUI=OFF` to build only the algorithms and tests.
 
@@ -104,7 +108,9 @@ otherwise. Configure with `-DALGOVIZ_BUILD_GUI=OFF` to build only the algorithms
 | Left / Right | step back / forward |
 | Home / End | restart / jump to the end |
 | + / - | faster / slower |
-| R | new random input |
+| R | new random input / maze / graph |
+| [ and ] | hide / show the left and right panel |
+| Ctrl+Q | exit (or the Exit button at the bottom of the left panel) |
 
 ## How it works
 

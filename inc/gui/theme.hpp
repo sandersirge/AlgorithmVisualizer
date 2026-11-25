@@ -31,9 +31,10 @@ inline const sf::Color GOAL{235, 75, 85};
 inline const sf::Color CURRENT{255, 255, 255};
 
 // Sizes of the panels around the drawing area, in pixels
-inline constexpr float LEFT_PANEL_WIDTH = 310.f;
-inline constexpr float RIGHT_PANEL_WIDTH = 400.f;
+inline constexpr float LEFT_PANEL_WIDTH = 330.f;
+inline constexpr float RIGHT_PANEL_WIDTH = 420.f;
 inline constexpr float PLAYBACK_HEIGHT = 112.f;
 inline constexpr float CANVAS_MARGIN = 16.f;
+inline constexpr float COLLAPSED_WIDTH = 62.f; // a hidden side panel leaves a strip of buttons
 
 } // namespace theme

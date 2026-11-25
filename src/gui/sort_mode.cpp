@@ -2,6 +2,7 @@
 
 #include "gui/playback.hpp"
 #include "gui/theme.hpp"
+#include "gui/ui.hpp"
 
 #include <SFML/Graphics/RectangleShape.hpp>
 #include <SFML/Graphics/VertexArray.hpp>
@@ -63,12 +64,6 @@ struct BarRow {
 float fittingSize(const std::string& text, float width, float largest) {
 	ImVec2 extent = ImGui::GetFont()->CalcTextSizeA(largest, 1e9f, 0.f, text.c_str());
 	return extent.x <= width ? largest : largest * width / extent.x;
-}
-
-void helpMarker(const char* text) {
-	ImGui::SameLine();
-	ImGui::TextDisabled("(?)");
-	ImGui::SetItemTooltip("%s", text);
 }
 
 int nextSeed(int seed) {
@@ -158,7 +153,7 @@ bool SortMode::applyCustomInput() {
 }
 
 void SortMode::controls() {
-	ImGui::SeparatorText("Algorithm");
+	ui::section("Algorithm");
 	ImGui::SetNextItemWidth(-1.f);
 	if (ImGui::BeginCombo("##algorithm", std::string(algorithm().name).c_str(),
 	                      ImGuiComboFlags_HeightLarge)) {
@@ -180,7 +175,7 @@ void SortMode::controls() {
 		ImGui::EndCombo();
 	}
 
-	ImGui::SeparatorText("Input");
+	ui::section("Input");
 	if (customInput_) {
 		ImGui::TextColored(ImVec4{0.55f, 0.8f, 1.f, 1.f}, "Sorting your %zu numbers", input_.size());
 		if (ImGui::Button("Back to random input", ImVec2{-1.f, 0.f})) {
@@ -213,7 +208,7 @@ void SortMode::controls() {
 			regenerate();
 		}
 	}
-	ImGui::TextUnformatted("Your own numbers (0..999):");
+	ImGui::TextDisabled("Or type your own numbers (0..999):");
 	ImGui::SetNextItemWidth(-62.f);
 	bool entered = ImGui::InputTextWithHint("##custom", "e.g. 42 7 19 3 25", customText_.data(),
 	                                        customText_.size(), ImGuiInputTextFlags_EnterReturnsTrue);
@@ -227,7 +222,7 @@ void SortMode::controls() {
 		ImGui::PopTextWrapPos();
 	}
 
-	ImGui::SeparatorText("View");
+	ui::section("View");
 	ImGui::Checkbox("Numbers", &showValues_);
 	ImGui::SetItemTooltip("Values on the bars and indexes below them (when the bars are wide enough).\n"
 	                      "The compared, swapped or written values are always labelled.");
@@ -236,23 +231,26 @@ void SortMode::controls() {
 	ImGui::SetItemTooltip("Swapped bars slide and written bars grow. Up to a few steps per second;\n"
 	                      "faster playback jumps.");
 
-	ImGui::SeparatorText("Colours");
-	auto legend = [](sf::Color color, const char* label) {
-		ImGui::ColorButton(label, ImVec4{color.r / 255.f, color.g / 255.f, color.b / 255.f, 1.f},
-		                   ImGuiColorEditFlags_NoTooltip, ImVec2{14.f, 14.f});
-		ImGui::SameLine();
-		ImGui::TextUnformatted(label);
-	};
-	legend(theme::COMPARE, "compared");
-	legend(theme::SWAP, "swapped");
-	legend(theme::WRITE, "written");
-	legend(theme::PIVOT, "pivot / held value");
-	legend(theme::SORTED, "in final place");
-	legend(theme::BAR_DIMMED, "outside the active range");
+	ui::section("Colours");
+	if (ImGui::BeginTable("legend", 2)) {
+		for (auto [color, label] :
+		     {std::pair{theme::COMPARE, "compared"}, std::pair{theme::SWAP, "swapped"},
+		      std::pair{theme::WRITE, "written"}, std::pair{theme::PIVOT, "pivot / held"},
+		      std::pair{theme::SORTED, "in final place"},
+		      std::pair{theme::BAR_DIMMED, "outside the range"}}) {
+			ImGui::TableNextColumn();
+			ui::legend(color, label);
+		}
+		ImGui::EndTable();
+	}
 
-	ImGui::SeparatorText("Keys");
-	ImGui::TextWrapped(
-	    "Space play/pause, Left/Right step, Home restart, End finish, +/- speed, R new input.");
+	ui::section("Keys");
+	ui::keys("Space", "play / pause");
+	ui::keys("\u2190 \u2192", "step back / forward");
+	ui::keys("Home  End", "restart / jump to the end");
+	ui::keys("+  -", "faster / slower");
+	ui::keys("R", "new random input");
+	ui::keys("[  ]", "hide / show the side panels");
 }
 
 std::string SortMode::describe(const Event& event) const {
@@ -355,50 +353,34 @@ Caption SortMode::captionFor(const Event* event) const {
 
 void SortMode::info() {
 	const SortAlgorithm& algo = algorithm();
-	ImGui::SeparatorText(std::string(algo.name).c_str());
-	ImGui::TextWrapped("%s", std::string(algo.description).c_str());
+	ui::title(algo.name, algo.family);
+	ui::paragraph(algo.description);
+	ui::section("Complexity");
+	ui::chips({{"Best", std::string(algo.complexity.best)},
+	           {"Average", std::string(algo.complexity.average)},
+	           {"Worst", std::string(algo.complexity.worst)}});
+	ui::chips({{"Memory", std::string(algo.complexity.space)},
+	           {"Stable", algo.stable ? "yes" : "no"},
+	           {"In place", algo.inPlace ? "yes" : "no"}});
 
-	if (ImGui::BeginTable("complexity", 4, ImGuiTableFlags_Borders | ImGuiTableFlags_SizingStretchSame)) {
-		for (const char* header : {"Best", "Average", "Worst", "Space"}) {
-			ImGui::TableSetupColumn(header);
-		}
-		ImGui::TableHeadersRow();
-		ImGui::TableNextRow();
-		for (std::string_view cell :
-		     {algo.complexity.best, algo.complexity.average, algo.complexity.worst, algo.complexity.space}) {
-			ImGui::TableNextColumn();
-			ImGui::TextUnformatted(cell.data(), cell.data() + cell.size());
-		}
-		ImGui::EndTable();
-	}
-	ImGui::Text("Stable: %s    In place: %s", algo.stable ? "yes" : "no", algo.inPlace ? "yes" : "no");
-
-	ImGui::SeparatorText("Counters");
+	ui::section("Counters");
 	const SortState& state = player_.state();
-	ImGui::Text("Comparisons: %lld", state.comparisons);
-	ImGui::Text("Swaps:       %lld", state.swaps);
-	ImGui::Text("Writes:      %lld", state.writes);
+	std::vector<std::pair<std::string, std::string>> counters{
+	    {"comparisons", std::to_string(state.comparisons)},
+	    {"swaps", std::to_string(state.swaps)},
+	    {"writes", std::to_string(state.writes)},
+	    {"step",
+		 std::format("{} / {}{}", player_.cursor(), player_.recorded(), player_.finished() ? "" : "+")}};
 	if (algo.usesAux || algo.usesCounts) {
-		ImGui::Text("Aux writes:  %lld", state.auxWrites);
+		counters.insert(counters.begin() + 3, {"helper writes", std::to_string(state.auxWrites)});
 	}
+	ui::stats(counters);
 
-	ImGui::SeparatorText("Step");
-	const Event* current = player_.current();
-	if (current) {
-		ImGui::TextWrapped("%s", describe(*current).c_str());
-	} else {
-		ImGui::TextDisabled("Not started: press Play or Right.");
-	}
+	ui::section("Current step");
+	ui::stepCard(captionFor(player_.current()));
 
-	ImGui::SeparatorText("Pseudocode");
-	int line = current ? current->line : -1;
-	for (int i = 0; i < static_cast<int>(algo.pseudocode.size()); i++) {
-		std::string text(algo.pseudocode[static_cast<size_t>(i)]);
-		ImGui::PushID(i);
-		ImGui::Selectable(text.c_str(), i == line, ImGuiSelectableFlags_None);
-		ImGui::PopID();
-	}
-	helpMarker("The highlighted line produced the current step.");
+	ui::section("Pseudocode");
+	ui::pseudocode(algo.pseudocode, player_.current() ? player_.current()->line : -1);
 }
 
 void SortMode::playback() {

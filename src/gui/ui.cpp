@@ -1,0 +1,318 @@
+#include "gui/ui.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <format>
+
+namespace ui {
+namespace {
+
+Fonts currentFonts;
+
+ImU32 u32(ImVec4 color, float alpha = 1.f) {
+	return ImGui::ColorConvertFloat4ToU32({color.x, color.y, color.z, color.w * alpha});
+}
+
+ImVec4 toVec4(sf::Color color) {
+	return {color.r / 255.f, color.g / 255.f, color.b / 255.f, color.a / 255.f};
+}
+
+// Pushes a font when it was loaded
+struct FontScope {
+	explicit FontScope(ImFont* font) : pushed(font != nullptr) {
+		if (pushed) {
+			ImGui::PushFont(font);
+		}
+	}
+	~FontScope() {
+		if (pushed) {
+			ImGui::PopFont();
+		}
+	}
+	FontScope(const FontScope&) = delete;
+	FontScope& operator=(const FontScope&) = delete;
+	bool pushed;
+};
+
+// A rounded, tinted child window that grows with its content
+bool beginCard(const char* id, ImVec4 tint) {
+	ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4{tint.x, tint.y, tint.z, 0.10f});
+	ImGui::PushStyleColor(ImGuiCol_Border, ImVec4{tint.x, tint.y, tint.z, 0.25f});
+	ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 8.f);
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2{12.f, 10.f});
+	return ImGui::BeginChild(id, ImVec2{0.f, 0.f},
+	                         ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding |
+	                             ImGuiChildFlags_Borders);
+}
+
+void endCard() {
+	ImGui::EndChild();
+	ImGui::PopStyleVar(2);
+	ImGui::PopStyleColor(2);
+}
+
+} // namespace
+
+void setFonts(const Fonts& fonts) {
+	currentFonts = fonts;
+}
+
+const Fonts& fonts() {
+	return currentFonts;
+}
+
+void applyTheme() {
+	ImGuiStyle& style = ImGui::GetStyle();
+	ImGui::StyleColorsDark(&style);
+	style.WindowPadding = ImVec2{16.f, 14.f};
+	style.FramePadding = ImVec2{10.f, 6.f};
+	style.ItemSpacing = ImVec2{10.f, 8.f};
+	style.ItemInnerSpacing = ImVec2{8.f, 6.f};
+	style.CellPadding = ImVec2{6.f, 4.f};
+	style.ScrollbarSize = 10.f;
+	style.GrabMinSize = 12.f;
+	style.WindowRounding = 0.f;
+	style.ChildRounding = 8.f;
+	style.FrameRounding = 6.f;
+	style.PopupRounding = 8.f;
+	style.GrabRounding = 6.f;
+	style.TabRounding = 6.f;
+	style.ScrollbarRounding = 6.f;
+	style.WindowBorderSize = 0.f;
+	style.FrameBorderSize = 0.f;
+	style.SeparatorTextBorderSize = 1.f;
+
+	ImVec4* c = style.Colors;
+	const ImVec4 background{0.105f, 0.115f, 0.145f, 1.f};
+	const ImVec4 frame{0.165f, 0.180f, 0.225f, 1.f};
+	const ImVec4 frameHover{0.205f, 0.225f, 0.285f, 1.f};
+	const ImVec4 accentDim{0.30f, 0.42f, 0.70f, 1.f};
+	c[ImGuiCol_Text] = ImVec4{0.90f, 0.91f, 0.95f, 1.f};
+	c[ImGuiCol_TextDisabled] = MUTED;
+	c[ImGuiCol_WindowBg] = background;
+	c[ImGuiCol_ChildBg] = ImVec4{0.f, 0.f, 0.f, 0.f};
+	c[ImGuiCol_PopupBg] = ImVec4{0.13f, 0.14f, 0.18f, 0.98f};
+	c[ImGuiCol_Border] = ImVec4{0.24f, 0.26f, 0.32f, 1.f};
+	c[ImGuiCol_FrameBg] = frame;
+	c[ImGuiCol_FrameBgHovered] = frameHover;
+	c[ImGuiCol_FrameBgActive] = frameHover;
+	c[ImGuiCol_Button] = ImVec4{0.20f, 0.23f, 0.30f, 1.f};
+	c[ImGuiCol_ButtonHovered] = accentDim;
+	c[ImGuiCol_ButtonActive] = ACCENT;
+	c[ImGuiCol_Header] = ImVec4{0.22f, 0.27f, 0.38f, 1.f};
+	c[ImGuiCol_HeaderHovered] = accentDim;
+	c[ImGuiCol_HeaderActive] = ACCENT;
+	c[ImGuiCol_CheckMark] = ACCENT;
+	c[ImGuiCol_SliderGrab] = ACCENT;
+	c[ImGuiCol_SliderGrabActive] = ImVec4{0.62f, 0.75f, 1.f, 1.f};
+	c[ImGuiCol_Separator] = ImVec4{0.22f, 0.24f, 0.30f, 1.f};
+	c[ImGuiCol_Tab] = frame;
+	c[ImGuiCol_TabHovered] = accentDim;
+	c[ImGuiCol_TabSelected] = ImVec4{0.27f, 0.36f, 0.58f, 1.f};
+	c[ImGuiCol_TabSelectedOverline] = ACCENT;
+	c[ImGuiCol_TableHeaderBg] = frame;
+	c[ImGuiCol_TableBorderStrong] = ImVec4{0.24f, 0.26f, 0.32f, 1.f};
+	c[ImGuiCol_TableBorderLight] = ImVec4{0.20f, 0.22f, 0.27f, 1.f};
+	c[ImGuiCol_ScrollbarBg] = ImVec4{0.f, 0.f, 0.f, 0.f};
+	c[ImGuiCol_ScrollbarGrab] = frameHover;
+}
+
+void section(const char* title) {
+	ImGui::Dummy(ImVec2{0.f, 6.f});
+	std::string upper(title);
+	for (char& ch : upper) {
+		ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+	}
+	{
+		FontScope font(currentFonts.small);
+		ImGui::TextColored(ACCENT, "%s", upper.c_str());
+	}
+	ImVec2 p = ImGui::GetCursorScreenPos();
+	float width = ImGui::GetContentRegionAvail().x;
+	ImGui::GetWindowDrawList()->AddLine({p.x, p.y - 3.f}, {p.x + width, p.y - 3.f}, u32(ACCENT, 0.25f));
+	ImGui::Dummy(ImVec2{0.f, 2.f});
+}
+
+void title(std::string_view name, std::string_view tag) {
+	{
+		FontScope font(currentFonts.heading);
+		ImGui::TextUnformatted(name.data(), name.data() + name.size());
+	}
+	if (!tag.empty()) {
+		FontScope font(currentFonts.small);
+		std::string text(tag);
+		ImVec2 size = ImGui::CalcTextSize(text.c_str());
+		ImVec2 p = ImGui::GetCursorScreenPos();
+		ImGui::GetWindowDrawList()->AddRectFilled(p, {p.x + size.x + 14.f, p.y + size.y + 6.f},
+		                                          u32(ACCENT, 0.18f), 6.f);
+		ImGui::SetCursorScreenPos({p.x + 7.f, p.y + 3.f});
+		ImGui::TextColored(ACCENT, "%s", text.c_str());
+		ImGui::SetCursorScreenPos({p.x, p.y + size.y + 10.f});
+		ImGui::Dummy(ImVec2{0.f, 0.f});
+	}
+}
+
+void paragraph(std::string_view text) {
+	ImGui::PushStyleColor(ImGuiCol_Text, ImVec4{0.78f, 0.80f, 0.87f, 1.f});
+	ImGui::PushTextWrapPos(0.f);
+	ImGui::TextUnformatted(text.data(), text.data() + text.size());
+	ImGui::PopTextWrapPos();
+	ImGui::PopStyleColor();
+}
+
+void note(std::string_view text, ImVec4 color) {
+	ImGui::PushID(text.data(), text.data() + text.size());
+	if (beginCard("note", color)) {
+		ImGui::PushStyleColor(ImGuiCol_Text, color);
+		ImGui::PushTextWrapPos(0.f);
+		ImGui::TextUnformatted(text.data(), text.data() + text.size());
+		ImGui::PopTextWrapPos();
+		ImGui::PopStyleColor();
+	}
+	endCard();
+	ImGui::PopID();
+}
+
+void chips(std::initializer_list<std::pair<std::string_view, std::string>> items) {
+	int columns = static_cast<int>(items.size());
+	ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2{8.f, 6.f});
+	if (ImGui::BeginTable("chips", columns, ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_PadOuterX)) {
+		ImGui::TableNextRow();
+		for (const auto& [label, value] : items) {
+			ImGui::TableNextColumn();
+			ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, u32(ImVec4{0.20f, 0.23f, 0.30f, 1.f}));
+			{
+				FontScope font(currentFonts.small);
+				ImGui::TextColored(MUTED, "%.*s", static_cast<int>(label.size()), label.data());
+			}
+			ImGui::TextUnformatted(value.c_str());
+		}
+		ImGui::EndTable();
+	}
+	ImGui::PopStyleVar();
+}
+
+void stats(const std::vector<std::pair<std::string, std::string>>& items) {
+	if (items.empty()) {
+		return;
+	}
+	ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2{8.f, 6.f});
+	if (ImGui::BeginTable("stats", 2, ImGuiTableFlags_SizingStretchSame)) {
+		for (const auto& [label, value] : items) {
+			ImGui::TableNextColumn();
+			ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, u32(ImVec4{0.16f, 0.18f, 0.23f, 1.f}));
+			{
+				FontScope font(currentFonts.heading);
+				ImGui::TextUnformatted(value.c_str());
+			}
+			FontScope font(currentFonts.small);
+			ImGui::TextColored(MUTED, "%s", label.c_str());
+		}
+		ImGui::EndTable();
+	}
+	ImGui::PopStyleVar();
+}
+
+void richText(const Caption& parts) {
+	float left = ImGui::GetCursorScreenPos().x;
+	float right = left + ImGui::GetContentRegionAvail().x;
+	bool lineStarted = false;
+	float spaceWidth = ImGui::CalcTextSize(" ").x;
+	float pendingGap = 0.f; // spaces seen since the last word (they may end the previous part)
+	for (const CaptionPart& part : parts) {
+		ImVec4 color = toVec4(part.color);
+		std::string_view text = part.text;
+		size_t i = 0;
+		while (i < text.size()) {
+			if (text[i] == ' ') {
+				pendingGap += spaceWidth;
+				i++;
+				continue;
+			}
+			size_t end = i;
+			while (end < text.size() && text[end] != ' ') {
+				end++;
+			}
+			std::string word(text.substr(i, end - i));
+			float width = ImGui::CalcTextSize(word.c_str()).x;
+			if (lineStarted) {
+				ImGui::SameLine(0.f, 0.f);
+				float x = ImGui::GetCursorScreenPos().x;
+				if (x + pendingGap + width > right && x > left) {
+					ImGui::NewLine(); // wrap: the gap is not drawn at the start of a line
+				} else if (pendingGap > 0.f) {
+					ImGui::Dummy(ImVec2{pendingGap, 0.f});
+					ImGui::SameLine(0.f, 0.f);
+				}
+			}
+			ImGui::TextColored(color, "%s", word.c_str());
+			lineStarted = true;
+			pendingGap = 0.f;
+			i = end;
+		}
+	}
+}
+
+void stepCard(const Caption& parts) {
+	if (beginCard("step", ACCENT)) {
+		richText(parts);
+	}
+	endCard();
+}
+
+void pseudocode(const std::vector<std::string_view>& lines, int current) {
+	if (beginCard("pseudocode", ImVec4{0.5f, 0.55f, 0.7f, 1.f})) {
+		FontScope font(currentFonts.mono);
+		ImDrawList* draw = ImGui::GetWindowDrawList();
+		float width = ImGui::GetContentRegionAvail().x;
+		float numberWidth = ImGui::CalcTextSize("00").x + 10.f;
+		for (int i = 0; i < static_cast<int>(lines.size()); i++) {
+			std::string line(lines[static_cast<size_t>(i)]);
+			ImVec2 p = ImGui::GetCursorScreenPos();
+			float startX = ImGui::GetCursorPosX();
+			bool active = i == current;
+			if (active) {
+				// Long lines wrap: the highlight covers all their rows
+				float height = ImGui::CalcTextSize(line.c_str(), nullptr, false, width - numberWidth).y;
+				draw->AddRectFilled({p.x - 6.f, p.y - 2.f}, {p.x + width + 6.f, p.y + height + 2.f},
+				                    u32(ACCENT, 0.22f), 4.f);
+				draw->AddRectFilled({p.x - 6.f, p.y - 2.f}, {p.x - 3.f, p.y + height + 2.f}, u32(ACCENT),
+				                    2.f);
+			}
+			ImGui::TextColored(active ? ACCENT : ImVec4{0.42f, 0.45f, 0.53f, 1.f}, "%2d", i + 1);
+			ImGui::SameLine(startX + numberWidth);
+			ImGui::PushStyleColor(ImGuiCol_Text,
+			                      active ? ImVec4{1.f, 1.f, 1.f, 1.f} : ImVec4{0.80f, 0.82f, 0.88f, 1.f});
+			ImGui::PushTextWrapPos(0.f);
+			ImGui::TextUnformatted(line.c_str());
+			ImGui::PopTextWrapPos();
+			ImGui::PopStyleColor();
+		}
+	}
+	endCard();
+}
+
+void legend(sf::Color color, const char* label) {
+	ImVec2 p = ImGui::GetCursorScreenPos();
+	float h = ImGui::GetTextLineHeight();
+	ImGui::GetWindowDrawList()->AddRectFilled({p.x, p.y + h * 0.2f}, {p.x + h * 0.6f, p.y + h * 0.8f},
+	                                          IM_COL32(color.r, color.g, color.b, 255), 3.f);
+	ImGui::Dummy(ImVec2{h * 0.6f, h});
+	ImGui::SameLine(0.f, 8.f);
+	FontScope font(currentFonts.small);
+	ImGui::TextUnformatted(label);
+}
+
+void keys(const char* keyCaps, const char* what) {
+	FontScope font(currentFonts.small);
+	ImVec2 size = ImGui::CalcTextSize(keyCaps);
+	ImVec2 p = ImGui::GetCursorScreenPos();
+	ImGui::GetWindowDrawList()->AddRectFilled(p, {p.x + size.x + 12.f, p.y + size.y + 4.f},
+	                                          u32(ImVec4{0.24f, 0.27f, 0.35f, 1.f}), 4.f);
+	ImGui::SetCursorScreenPos({p.x + 6.f, p.y + 2.f});
+	ImGui::TextUnformatted(keyCaps);
+	ImGui::SameLine(0.f, 14.f);
+	ImGui::TextColored(MUTED, "%s", what);
+}
+
+} // namespace ui

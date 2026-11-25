@@ -24,6 +24,7 @@ public:
 		int mode = 0;
 		std::size_t step = 0;
 		std::string algorithm; // algorithm id, empty = the default one
+		int preset = -1;       // input preset index, -1 = the default input
 	};
 
 	// Runs until the window is closed, or renders a few frames, saves a screenshot and returns.

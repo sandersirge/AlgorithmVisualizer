@@ -53,9 +53,7 @@ void apply(SortState& state, const Event& event) {
 		state.rangeLo = event.a;
 		state.rangeHi = event.b;
 		break;
-	case EventType::Message:
-	case EventType::Reach: // graph events do not change a sorting state
-	case EventType::Mark:
+	default: // messages and graph events do not change a sorting state
 		break;
 	}
 }
@@ -91,9 +89,7 @@ void undo(SortState& state, const Event& event) {
 		state.rangeLo = pairFirst(event.old);
 		state.rangeHi = pairSecond(event.old);
 		break;
-	case EventType::Message:
-	case EventType::Reach: // graph events do not change a sorting state
-	case EventType::Mark:
+	default: // messages and graph events do not change a sorting state
 		break;
 	}
 }

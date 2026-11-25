@@ -6,6 +6,7 @@
 struct Arc {
 	int to;
 	long long cost;
+	int edge = -1; // the graph's edge id (graphs only), so the view can highlight it
 };
 
 // What a path search needs to know about a grid or a graph. Path algorithms are written against

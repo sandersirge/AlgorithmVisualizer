@@ -1,6 +1,7 @@
 #include "gui/app.hpp"
 
 #include "gui/caption.hpp"
+#include "gui/graph_mode.hpp"
 #include "gui/grid_mode.hpp"
 #include "gui/sort_mode.hpp"
 #include "gui/theme.hpp"
@@ -18,23 +19,6 @@
 #include <initializer_list>
 
 namespace {
-
-// Tabs that are not built yet
-class PlannedMode : public Mode {
-public:
-	PlannedMode(const char* name, const char* text) : name_(name), text_(text) {}
-	const char* name() const override { return name_; }
-	void controls() override { ImGui::TextWrapped("%s", text_); }
-	void info() override {}
-	void playback() override {}
-	void update(double) override {}
-	void draw(sf::RenderTarget&, sf::FloatRect) override {}
-	bool keyPressed(const sf::Event::KeyPressed&) override { return false; }
-
-private:
-	const char* name_;
-	const char* text_;
-};
 
 // The first font file that exists, or nullptr
 const char* firstExisting(std::initializer_list<const char*> paths) {
@@ -74,9 +58,7 @@ App::App() : window_(sf::VideoMode({1500u, 900u}), "Algorithm Visualizer") {
 
 	modes_.push_back(std::make_unique<SortMode>());
 	modes_.push_back(std::make_unique<GridMode>());
-	modes_.push_back(std::make_unique<PlannedMode>(
-	    "Graph", "Node-edge graphs (Bellman-Ford, Floyd-Warshall, MST, topological sort, SCC) come after "
-	             "the grid."));
+	modes_.push_back(std::make_unique<GraphMode>());
 }
 
 App::~App() {
@@ -164,6 +146,9 @@ int App::run(const std::optional<Screenshot>& screenshot) {
 	if (screenshot) {
 		active_ = std::clamp(screenshot->mode, 0, static_cast<int>(modes_.size()) - 1);
 		forcedTab_ = active_;
+		if (screenshot->preset >= 0 && !mode().selectPreset(screenshot->preset)) {
+			return 2;
+		}
 		if (!screenshot->algorithm.empty() && !mode().selectAlgorithm(screenshot->algorithm)) {
 			return 2;
 		}

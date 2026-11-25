@@ -2,38 +2,68 @@
 
 #include <utility>
 
-GraphTracer::GraphTracer(int nodes) {
-	GraphState state = GraphState::initial(nodes);
-	marks_ = std::move(state.marks);
-	distance_ = std::move(state.distance);
-	parent_ = std::move(state.parent);
+GraphTracer::GraphTracer(int nodes, int edges, bool matrix)
+    : state_(GraphState::initial(nodes, edges, matrix)) {
+}
+
+Event GraphTracer::record(Event event) {
+	apply(state_, event);
+	return event;
 }
 
 Event GraphTracer::reach(int node, int parent, long long distance, int line, NodeMark mark) {
 	auto i = static_cast<size_t>(node);
 	auto marks =
-	    static_cast<std::uint8_t>(static_cast<unsigned>(marks_[i]) | static_cast<unsigned>(mark) << 4);
-	Event event{.type = EventType::Reach,
-	            .flags = marks,
-	            .a = node,
-	            .b = parent,
-	            .line = line,
-	            .value = distance,
-	            .old = distance_[i],
-	            .c = parent_[i]};
-	marks_[i] = mark;
-	distance_[i] = distance;
-	parent_[i] = parent;
-	return event;
+	    static_cast<std::uint8_t>(static_cast<unsigned>(state_.marks[i]) | static_cast<unsigned>(mark) << 4);
+	return record({.type = EventType::Reach,
+	               .flags = marks,
+	               .a = node,
+	               .b = parent,
+	               .line = line,
+	               .value = distance,
+	               .old = state_.distance[i],
+	               .c = state_.parent[i]});
 }
 
 Event GraphTracer::mark(int node, NodeMark mark, int line) {
-	auto old = std::exchange(marks_[static_cast<size_t>(node)], mark);
-	return {.type = EventType::Mark,
-	        .a = node,
-	        .line = line,
-	        .value = static_cast<long long>(mark),
-	        .old = static_cast<long long>(old)};
+	return record({.type = EventType::Mark,
+	               .a = node,
+	               .line = line,
+	               .value = static_cast<long long>(mark),
+	               .old = static_cast<long long>(state_.marks[static_cast<size_t>(node)])});
+}
+
+Event GraphTracer::markEdge(int edge, EdgeMark mark, int line) {
+	return record({.type = EventType::EdgeMark,
+	               .a = edge,
+	               .line = line,
+	               .value = static_cast<long long>(mark),
+	               .old = static_cast<long long>(state_.edgeMarks[static_cast<size_t>(edge)])});
+}
+
+Event GraphTracer::setMatrix(int row, int column, long long value, int line) {
+	return record({.type = EventType::MatrixSet,
+	               .a = row,
+	               .b = column,
+	               .line = line,
+	               .value = value,
+	               .old = state_.matrixAt(row, column)});
+}
+
+Event GraphTracer::label(int node, long long value, int line) {
+	return record({.type = EventType::NodeLabel,
+	               .a = node,
+	               .line = line,
+	               .value = value,
+	               .old = state_.label[static_cast<size_t>(node)]});
+}
+
+Event GraphTracer::group(int node, int group, int line) {
+	return record({.type = EventType::NodeGroup,
+	               .a = node,
+	               .line = line,
+	               .value = group,
+	               .old = state_.group[static_cast<size_t>(node)]});
 }
 
 Event GraphTracer::message(std::string text, int line) {

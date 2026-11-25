@@ -1,0 +1,91 @@
+#pragma once
+
+#include "core/graph.hpp"
+#include "core/graph_algorithms.hpp"
+#include "core/graph_state.hpp"
+#include "core/graph_tracer.hpp"
+#include "core/paths.hpp"
+#include "core/player.hpp"
+#include "gui/caption.hpp"
+#include "gui/mode.hpp"
+
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+// The graph tab: a node/edge editor, preset graphs, and both the path searches and the graph
+// algorithms (all pairs, spanning trees, topological sort, components)
+class GraphMode : public Mode {
+public:
+	GraphMode();
+
+	const char* name() const override { return "Graph"; }
+	void controls() override;
+	void info() override;
+	void playback() override;
+	void update(double seconds) override;
+	void draw(sf::RenderTarget& target, sf::FloatRect area) override;
+	bool keyPressed(const sf::Event::KeyPressed& key) override;
+	void mouseEvent(const sf::Event& event, sf::Vector2f mouse, sf::FloatRect area) override;
+	void seek(std::size_t step) override { player_.seek(step); }
+	bool selectAlgorithm(std::string_view id) override;
+	bool selectPreset(int index) override;
+
+private:
+	// One entry of the algorithm list: a path search or a graph algorithm
+	struct Entry {
+		const PathAlgorithm* path = nullptr;
+		const GraphAlgorithm* graph = nullptr;
+		std::string_view id() const { return path ? path->id : graph->id; }
+		std::string_view name() const { return path ? path->name : graph->name; }
+		std::string_view family() const {
+			return path ? std::string_view{"Shortest path (start to goal)"} : graph->family;
+		}
+	};
+
+	const Entry& entry() const { return entries_[static_cast<size_t>(entryIndex_)]; }
+	void restartRun();
+	void generate(bool newSeed);
+	// Where the graph is drawn: the drawing area below the caption, with a margin
+	static sf::FloatRect graphArea(sf::FloatRect area);
+	sf::Vector2f positionOf(int node, sf::FloatRect area) const;
+	std::optional<int> nodeAt(sf::Vector2f point, sf::FloatRect area) const;
+	std::optional<int> edgeAt(sf::Vector2f point, sf::FloatRect area) const;
+	// The edge drawn between u and v in the run's state (path searches: the parent link)
+	int edgeBetween(int u, int v) const;
+	std::string edgeName(int edge) const;
+	Caption captionFor(const Event* event) const;
+	std::string describe(const Event& event) const;
+	std::string nodeValues(int node) const;
+	void matrixTable();
+	void popups();
+
+	Graph graph_;
+	std::vector<Entry> entries_;
+	int entryIndex_ = 0;
+	int presetIndex_ = 0;
+	int nodeCount_ = 10;
+	int seed_ = 4;
+	bool showWeights_ = true;
+	bool showValues_ = true;
+
+	// Editing
+	int dragNode_ = -1;
+	bool dragged_ = false;
+	int edgeFrom_ = -1; // right-drag from this node makes an edge
+	sf::Vector2f mouse_;
+	int hoverNode_ = -1;
+	int hoverEdge_ = -1;
+	int popupNode_ = -1;
+	int popupEdge_ = -1;
+	bool openNodePopup_ = false;
+	bool openEdgePopup_ = false;
+	sf::FloatRect lastArea_;
+
+	// The run reads these, so they are replaced only after the player dropped its generator
+	std::unique_ptr<Graph> runGraph_;
+	std::unique_ptr<SearchProblem> problem_;
+	std::unique_ptr<GraphTracer> tracer_;
+	Player<GraphState> player_;
+};

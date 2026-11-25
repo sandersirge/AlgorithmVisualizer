@@ -7,35 +7,50 @@
 #include <utility>
 #include <vector>
 
-// The search data of a graph algorithm (marks, distances, parents). Like SortTracer, every method
-// changes the tracer's own copy and returns the event for the algorithm to co_yield:
+// The data of a graph algorithm. Like SortTracer, every method changes the tracer's own state and
+// returns the event for the algorithm to co_yield:
 //
 //     co_yield t.reach(v, u, t.distanceOf(u) + cost, LINE_RELAX);
 //
-// When the algorithm finds a path it stores it with setPath(), so the tests can check it.
+// The tracer keeps a GraphState and applies each event it creates, so after a run its state()
+// equals what replaying all events gives. Results that are not drawn (the path, the topological
+// order, whether a negative cycle was found) are stored for the tests.
 class GraphTracer {
 public:
-	explicit GraphTracer(int nodes);
+	explicit GraphTracer(int nodes, int edges = 0, bool matrix = false);
 
-	int nodeCount() const { return static_cast<int>(marks_.size()); }
-	NodeMark markOf(int node) const { return marks_[static_cast<size_t>(node)]; }
-	long long distanceOf(int node) const { return distance_[static_cast<size_t>(node)]; }
-	int parentOf(int node) const { return parent_[static_cast<size_t>(node)]; }
+	int nodeCount() const { return static_cast<int>(state_.marks.size()); }
+	const GraphState& state() const { return state_; }
+	NodeMark markOf(int node) const { return state_.marks[static_cast<size_t>(node)]; }
+	long long distanceOf(int node) const { return state_.distance[static_cast<size_t>(node)]; }
+	int parentOf(int node) const { return state_.parent[static_cast<size_t>(node)]; }
+	long long labelOf(int node) const { return state_.label[static_cast<size_t>(node)]; }
+	int groupOf(int node) const { return state_.group[static_cast<size_t>(node)]; }
+	EdgeMark edgeMarkOf(int edge) const { return state_.edgeMarks[static_cast<size_t>(edge)]; }
+	long long matrixAt(int row, int column) const { return state_.matrixAt(row, column); }
 
 	// The node was found (again) with a distance and a parent, and gets the given mark
 	Event reach(int node, int parent, long long distance, int line, NodeMark mark = NodeMark::Frontier);
 	Event mark(int node, NodeMark mark, int line);
+	Event markEdge(int edge, EdgeMark mark, int line);
+	Event setMatrix(int row, int column, long long value, int line);
+	Event label(int node, long long value, int line);
+	Event group(int node, int group, int line);
 	Event message(std::string text, int line = -1);
 
-	// The nodes from start to goal; empty = no path found
+	// Results for the tests
+	// The nodes from start to goal (path searches) or the order found (topological sort); empty = none
 	void setPath(std::vector<int> nodes) { path_ = std::move(nodes); }
 	const std::vector<int>& path() const { return path_; }
+	void setNegativeCycle(bool found) { negativeCycle_ = found; }
+	bool negativeCycle() const { return negativeCycle_; }
 	const std::vector<std::string>& messages() const { return messages_; }
 
 private:
-	std::vector<NodeMark> marks_;
-	std::vector<long long> distance_;
-	std::vector<int> parent_;
+	Event record(Event event);
+
+	GraphState state_;
 	std::vector<int> path_;
+	bool negativeCycle_ = false;
 	std::vector<std::string> messages_;
 };

@@ -16,9 +16,13 @@ enum class EventType : std::uint8_t {
 	Pivot,      // the pivot is now index a (-1 = none; old = previous pivot)
 	Range,      // the algorithm works on [a, b] (-1 = whole array; old = previous range, packed)
 	// Graphs and grids (see GraphState)
-	Reach, // node a reached from parent b with distance value; flags = old mark | new mark << 4,
-	       // old = previous distance, c = previous parent
-	Mark,  // node a gets mark value (NodeMark); old = previous mark
+	Reach,     // node a reached from parent b with distance value; flags = old mark | new mark << 4,
+	           // old = previous distance, c = previous parent
+	Mark,      // node a gets mark value (NodeMark); old = previous mark
+	EdgeMark,  // edge a gets mark value (EdgeMark); old = previous mark
+	MatrixSet, // distance matrix [a][b] = value; old = previous value (all-pairs algorithms)
+	NodeLabel, // node a shows the number value (in-degree, low-link, potential); old = previous
+	NodeGroup, // node a belongs to group value (component colour); old = previous group
 	// Any algorithm
 	Message, // a = index into the tracer's message list (shown in the info panel)
 };

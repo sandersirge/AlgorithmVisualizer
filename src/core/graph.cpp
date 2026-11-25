@@ -1,0 +1,424 @@
+#include "core/graph.hpp"
+
+#include "core/random.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <numeric>
+
+std::string Graph::nodeName(int node) {
+	if (node >= 0 && node < 26) {
+		return std::string(1, static_cast<char>('A' + node));
+	}
+	return std::to_string(node);
+}
+
+int Graph::addNode(float x, float y) {
+	if (nodeCount() >= MAX_NODES) {
+		return -1;
+	}
+	nodes_.push_back({std::clamp(x, 0.f, 1.f), std::clamp(y, 0.f, 1.f)});
+	return nodeCount() - 1;
+}
+
+void Graph::moveNode(int node, float x, float y) {
+	nodes_[static_cast<size_t>(node)] = {std::clamp(x, 0.f, 1.f), std::clamp(y, 0.f, 1.f)};
+}
+
+void Graph::removeNode(int node) {
+	std::erase_if(edges_, [node](const GraphEdge& e) { return e.from == node || e.to == node; });
+	for (GraphEdge& e : edges_) {
+		e.from -= e.from > node;
+		e.to -= e.to > node;
+	}
+	nodes_.erase(nodes_.begin() + node);
+	auto shift = [node, this](int& n) {
+		if (n == node) {
+			n = 0;
+		} else if (n > node) {
+			n--;
+		}
+		n = std::clamp(n, 0, std::max(0, nodeCount() - 1));
+	};
+	shift(start_);
+	shift(goal_);
+}
+
+int Graph::addEdge(int from, int to, long long weight) {
+	if (from == to || from < 0 || to < 0) {
+		return -1;
+	}
+	int existing = findEdge(from, to);
+	// Only an edge in the same direction is the same edge for a directed graph
+	if (existing != -1 && (!directed_ || edges_[static_cast<size_t>(existing)].from == from)) {
+		edges_[static_cast<size_t>(existing)].weight = weight;
+		return existing;
+	}
+	edges_.push_back({from, to, weight});
+	return edgeCount() - 1;
+}
+
+void Graph::setWeight(int edge, long long weight) {
+	edges_[static_cast<size_t>(edge)].weight = weight;
+}
+
+void Graph::removeEdge(int edge) {
+	edges_.erase(edges_.begin() + edge);
+}
+
+int Graph::findEdge(int from, int to) const {
+	for (int e = 0; e < edgeCount(); e++) {
+		const GraphEdge& edge = edges_[static_cast<size_t>(e)];
+		if ((edge.from == from && edge.to == to) || (!directed_ && edge.from == to && edge.to == from)) {
+			return e;
+		}
+	}
+	return -1;
+}
+
+bool Graph::hasNegativeWeight() const {
+	return std::ranges::any_of(edges_, [](const GraphEdge& e) { return e.weight < 0; });
+}
+
+double Graph::length(int from, int to) const {
+	const GraphNode& a = nodes_[static_cast<size_t>(from)];
+	const GraphNode& b = nodes_[static_cast<size_t>(to)];
+	return 100.0 * std::hypot(static_cast<double>(a.x - b.x), static_cast<double>(a.y - b.y));
+}
+
+void Graph::neighbors(int u, std::vector<Arc>& out) const {
+	out.clear();
+	for (int e = 0; e < edgeCount(); e++) {
+		const GraphEdge& edge = edges_[static_cast<size_t>(e)];
+		if (edge.from == u) {
+			out.push_back({edge.to, edge.weight, e});
+		} else if (!directed_ && edge.to == u) {
+			out.push_back({edge.from, edge.weight, e});
+		}
+	}
+}
+
+void Graph::predecessors(int u, std::vector<Arc>& out) const {
+	if (!directed_) {
+		neighbors(u, out);
+		return;
+	}
+	out.clear();
+	for (int e = 0; e < edgeCount(); e++) {
+		const GraphEdge& edge = edges_[static_cast<size_t>(e)];
+		if (edge.to == u) {
+			out.push_back({edge.from, edge.weight, e});
+		}
+	}
+}
+
+long long Graph::heuristic(int u, int goal) const {
+	double ratio = -1;
+	for (const GraphEdge& edge : edges_) {
+		if (edge.weight < 0) {
+			return 0;
+		}
+		double len = length(edge.from, edge.to);
+		if (len > 1e-9) {
+			double r = static_cast<double>(edge.weight) / len;
+			ratio = ratio < 0 ? r : std::min(ratio, r);
+		}
+	}
+	if (ratio <= 0) {
+		return 0;
+	}
+	// A hair less than the exact ratio, so rounding never makes the estimate too large
+	return static_cast<long long>(std::floor(ratio * (1.0 - 1e-9) * length(u, goal)));
+}
+
+// ---- Presets -------------------------------------------------------------------------------------
+
+std::string_view presetName(GraphPreset preset) {
+	switch (preset) {
+	case GraphPreset::Random:
+		return "Random (nearest neighbours)";
+	case GraphPreset::Mesh:
+		return "Mesh";
+	case GraphPreset::Dag:
+		return "DAG (directed, no cycles)";
+	case GraphPreset::NegativeEdges:
+		return "Negative weights";
+	case GraphPreset::NegativeCycle:
+		return "Negative cycle";
+	case GraphPreset::TwoParts:
+		return "Two components";
+	}
+	return "?";
+}
+
+namespace {
+
+float uniformFloat(Rng& rng, float lo, float hi) {
+	return lo + (hi - lo) * static_cast<float>(rng.uniform(0, 10'000)) / 10'000.f;
+}
+
+// Random positions in the box, kept apart from each other where possible
+void placeNodes(Graph& g, int count, Rng& rng, float x0, float x1) {
+	float spacing = 0.55f / std::sqrt(static_cast<float>(std::max(1, count))) * (x1 - x0 + 0.2f);
+	for (int i = 0; i < count; i++) {
+		float x = 0;
+		float y = 0;
+		for (int attempt = 0; attempt < 200; attempt++) {
+			x = uniformFloat(rng, x0, x1);
+			y = uniformFloat(rng, 0.07f, 0.93f);
+			bool apart = std::ranges::all_of(g.nodes(), [&](const GraphNode& n) {
+				return std::hypot(n.x - x, n.y - y) >= spacing * (attempt < 100 ? 1.f : 0.6f);
+			});
+			if (apart) {
+				break;
+			}
+		}
+		g.addNode(x, y);
+	}
+}
+
+long long lengthWeight(const Graph& g, int a, int b) {
+	return std::max<long long>(1, std::llround(g.length(a, b) / 4.0));
+}
+
+// Connects each node in `ids` to its nearest neighbours, then joins the pieces into one component
+void connectNearest(Graph& g, const std::vector<int>& ids, int neighbours) {
+	for (int a : ids) {
+		std::vector<int> others;
+		for (int b : ids) {
+			if (b != a) {
+				others.push_back(b);
+			}
+		}
+		std::ranges::sort(others, [&](int p, int q) { return g.length(a, p) < g.length(a, q); });
+		for (int k = 0; k < neighbours && k < static_cast<int>(others.size()); k++) {
+			if (g.findEdge(a, others[static_cast<size_t>(k)]) == -1 &&
+			    g.findEdge(others[static_cast<size_t>(k)], a) == -1) {
+				g.addEdge(a, others[static_cast<size_t>(k)],
+				          lengthWeight(g, a, others[static_cast<size_t>(k)]));
+			}
+		}
+	}
+	// Join components: repeatedly add the shortest edge between the first component and the rest
+	while (true) {
+		std::vector<int> component(static_cast<size_t>(g.nodeCount()), -1);
+		std::vector<int> stack{ids.empty() ? 0 : ids.front()};
+		if (ids.empty()) {
+			return;
+		}
+		component[static_cast<size_t>(stack.back())] = 0;
+		std::vector<Arc> arcs;
+		while (!stack.empty()) {
+			int u = stack.back();
+			stack.pop_back();
+			for (const GraphEdge& e : g.edges()) {
+				for (auto [x, y] : {std::pair{e.from, e.to}, std::pair{e.to, e.from}}) {
+					if (x == u && component[static_cast<size_t>(y)] == -1) {
+						component[static_cast<size_t>(y)] = 0;
+						stack.push_back(y);
+					}
+				}
+			}
+		}
+		int bestA = -1;
+		int bestB = -1;
+		for (int a : ids) {
+			for (int b : ids) {
+				if (component[static_cast<size_t>(a)] == 0 && component[static_cast<size_t>(b)] == -1 &&
+				    (bestA == -1 || g.length(a, b) < g.length(bestA, bestB))) {
+					bestA = a;
+					bestB = b;
+				}
+			}
+		}
+		if (bestA == -1) {
+			return;
+		}
+		g.addEdge(bestA, bestB, lengthWeight(g, bestA, bestB));
+	}
+}
+
+// Gives each undirected edge a random direction, and some edges both
+void orient(Graph& g, Rng& rng) {
+	std::vector<GraphEdge> edges = g.edges();
+	while (g.edgeCount() > 0) {
+		g.removeEdge(g.edgeCount() - 1);
+	}
+	g.setDirected(true);
+	for (const GraphEdge& e : edges) {
+		bool forward = rng.chance(0.5);
+		g.addEdge(forward ? e.from : e.to, forward ? e.to : e.from, e.weight);
+		if (rng.chance(0.25)) {
+			g.addEdge(forward ? e.to : e.from, forward ? e.from : e.to, e.weight);
+		}
+	}
+}
+
+void setEnds(Graph& g) {
+	if (g.nodeCount() == 0) {
+		return;
+	}
+	int left = 0;
+	int right = 0;
+	for (int i = 0; i < g.nodeCount(); i++) {
+		if (g.nodes()[static_cast<size_t>(i)].x < g.nodes()[static_cast<size_t>(left)].x) {
+			left = i;
+		}
+		if (g.nodes()[static_cast<size_t>(i)].x > g.nodes()[static_cast<size_t>(right)].x) {
+			right = i;
+		}
+	}
+	g.setStart(left);
+	g.setGoal(right);
+}
+
+std::vector<int> allNodes(const Graph& g) {
+	std::vector<int> ids(static_cast<size_t>(g.nodeCount()));
+	std::iota(ids.begin(), ids.end(), 0);
+	return ids;
+}
+
+} // namespace
+
+Graph makeGraph(GraphPreset preset, int nodes, bool directed, std::uint64_t seed) {
+	Rng rng(seed);
+	Graph g;
+	nodes = std::clamp(nodes, 2, Graph::MAX_NODES);
+	switch (preset) {
+	case GraphPreset::Random:
+		placeNodes(g, nodes, rng, 0.05f, 0.95f);
+		connectNearest(g, allNodes(g), 2);
+		if (directed) {
+			orient(g, rng);
+		}
+		break;
+	case GraphPreset::Mesh: {
+		int columns = std::max(2, static_cast<int>(std::ceil(std::sqrt(nodes * 1.4))));
+		int rows = (nodes + columns - 1) / columns;
+		for (int i = 0; i < nodes; i++) {
+			int c = i % columns;
+			int r = i / columns;
+			float x = 0.07f + 0.86f * (static_cast<float>(c) + 0.5f) / static_cast<float>(columns) +
+			          uniformFloat(rng, -0.03f, 0.03f);
+			float y = 0.07f + 0.86f * (static_cast<float>(r) + 0.5f) / static_cast<float>(std::max(1, rows)) +
+			          uniformFloat(rng, -0.03f, 0.03f);
+			g.addNode(x, y);
+		}
+		for (int i = 0; i < nodes; i++) {
+			int c = i % columns;
+			auto weight = [&rng] { return static_cast<long long>(rng.uniform(1, 9)); };
+			if (c + 1 < columns && i + 1 < nodes) {
+				g.addEdge(i, i + 1, weight());
+			}
+			if (i + columns < nodes) {
+				g.addEdge(i, i + columns, weight());
+			}
+			if (c + 1 < columns && i + columns + 1 < nodes && rng.chance(0.3)) {
+				g.addEdge(i, i + columns + 1, weight());
+			}
+		}
+		if (directed) {
+			orient(g, rng);
+		}
+		break;
+	}
+	case GraphPreset::Dag: {
+		g.setDirected(true);
+		int layers = std::max(2, static_cast<int>(std::round(std::sqrt(nodes * 1.2))));
+		std::vector<int> layerOf;
+		for (int i = 0; i < nodes; i++) {
+			int layer = i * layers / nodes;
+			int inLayer = static_cast<int>(std::ranges::count(layerOf, layer));
+			int layerSize =
+			    (nodes * (layer + 1) + layers - 1) / layers - (nodes * layer + layers - 1) / layers;
+			float x = 0.07f + 0.86f * (static_cast<float>(layer) + 0.5f) / static_cast<float>(layers);
+			float y = 0.08f + 0.84f * (static_cast<float>(inLayer) + 0.5f) /
+			                      static_cast<float>(std::max(1, layerSize));
+			g.addNode(x + uniformFloat(rng, -0.025f, 0.025f), y + uniformFloat(rng, -0.04f, 0.04f));
+			layerOf.push_back(layer);
+		}
+		for (int v = 0; v < nodes; v++) {
+			if (layerOf[static_cast<size_t>(v)] == 0) {
+				continue;
+			}
+			// One or two edges from earlier layers (mostly the previous one)
+			std::vector<int> earlier;
+			for (int u = 0; u < nodes; u++) {
+				int gap = layerOf[static_cast<size_t>(v)] - layerOf[static_cast<size_t>(u)];
+				if (gap == 1 || (gap == 2 && rng.chance(0.3))) {
+					earlier.push_back(u);
+				}
+			}
+			rng.shuffle(std::span(earlier));
+			int count = std::min<int>(static_cast<int>(earlier.size()), rng.uniform(1, 2));
+			for (int k = 0; k < count; k++) {
+				g.addEdge(earlier[static_cast<size_t>(k)], v, rng.uniform(1, 9));
+			}
+		}
+		break;
+	}
+	case GraphPreset::NegativeEdges:
+	case GraphPreset::NegativeCycle: {
+		placeNodes(g, nodes, rng, 0.05f, 0.95f);
+		connectNearest(g, allNodes(g), 2);
+		orient(g, rng);
+		// w = length + p(from) - p(to): every cycle keeps its positive length, so no negative cycles
+		std::vector<long long> potential(static_cast<size_t>(nodes));
+		for (auto& p : potential) {
+			p = rng.uniform(0, 10);
+		}
+		std::vector<long long> base;
+		for (const GraphEdge& edge : g.edges()) {
+			base.push_back(edge.weight);
+		}
+		auto reweight = [&] {
+			for (int e = 0; e < g.edgeCount(); e++) {
+				const GraphEdge& edge = g.edges()[static_cast<size_t>(e)];
+				g.setWeight(e, base[static_cast<size_t>(e)] + potential[static_cast<size_t>(edge.from)] -
+				                   potential[static_cast<size_t>(edge.to)]);
+			}
+		};
+		reweight();
+		if (!g.hasNegativeWeight() && g.edgeCount() > 0) {
+			// Raise the potential at the end of the first edge until that edge is negative
+			const GraphEdge& first = g.edges()[0];
+			potential[static_cast<size_t>(first.to)] += first.weight + 2;
+			reweight();
+		}
+		if (preset == GraphPreset::NegativeCycle && nodes >= 3) {
+			// A triangle through a node near the middle, with negative total weight
+			int a = nodes / 2;
+			std::vector<int> others;
+			for (int i = 0; i < nodes; i++) {
+				if (i != a) {
+					others.push_back(i);
+				}
+			}
+			std::ranges::sort(others, [&](int p, int q) { return g.length(a, p) < g.length(a, q); });
+			int b = others[0];
+			int c = others[1];
+			g.addEdge(a, b, -2);
+			g.addEdge(b, c, -2);
+			g.addEdge(c, a, -2);
+		}
+		break;
+	}
+	case GraphPreset::TwoParts: {
+		int left = nodes / 2;
+		placeNodes(g, left, rng, 0.05f, 0.42f);
+		placeNodes(g, nodes - left, rng, 0.58f, 0.95f);
+		std::vector<int> a(static_cast<size_t>(left));
+		std::iota(a.begin(), a.end(), 0);
+		std::vector<int> b(static_cast<size_t>(nodes - left));
+		std::iota(b.begin(), b.end(), left);
+		connectNearest(g, a, 2);
+		connectNearest(g, b, 2);
+		if (directed) {
+			orient(g, rng);
+		}
+		break;
+	}
+	}
+	setEnds(g);
+	return g;
+}

@@ -29,5 +29,7 @@ public:
 	virtual void seek(std::size_t /*step*/) {}
 	// Selects an algorithm by its id (used by --screenshot). Returns false if the mode has no such id.
 	virtual bool selectAlgorithm(std::string_view /*id*/) { return false; }
+	// Generates the input from a preset (graph presets, grid mazes) by index (used by --screenshot)
+	virtual bool selectPreset(int /*index*/) { return false; }
 	virtual void mouseEvent(const sf::Event& /*event*/, sf::Vector2f /*mouse*/, sf::FloatRect /*area*/) {}
 };

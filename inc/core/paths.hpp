@@ -27,8 +27,9 @@ struct PathAlgorithm {
 	std::string_view space;
 	Optimality optimality = Optimality::None;
 	bool usesHeuristic = false;
-	bool gridOnly = false;       // needs SearchProblem::grid (jump point search)
-	bool ignoresWeights = false; // treats every move as cost 1 step (BFS, JPS)
+	bool gridOnly = false;        // needs SearchProblem::grid (jump point search)
+	bool ignoresWeights = false;  // treats every move as cost 1 step (BFS, JPS)
+	bool negativeWeights = false; // correct with negative edge weights (Bellman-Ford)
 	Generator<Event> (*run)(GraphTracer&, const SearchProblem&) = nullptr;
 };
 

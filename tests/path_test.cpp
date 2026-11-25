@@ -221,7 +221,7 @@ void testMazes() {
 } // namespace
 
 int main() {
-	check(pathAlgorithms().size() == 8, "registry lists the 8 path searches");
+	check(pathAlgorithms().size() == 9, "registry lists the 9 path searches");
 	testSearches();
 	testJumpPointSearchMore();
 	testMazes();

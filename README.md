@@ -17,7 +17,7 @@ for the panels.
 | 1 | Core (events, coroutine step generators, player), Sorting tab | done |
 | 2 | All 22 sorts, helper-array and counts strips | done |
 | 3 | Grid tab: editor, mazes, BFS, DFS, bidirectional BFS, Dijkstra, greedy, A*, IDA*, JPS | done |
-| 4 | Graph tab: Bellman-Ford, Floyd-Warshall, Johnson, Prim, Kruskal, Borůvka, topological sort, Tarjan SCC | planned |
+| 4 | Graph tab: Bellman-Ford, Floyd-Warshall, Johnson, Prim, Kruskal, Borůvka, topological sort, Tarjan SCC | done |
 | 5 | CI, packages, release | planned |
 
 ## Reading the animation
@@ -64,6 +64,25 @@ weight of the cell entered.
 | Informed | greedy best-first, A*, IDA* | greedy: any path; A*, IDA*: cheapest |
 | Grid only | jump point search | cheapest when all weights are 1 |
 
+## Graph algorithms
+
+![Floyd-Warshall on a graph with negative weights](docs/graph.png)
+
+Build graphs with the mouse (click: node, right-drag: edge, click an edge: weight, right-click a
+node: start/goal/delete, Delete: remove) or start from a preset: random nearest-neighbour graph,
+mesh, DAG, negative weights (no negative cycle), a negative cycle, two components. Up to 26 nodes
+(A-Z); edges can be directed and have negative weights.
+
+| Family | Algorithms |
+|---|---|
+| Shortest path (start to goal) | every search from the grid except JPS, plus **Bellman-Ford** (negative weights, detects negative cycles) |
+| All pairs | **Floyd-Warshall**, **Johnson** (with a live distance matrix) |
+| Minimum spanning tree | **Prim**, **Kruskal**, **Borůvka** (component colours, candidate/tree/dropped edges) |
+| Directed graphs | **topological sort** (Kahn, in-degrees on the nodes), **Tarjan SCC** (index/low-link, component colours) |
+
+On graphs A* uses the straight-line distance times the smallest weight per length of any edge, so
+its estimate never overestimates.
+
 ## Build
 
 ```sh
@@ -107,8 +126,10 @@ undoing all of them restores the input. Path searches are compared with a refere
 on random grids, and the mazes are checked to be perfect (connected, no loops).
 
 Path searches are written against a small `SearchSpace` interface (nodes, moves with costs, a
-heuristic), so the grid and the upcoming graph view share them.
+heuristic), so the grid and the graph view share them. The graph tests compare every graph
+algorithm with simple reference implementations (Bellman-Ford, Kruskal, Kosaraju) on random graphs,
+including negative weights and negative cycles.
 
-`algoviz --screenshot out.png --mode 1 --algorithm astar --step 300` saves a picture of a tab
-(0 sorting, 1 grid) at a given step; the algorithm ids are in `src/core/sorts/*.cpp` and
-`src/core/paths/*.cpp`. The screenshots above were made this way.
+`algoviz --screenshot out.png --mode 2 --preset 3 --algorithm floyd_warshall --step 60` saves a
+picture of a tab (0 sorting, 1 grid, 2 graph) with an input preset at a given step; the algorithm ids are in `src/core/sorts/*.cpp`,
+`src/core/paths/*.cpp` and `src/core/graph_algorithms/*.cpp`. The screenshots above were made this way.

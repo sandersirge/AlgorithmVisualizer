@@ -38,14 +38,14 @@ Event SortTracer::swap(int i, int j, int line) {
 	return {.type = EventType::Swap, .a = i, .b = j, .line = line};
 }
 
-Event SortTracer::set(int i, int value, int line) {
+Event SortTracer::set(int i, int value, int line, int auxSource) {
 	int old = std::exchange(values_[static_cast<size_t>(i)], value);
-	return {.type = EventType::Set, .a = i, .line = line, .value = value, .old = old};
+	return {.type = EventType::Set, .a = i, .b = auxSource, .line = line, .value = value, .old = old};
 }
 
-Event SortTracer::setAux(int i, int value, int line) {
+Event SortTracer::setAux(int i, int value, int line, int source) {
 	int old = std::exchange(aux_[static_cast<size_t>(i)], value);
-	return {.type = EventType::AuxSet, .a = i, .line = line, .value = value, .old = old};
+	return {.type = EventType::AuxSet, .a = i, .b = source, .line = line, .value = value, .old = old};
 }
 
 Event SortTracer::setCount(int i, int value, int line, int source) {

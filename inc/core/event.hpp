@@ -9,8 +9,8 @@ enum class EventType : std::uint8_t {
 	// Sorting
 	Compare,    // a and b were compared (see the Operand flags); value = sign of a - b (-1, 0, 1)
 	Swap,       // values[a] <-> values[b]
-	Set,        // values[a] = value (old = previous value)
-	AuxSet,     // aux[a] = value (old = previous value)
+	Set,        // values[a] = value (old = previous value; b = aux index it came from, or -1)
+	AuxSet,     // aux[a] = value (old = previous value; b = values index it came from, or -1)
 	CountSet,   // counts[a] = value (old = previous; b = element read or -1): counting, radix, bucket
 	MarkSorted, // a is in its final place (old = previous mark)
 	Pivot,      // the pivot is now index a (-1 = none; old = previous pivot)

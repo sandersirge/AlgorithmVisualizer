@@ -8,14 +8,27 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <cctype>
+#include <cmath>
 #include <format>
+#include <numeric>
 #include <optional>
 #include <utility>
 
 namespace {
 
-// Two triangles for one bar
-void addBar(sf::VertexArray& vertices, sf::FloatRect rect, sf::Color color) {
+// Largest value accepted in typed input (counting sort keeps one counter per value)
+constexpr int MAX_CUSTOM_VALUE = 999;
+
+const sf::Color TEXT{225, 228, 238};
+const sf::Color MUTED{150, 158, 180};
+
+ImU32 toU32(sf::Color color, std::uint8_t alpha = 255) {
+	return IM_COL32(color.r, color.g, color.b, alpha);
+}
+
+// Two triangles for one rectangle
+void addRect(sf::VertexArray& vertices, sf::FloatRect rect, sf::Color color) {
 	sf::Vector2f topLeft = rect.position;
 	sf::Vector2f topRight{rect.position.x + rect.size.x, rect.position.y};
 	sf::Vector2f bottomLeft{rect.position.x, rect.position.y + rect.size.y};
@@ -25,25 +38,31 @@ void addBar(sf::VertexArray& vertices, sf::FloatRect rect, sf::Color color) {
 	}
 }
 
-// Draws values as bars standing on the bottom edge of area; colorOf(i) picks each bar's colour
-template <typename ColorOf>
-void drawBars(sf::RenderTarget& target, sf::FloatRect area, const std::vector<int>& values, int maxValue,
-              ColorOf colorOf) {
-	if (values.empty()) {
-		return;
-	}
-	sf::VertexArray vertices(sf::PrimitiveType::Triangles);
-	float slot = area.size.x / static_cast<float>(values.size());
-	float gap = slot >= 4.f ? std::min(2.f, slot * 0.2f) : 0.f;
-	float scale = area.size.y / static_cast<float>(std::max(1, maxValue));
-	for (size_t i = 0; i < values.size(); i++) {
-		float height = std::max(1.f, static_cast<float>(values[i]) * scale);
-		sf::FloatRect bar{
-		    {area.position.x + static_cast<float>(i) * slot, area.position.y + area.size.y - height},
-		    {slot - gap, height}};
-		addBar(vertices, bar, colorOf(static_cast<int>(i)));
-	}
-	target.draw(vertices);
+void addTriangle(sf::VertexArray& vertices, sf::Vector2f tip, float size, sf::Color color) {
+	vertices.append(sf::Vertex{tip, color});
+	vertices.append(sf::Vertex{{tip.x + size * 0.6f, tip.y + size}, color});
+	vertices.append(sf::Vertex{{tip.x - size * 0.6f, tip.y + size}, color});
+}
+
+// Geometry of one row of bars: slot i is at x = left + i * slot; bars stand on baseline
+struct BarRow {
+	sf::FloatRect area; // bars grow up to area.top, stand on area.bottom
+	std::size_t count;
+	float maxValue;
+
+	float slot() const { return area.size.x / static_cast<float>(std::max<std::size_t>(1, count)); }
+	float gap() const { return slot() >= 4.f ? std::min(2.f, slot() * 0.2f) : 0.f; }
+	float baseline() const { return area.position.y + area.size.y; }
+	float left(float position) const { return area.position.x + position * slot(); }
+	float centerX(float position) const { return left(position) + (slot() - gap()) / 2.f; }
+	float height(float value) const { return std::max(1.f, value / std::max(1.f, maxValue) * area.size.y); }
+	float top(float value) const { return baseline() - height(value); }
+};
+
+// Font size so that text fits into a bar of the given width (at most `largest`)
+float fittingSize(const std::string& text, float width, float largest) {
+	ImVec2 extent = ImGui::GetFont()->CalcTextSizeA(largest, 1e9f, 0.f, text.c_str());
+	return extent.x <= width ? largest : largest * width / extent.x;
 }
 
 void helpMarker(const char* text) {
@@ -52,10 +71,14 @@ void helpMarker(const char* text) {
 	ImGui::SetItemTooltip("%s", text);
 }
 
+int nextSeed(int seed) {
+	return Rng(static_cast<std::uint64_t>(seed) * 7919 + 1).uniform(1, 999'999);
+}
+
 } // namespace
 
 SortMode::SortMode() {
-	player_.setSpeed(40);
+	player_.setSpeed(4);
 	regenerate();
 }
 
@@ -72,8 +95,15 @@ bool SortMode::selectAlgorithm(std::string_view id) {
 }
 
 void SortMode::regenerate() {
-	size_ = std::clamp(size_, 2, algorithm().maxSize);
-	input_ = makeData(size_, ALL_DISTRIBUTIONS[distributionIndex_], static_cast<std::uint64_t>(seed_));
+	int maxSize = algorithm().maxSize;
+	if (customInput_) {
+		input_.assign(customValues_.begin(),
+		              customValues_.begin() + std::min<std::ptrdiff_t>(std::ssize(customValues_), maxSize));
+		size_ = static_cast<int>(input_.size());
+	} else {
+		size_ = std::clamp(size_, 2, maxSize);
+		input_ = makeData(size_, ALL_DISTRIBUTIONS[distributionIndex_], static_cast<std::uint64_t>(seed_));
+	}
 	restartRun();
 }
 
@@ -84,7 +114,47 @@ void SortMode::restartRun() {
 	player_.load(SortState::initial(input_), algorithm().run(*tracer_));
 	scannedEvents_ = 0;
 	countsUsed_ = 0;
+	shownSlot_.clear(); // the bars jump to the new input
 	player_.setSpeed(speed);
+}
+
+bool SortMode::applyCustomInput() {
+	std::vector<int> values;
+	bool clamped = false;
+	bool negative = false;
+	const char* text = customText_.data();
+	for (const char* p = text; *p;) {
+		if (std::isdigit(static_cast<unsigned char>(*p))) {
+			long long value = 0;
+			while (std::isdigit(static_cast<unsigned char>(*p))) {
+				value = std::min<long long>(value * 10 + (*p - '0'), 1'000'000);
+				p++;
+			}
+			clamped |= value > MAX_CUSTOM_VALUE;
+			values.push_back(static_cast<int>(std::min<long long>(value, MAX_CUSTOM_VALUE)));
+		} else {
+			negative |= *p == '-' && std::isdigit(static_cast<unsigned char>(p[1]));
+			p++;
+		}
+	}
+	if (values.empty()) {
+		customMessage_ = "Type whole numbers separated by spaces or commas.";
+		return false;
+	}
+	customValues_ = values;
+	customInput_ = true;
+	customMessage_.clear();
+	if (negative) {
+		customMessage_ += "Minus signs were ignored (0..999 only). ";
+	}
+	if (clamped) {
+		customMessage_ += "Numbers above 999 became 999. ";
+	}
+	if (std::ssize(values) > algorithm().maxSize) {
+		customMessage_ += std::format("{} uses the first {} numbers.", algorithm().name, algorithm().maxSize);
+	}
+	regenerate();
+	return true;
 }
 
 void SortMode::controls() {
@@ -99,7 +169,7 @@ void SortMode::controls() {
 				ImGui::SeparatorText(std::string(entry.family).c_str());
 			}
 			bool selected = i == algorithmIndex_;
-			if (ImGui::Selectable(std::string(all[static_cast<size_t>(i)].name).c_str(), selected)) {
+			if (ImGui::Selectable(std::string(entry.name).c_str(), selected)) {
 				algorithmIndex_ = i;
 				regenerate();
 			}
@@ -111,30 +181,60 @@ void SortMode::controls() {
 	}
 
 	ImGui::SeparatorText("Input");
-	ImGui::SetNextItemWidth(-90.f);
-	if (ImGui::SliderInt("Size", &size_, 2, algorithm().maxSize, "%d", ImGuiSliderFlags_AlwaysClamp)) {
-		regenerate();
-	}
-	ImGui::SetNextItemWidth(-90.f);
-	std::string previewText(distributionName(ALL_DISTRIBUTIONS[distributionIndex_]));
-	if (ImGui::BeginCombo("Order", previewText.c_str())) {
-		for (int i = 0; i < static_cast<int>(std::size(ALL_DISTRIBUTIONS)); i++) {
-			std::string label(distributionName(ALL_DISTRIBUTIONS[i]));
-			if (ImGui::Selectable(label.c_str(), i == distributionIndex_)) {
-				distributionIndex_ = i;
-				regenerate();
-			}
+	if (customInput_) {
+		ImGui::TextColored(ImVec4{0.55f, 0.8f, 1.f, 1.f}, "Sorting your %zu numbers", input_.size());
+		if (ImGui::Button("Back to random input", ImVec2{-1.f, 0.f})) {
+			customInput_ = false;
+			regenerate();
 		}
-		ImGui::EndCombo();
+	} else {
+		ImGui::SetNextItemWidth(-90.f);
+		if (ImGui::SliderInt("Size", &size_, 2, algorithm().maxSize, "%d", ImGuiSliderFlags_AlwaysClamp)) {
+			regenerate();
+		}
+		ImGui::SetNextItemWidth(-90.f);
+		std::string previewText(distributionName(ALL_DISTRIBUTIONS[distributionIndex_]));
+		if (ImGui::BeginCombo("Order", previewText.c_str())) {
+			for (int i = 0; i < static_cast<int>(std::size(ALL_DISTRIBUTIONS)); i++) {
+				std::string label(distributionName(ALL_DISTRIBUTIONS[i]));
+				if (ImGui::Selectable(label.c_str(), i == distributionIndex_)) {
+					distributionIndex_ = i;
+					regenerate();
+				}
+			}
+			ImGui::EndCombo();
+		}
+		ImGui::SetNextItemWidth(-90.f);
+		if (ImGui::InputInt("Seed", &seed_)) {
+			regenerate();
+		}
+		if (ImGui::Button("New random input (R)", ImVec2{-1.f, 0.f})) {
+			seed_ = nextSeed(seed_);
+			regenerate();
+		}
 	}
-	ImGui::SetNextItemWidth(-90.f);
-	if (ImGui::InputInt("Seed", &seed_)) {
-		regenerate();
+	ImGui::TextUnformatted("Your own numbers (0..999):");
+	ImGui::SetNextItemWidth(-62.f);
+	bool entered = ImGui::InputTextWithHint("##custom", "e.g. 42 7 19 3 25", customText_.data(),
+	                                        customText_.size(), ImGuiInputTextFlags_EnterReturnsTrue);
+	ImGui::SameLine();
+	if (ImGui::Button("Sort", ImVec2{-1.f, 0.f}) || entered) {
+		applyCustomInput();
 	}
-	if (ImGui::Button("New random input (R)", ImVec2{-1.f, 0.f})) {
-		seed_ = static_cast<int>(Rng(static_cast<std::uint64_t>(seed_) * 7919 + 1).uniform(1, 999'999));
-		regenerate();
+	if (!customMessage_.empty()) {
+		ImGui::PushTextWrapPos(0.f);
+		ImGui::TextColored(ImVec4{0.95f, 0.7f, 0.35f, 1.f}, "%s", customMessage_.c_str());
+		ImGui::PopTextWrapPos();
 	}
+
+	ImGui::SeparatorText("View");
+	ImGui::Checkbox("Numbers", &showValues_);
+	ImGui::SetItemTooltip("Values on the bars and indexes below them (when the bars are wide enough).\n"
+	                      "The compared, swapped or written values are always labelled.");
+	ImGui::SameLine();
+	ImGui::Checkbox("Smooth motion", &smoothMotion_);
+	ImGui::SetItemTooltip("Swapped bars slide and written bars grow. Up to a few steps per second;\n"
+	                      "faster playback jumps.");
 
 	ImGui::SeparatorText("Colours");
 	auto legend = [](sf::Color color, const char* label) {
@@ -156,32 +256,98 @@ void SortMode::controls() {
 }
 
 std::string SortMode::describe(const Event& event) const {
-	auto side = [&](int index, bool aux) { return std::format("{}[{}]", aux ? "aux" : "a", index); };
-	switch (event.type) {
+	std::string text;
+	for (const CaptionPart& part : captionFor(&event)) {
+		text += part.text;
+	}
+	return text;
+}
+
+Caption SortMode::captionFor(const Event* event) const {
+	const SortState& s = player_.state();
+	auto value = [&](int i, bool aux) { return (aux ? s.aux : s.values)[static_cast<size_t>(i)]; };
+	auto named = [&](int i, bool aux) {
+		return std::format("{}[{}] = {}", aux ? "aux" : "a", i, value(i, aux));
+	};
+	if (!event) {
+		return {{"Press "}, {"Play", theme::COMPARE}, {" (Space) or step with "}, {"→", theme::COMPARE}};
+	}
+	if (player_.atEnd()) {
+		return {{"Sorted ✓", theme::SORTED},
+		        {std::format("  {} comparisons, {} swaps, {} writes", s.comparisons, s.swaps,
+		                     s.writes + s.auxWrites),
+		         MUTED}};
+	}
+	switch (event->type) {
 	case EventType::Compare: {
-		std::string right = (event.flags & operand::CONST_B) ? std::format("held value {}", event.old)
-		                                                     : side(event.b, event.flags & operand::AUX_B);
-		const char* relation = event.value < 0 ? "<" : event.value > 0 ? ">" : "=";
-		return std::format("Compare {} {} {}", side(event.a, event.flags & operand::AUX_A), relation, right);
+		bool auxA = event->flags & operand::AUX_A;
+		bool auxB = event->flags & operand::AUX_B;
+		bool held = event->flags & operand::CONST_B;
+		int left = value(event->a, auxA);
+		int right = held ? static_cast<int>(event->old) : value(event->b, auxB);
+		const char* relation = event->value < 0 ? "<" : event->value > 0 ? ">" : "=";
+		return {{"Compare "},
+		        {named(event->a, auxA), theme::COMPARE},
+		        {" with "},
+		        {held ? std::format("held value {}", right) : named(event->b, auxB), theme::COMPARE},
+		        {"   →   "},
+		        {std::format("{} {} {}", left, relation, right)}};
 	}
 	case EventType::Swap:
-		return std::format("Swap a[{}] and a[{}]", event.a, event.b);
+		// The state is after the swap: a holds what b had
+		return {{"Swap "},
+		        {std::format("a[{}] = {}", event->a, value(event->b, false)), theme::SWAP},
+		        {"  ↔  "},
+		        {std::format("a[{}] = {}", event->b, value(event->a, false)), theme::SWAP}};
 	case EventType::Set:
-		return std::format("Write a[{}] = {} (was {})", event.a, event.value, event.old);
+		if (event->b >= 0) {
+			return {{"Copy "},
+			        {named(event->b, true), theme::COMPARE},
+			        {"  →  "},
+			        {std::format("a[{}]", event->a), theme::WRITE},
+			        {std::format("  (was {})", event->old), MUTED}};
+		}
+		return {{"Write "},
+		        {std::to_string(event->value), theme::WRITE},
+		        {std::format(" into a[{}]", event->a)},
+		        {std::format("  (was {})", event->old), MUTED}};
 	case EventType::AuxSet:
-		return std::format("Write aux[{}] = {} (was {})", event.a, event.value, event.old);
+		if (event->b >= 0) {
+			return {{"Copy "},
+			        {named(event->b, false), theme::COMPARE},
+			        {"  →  "},
+			        {std::format("aux[{}]", event->a), theme::WRITE}};
+		}
+		return {{"Copy "},
+		        {std::to_string(event->value), theme::WRITE},
+		        {std::format(" into aux[{}]", event->a)},
+		        {std::format("  (was {})", event->old), MUTED}};
 	case EventType::CountSet:
-		return event.b >= 0 ? std::format("Read a[{}]: counts[{}] = {}", event.b, event.a, event.value)
-		                    : std::format("counts[{}] = {} (was {})", event.a, event.value, event.old);
+		if (event->b >= 0) {
+			return {{"Count "},
+			        {named(event->b, false), theme::COMPARE},
+			        {"   →   "},
+			        {std::format("counts[{}] = {}", event->a, event->value), theme::WRITE}};
+		}
+		return {{std::format("counts[{}] = ", event->a)},
+		        {std::to_string(event->value), theme::WRITE},
+		        {std::format("  (was {})", event->old), MUTED}};
 	case EventType::MarkSorted:
-		return std::format("a[{}] is in its final place", event.a);
+		return {{named(event->a, false), theme::SORTED}, {" is in its final place"}};
 	case EventType::Pivot:
-		return event.a < 0 ? std::string("No pivot") : std::format("Pivot / held value: a[{}]", event.a);
+		if (event->a < 0) {
+			return {{"No pivot / held value", MUTED}};
+		}
+		return {{"Pivot / held value: "}, {named(event->a, false), theme::PIVOT}};
 	case EventType::Range:
-		return event.a < 0 ? std::string("Whole array")
-		                   : std::format("Working on a[{}..{}]", event.a, event.b);
+		if (event->a < 0) {
+			return {{"Back to the whole array"}};
+		}
+		return {{"Now working on "},
+		        {std::format("a[{}..{}]", event->a, event->b), theme::BAR},
+		        {std::format("  ({} values)", event->b - event->a + 1), MUTED}};
 	case EventType::Message:
-		return tracer_->messages()[static_cast<size_t>(event.a)];
+		return {{tracer_->messages()[static_cast<size_t>(event->a)]}};
 	default: // graph events do not occur in sorting
 		return {};
 	}
@@ -223,9 +389,6 @@ void SortMode::info() {
 	} else {
 		ImGui::TextDisabled("Not started: press Play or Right.");
 	}
-	if (player_.atEnd()) {
-		ImGui::TextColored(ImVec4{0.4f, 0.8f, 0.5f, 1.f}, "Sorted in %zu steps.", player_.recorded());
-	}
 
 	ImGui::SeparatorText("Pseudocode");
 	int line = current ? current->line : -1;
@@ -253,11 +416,71 @@ void SortMode::update(double seconds) {
 			countsUsed_ = std::max(countsUsed_, event.a + 1);
 		}
 	}
+	animate(seconds);
+}
+
+void SortMode::animate(double seconds) {
+	const SortState& state = player_.state();
+	std::size_t n = state.values.size();
+	auto snap = [&] {
+		shownSlot_.resize(n);
+		std::iota(shownSlot_.begin(), shownSlot_.end(), 0.f);
+		shownValue_.assign(state.values.begin(), state.values.end());
+		shownAux_.assign(state.aux.begin(), state.aux.end());
+	};
+	std::size_t cursor = player_.cursor();
+	if (shownSlot_.size() != n || shownAux_.size() != state.aux.size()) {
+		snap();
+		shownCursor_ = cursor;
+		return;
+	}
+	if (cursor != shownCursor_) {
+		std::size_t steps = cursor > shownCursor_ ? cursor - shownCursor_ : shownCursor_ - cursor;
+		if (!smoothMotion_ || steps > 16) {
+			snap();
+		} else {
+			// A swap exchanges where the two bars are drawn, so each slides from its old place
+			const auto& history = player_.history();
+			auto slide = [&](const Event& event) {
+				if (event.type == EventType::Swap) {
+					std::swap(shownSlot_[static_cast<size_t>(event.a)],
+					          shownSlot_[static_cast<size_t>(event.b)]);
+					std::swap(shownValue_[static_cast<size_t>(event.a)],
+					          shownValue_[static_cast<size_t>(event.b)]);
+				}
+			};
+			if (cursor > shownCursor_) {
+				for (std::size_t k = shownCursor_; k < cursor; k++) {
+					slide(history[k]);
+				}
+			} else {
+				for (std::size_t k = shownCursor_; k-- > cursor;) {
+					slide(history[k]);
+				}
+			}
+		}
+		shownCursor_ = cursor;
+	}
+	// About one step long while playing; a quarter second when stepping by hand
+	double duration = player_.playing() ? std::min(0.3, 0.8 / player_.speed()) : 0.25;
+	if (!smoothMotion_ || duration < 0.03) {
+		snap();
+		return;
+	}
+	auto alpha = static_cast<float>(1.0 - std::exp(-seconds * 5.0 / duration));
+	for (std::size_t i = 0; i < n; i++) {
+		shownSlot_[i] += (static_cast<float>(i) - shownSlot_[i]) * alpha;
+		shownValue_[i] += (static_cast<float>(state.values[i]) - shownValue_[i]) * alpha;
+	}
+	for (std::size_t i = 0; i < shownAux_.size(); i++) {
+		shownAux_[i] += (static_cast<float>(state.aux[i]) - shownAux_[i]) * alpha;
+	}
 }
 
 bool SortMode::keyPressed(const sf::Event::KeyPressed& key) {
 	if (key.code == sf::Keyboard::Key::R) {
-		seed_ = static_cast<int>(Rng(static_cast<std::uint64_t>(seed_) * 7919 + 1).uniform(1, 999'999));
+		customInput_ = false;
+		seed_ = nextSeed(seed_);
 		regenerate();
 		return true;
 	}
@@ -268,6 +491,13 @@ void SortMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 	const SortAlgorithm& algo = algorithm();
 	const SortState& state = player_.state();
 	const Event* event = player_.current();
+	if (shownSlot_.size() != state.values.size()) {
+		animate(0.0);
+	}
+
+	caption::draw(area, captionFor(event));
+	area.position.y += caption::HEIGHT;
+	area.size.y -= caption::HEIGHT;
 
 	// The bars on top; the helper strips (aux, counts) below them
 	enum class Strip { Values, Aux, Counts };
@@ -279,11 +509,13 @@ void SortMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 		strips.emplace_back(Strip::Counts, 0.22f);
 	}
 	constexpr float STRIP_GAP = 34.f;
+	constexpr float POINTER_ROW = 50.f; // indexes, the range bracket and pointers under the bars
+	constexpr float LABEL_ROOM = 20.f;  // values above the tallest bar
 	float weights = 0;
 	for (const auto& strip : strips) {
 		weights += strip.second;
 	}
-	float available = area.size.y - STRIP_GAP * static_cast<float>(strips.size() - 1);
+	float available = area.size.y - STRIP_GAP * static_cast<float>(strips.size() - 1) - POINTER_ROW;
 
 	auto highlighted = [&](int i, Strip strip) -> std::optional<sf::Color> {
 		if (!event) {
@@ -307,10 +539,16 @@ void SortMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 			if (strip == Strip::Values && event->a == i) {
 				return theme::WRITE;
 			}
+			if (strip == Strip::Aux && event->b == i) {
+				return theme::COMPARE; // where the written value comes from
+			}
 			break;
 		case EventType::AuxSet:
 			if (strip == Strip::Aux && event->a == i) {
 				return theme::WRITE;
+			}
+			if (strip == Strip::Values && event->b == i) {
+				return theme::COMPARE;
 			}
 			break;
 		case EventType::CountSet:
@@ -327,52 +565,160 @@ void SortMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 		return std::nullopt;
 	};
 
-	ImDrawList* labels = ImGui::GetBackgroundDrawList();
+	ImDrawList* text = ImGui::GetBackgroundDrawList();
+	float fontSize = ImGui::GetFontSize();
+	sf::VertexArray shapes(sf::PrimitiveType::Triangles);
 	float y = area.position.y;
 	for (const auto& [strip, weight] : strips) {
-		sf::FloatRect stripArea{{area.position.x, y}, {area.size.x, available * weight / weights}};
-		y += stripArea.size.y + STRIP_GAP;
+		float stripHeight = available * weight / weights + (strip == Strip::Values ? POINTER_ROW : 0.f);
+		sf::FloatRect stripArea{{area.position.x, y}, {area.size.x, stripHeight}};
+		y += stripHeight + STRIP_GAP;
 		if (strip != Strip::Values) {
 			sf::RectangleShape line({area.size.x, 1.f});
 			line.setPosition({area.position.x, stripArea.position.y - STRIP_GAP / 2.f});
 			line.setFillColor(theme::BAR_DIMMED);
 			target.draw(line);
 			const char* label = strip == Strip::Aux ? "aux (helper array)" : "counts";
-			labels->AddText({area.position.x, stripArea.position.y - STRIP_GAP / 2.f + 2.f},
-			                IM_COL32(150, 160, 185, 255), label);
+			text->AddText({area.position.x, stripArea.position.y - STRIP_GAP / 2.f + 2.f}, toU32(MUTED),
+			              label);
 		}
 
-		if (strip == Strip::Values) {
-			int maxValue = 1;
-			for (int value : state.values) {
-				maxValue = std::max(maxValue, value);
+		// What this strip shows, and where each entry is drawn
+		const std::vector<int>* values = &state.values;
+		std::vector<int> counts;
+		if (strip == Strip::Aux) {
+			values = &state.aux;
+		} else if (strip == Strip::Counts) {
+			counts.assign(state.counts.begin(), state.counts.begin() + countsUsed_);
+			values = &counts;
+		}
+		std::size_t count = values->size();
+		if (count == 0) {
+			continue;
+		}
+		auto drawnValue = [&](std::size_t i) {
+			if (strip == Strip::Values) {
+				return shownValue_[i];
 			}
-			drawBars(target, stripArea, state.values, maxValue, [&](int i) {
-				if (auto color = highlighted(i, strip)) {
-					return *color;
+			return strip == Strip::Aux ? shownAux_[i] : static_cast<float>((*values)[i]);
+		};
+		auto drawnSlot = [&](std::size_t i) {
+			return strip == Strip::Values ? shownSlot_[i] : static_cast<float>(i);
+		};
+		float maxValue = 1.f;
+		for (std::size_t i = 0; i < count; i++) {
+			maxValue = std::max({maxValue, static_cast<float>((*values)[i]), drawnValue(i)});
+		}
+		sf::FloatRect barsArea = stripArea;
+		barsArea.position.y += LABEL_ROOM;
+		barsArea.size.y -= LABEL_ROOM + (strip == Strip::Values ? POINTER_ROW : 0.f);
+		BarRow row{barsArea, count, maxValue};
+
+		sf::VertexArray bars(sf::PrimitiveType::Triangles);
+		for (std::size_t i = 0; i < count; i++) {
+			int index = static_cast<int>(i);
+			sf::Color color = strip == Strip::Values ? theme::BAR : theme::AUX;
+			if (auto highlight = highlighted(index, strip)) {
+				color = *highlight;
+			} else if (strip == Strip::Values) {
+				if (index == state.pivot) {
+					color = theme::PIVOT;
+				} else if (state.sorted[i]) {
+					color = theme::SORTED;
+				} else if (state.rangeLo >= 0 && (index < state.rangeLo || index > state.rangeHi)) {
+					color = theme::BAR_DIMMED;
 				}
-				if (i == state.pivot) {
-					return theme::PIVOT;
-				}
-				if (state.sorted[static_cast<size_t>(i)]) {
-					return theme::SORTED;
-				}
-				if (state.rangeLo >= 0 && (i < state.rangeLo || i > state.rangeHi)) {
-					return theme::BAR_DIMMED;
-				}
-				return theme::BAR;
-			});
-		} else {
-			std::vector<int> shown =
-			    strip == Strip::Aux
-			        ? state.aux
-			        : std::vector<int>(state.counts.begin(), state.counts.begin() + countsUsed_);
-			int shownMax = 1;
-			for (int value : shown) {
-				shownMax = std::max(shownMax, value);
 			}
-			drawBars(target, stripArea, shown, shownMax,
-			         [&](int i) { return highlighted(i, strip).value_or(theme::AUX); });
+			float position = drawnSlot(i);
+			float v = drawnValue(i);
+			addRect(bars, {{row.left(position), row.top(v)}, {row.slot() - row.gap(), row.height(v)}}, color);
+		}
+		target.draw(bars);
+
+		// Numbers: every value when the bars are wide enough, the highlighted ones always
+		float slot = row.slot() - row.gap();
+		bool allValues = showValues_ && slot >= 14.f;
+		for (std::size_t i = 0; i < count; i++) {
+			auto highlight = highlighted(static_cast<int>(i), strip);
+			if ((!allValues || (strip == Strip::Aux && (*values)[i] == 0)) && !highlight) {
+				continue; // unused helper slots are 0: no label
+			}
+			std::string label = std::to_string((*values)[i]);
+			float size = highlight ? fontSize : fittingSize(label, slot - 2.f, fontSize * 0.85f);
+			ImVec2 center{row.centerX(drawnSlot(i)), row.top(drawnValue(i)) - size / 2.f - 3.f};
+			caption::label(center, label, highlight ? toU32(*highlight) : toU32(TEXT, 210), size,
+			               highlight.has_value());
+		}
+
+		float base = row.baseline();
+		if (strip == Strip::Counts && showValues_ && slot >= 12.f) {
+			// Which key / digit / bucket each counter is for
+			for (std::size_t i = 0; i < count; i++) {
+				caption::label({row.centerX(static_cast<float>(i)), base + 9.f}, std::to_string(i),
+				               toU32(MUTED), fittingSize(std::to_string(i), slot, fontSize * 0.75f), false);
+			}
+		}
+		if (strip != Strip::Values) {
+			continue;
+		}
+
+		// Indexes, pointers to the highlighted bars and the pivot, and the active range
+		if (showValues_ && slot >= 20.f) {
+			for (std::size_t i = 0; i < count; i++) {
+				std::string index = std::to_string(i);
+				caption::label({row.centerX(static_cast<float>(i)), base + 9.f}, index, toU32(MUTED, 200),
+				               std::max(11.f, fittingSize(index, slot, fontSize * 0.75f)), false);
+			}
+		}
+		auto pointer = [&](int i, sf::Color color, const std::string& label) {
+			float x = row.centerX(static_cast<float>(i));
+			addTriangle(shapes, {x, base + 25.f}, 8.f, color);
+			if (!label.empty()) {
+				caption::label({x, base + 42.f}, label, toU32(color), fontSize * 0.8f, false);
+			}
+		};
+		if (state.rangeLo >= 0) {
+			float x0 = row.left(static_cast<float>(state.rangeLo));
+			float x1 = row.left(static_cast<float>(state.rangeHi)) + slot;
+			addRect(shapes, {{x0, base + 19.f}, {x1 - x0, 2.f}}, theme::BAR);
+			addRect(shapes, {{x0, base + 16.f}, {2.f, 5.f}}, theme::BAR);
+			addRect(shapes, {{x1 - 2.f, base + 16.f}, {2.f, 5.f}}, theme::BAR);
+		}
+		if (state.pivot >= 0) {
+			pointer(state.pivot, theme::PIVOT, slot >= 40.f ? "pivot" : "");
+		}
+		if (event) {
+			auto mark = [&](int i, sf::Color color) {
+				if (i >= 0 && i < static_cast<int>(count)) {
+					pointer(i, color, std::to_string(i));
+				}
+			};
+			switch (event->type) {
+			case EventType::Compare:
+				if (!(event->flags & operand::AUX_A)) {
+					mark(event->a, theme::COMPARE);
+				}
+				if (!(event->flags & (operand::AUX_B | operand::CONST_B))) {
+					mark(event->b, theme::COMPARE);
+				}
+				break;
+			case EventType::Swap:
+				mark(event->a, theme::SWAP);
+				mark(event->b, theme::SWAP);
+				break;
+			case EventType::Set:
+				mark(event->a, theme::WRITE);
+				break;
+			case EventType::AuxSet:
+				mark(event->b, theme::COMPARE);
+				break;
+			case EventType::CountSet:
+				mark(event->b, theme::COMPARE);
+				break;
+			default:
+				break;
+			}
 		}
 	}
+	target.draw(shapes);
 }

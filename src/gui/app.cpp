@@ -1,5 +1,6 @@
 #include "gui/app.hpp"
 
+#include "gui/caption.hpp"
 #include "gui/grid_mode.hpp"
 #include "gui/sort_mode.hpp"
 #include "gui/theme.hpp"
@@ -90,8 +91,17 @@ void App::loadFonts() {
 	const char* uiFont = firstExisting({"C:/Windows/Fonts/segoeui.ttf", "/System/Library/Fonts/SFNS.ttf",
 	                                    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
 	                                    "/usr/share/fonts/TTF/DejaVuSans.ttf"});
-	if (uiFont && io.Fonts->AddFontFromFileTTF(uiFont, 18.f)) {
-		// loaded
+	// Latin text plus the arrows and symbols used in captions and pseudocode
+	static ImVector<ImWchar> ranges;
+	if (ranges.empty()) {
+		ImFontGlyphRangesBuilder builder;
+		builder.AddRanges(io.Fonts->GetGlyphRangesDefault());
+		builder.AddText("←→↑↓↔≤≥≠∞·…▲✓");
+		builder.BuildRanges(&ranges);
+	}
+	ImFont* captionFont = nullptr;
+	if (uiFont && io.Fonts->AddFontFromFileTTF(uiFont, 18.f, nullptr, ranges.Data)) {
+		captionFont = io.Fonts->AddFontFromFileTTF(uiFont, 25.f, nullptr, ranges.Data);
 	} else {
 		ImFontConfig config;
 		config.SizePixels = 15.f;
@@ -100,8 +110,10 @@ void App::loadFonts() {
 	if (!ImGui::SFML::UpdateFontTexture()) {
 		io.Fonts->Clear();
 		io.Fonts->AddFontDefault();
+		captionFont = nullptr;
 		(void)ImGui::SFML::UpdateFontTexture();
 	}
+	caption::setFont(captionFont);
 }
 
 sf::FloatRect App::canvasArea() const {

@@ -5,6 +5,7 @@
 #include "core/grid.hpp"
 #include "core/paths.hpp"
 #include "core/player.hpp"
+#include "gui/caption.hpp"
 #include "gui/mode.hpp"
 
 #include <memory>
@@ -43,6 +44,11 @@ private:
 	std::string formatDistance(long long distance) const;
 	std::string cellName(int cell) const;
 	std::string describe(const Event& event) const;
+	Caption captionFor(const Event* event) const;
+	// "g = 8.4   h = 6.0   f = 14.4" (or steps / distance) for a node of the current run
+	std::string numbersFor(int cell, long long distance) const;
+	// Cost of the found path in the run's grid
+	long long pathCost() const;
 
 	Grid grid_{41, 37};
 	int columns_ = 41;
@@ -53,6 +59,8 @@ private:
 	int mazeIndex_ = 0;
 	int seed_ = 1;
 	bool showNumbers_ = true;
+	bool showTree_ = true;   // a short line from each reached cell towards its parent
+	bool showRecent_ = true; // the cells changed by the last steps glow
 	Drag drag_ = Drag::None;
 	int lastEditedCell_ = -1;
 

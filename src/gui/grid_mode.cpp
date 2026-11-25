@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <format>
 
 namespace {
@@ -48,7 +49,10 @@ struct Layout {
 	sf::Vector2f origin;
 };
 
+// The grid goes below the caption
 Layout layoutFor(const Grid& grid, sf::FloatRect area) {
+	area.position.y += caption::HEIGHT;
+	area.size.y -= caption::HEIGHT;
 	float cell = std::floor(std::min(area.size.x / static_cast<float>(grid.width()),
 	                                 area.size.y / static_cast<float>(grid.height())));
 	cell = std::max(cell, 2.f);
@@ -71,7 +75,7 @@ std::string_view optimalityText(const PathAlgorithm& algorithm) {
 } // namespace
 
 GridMode::GridMode() {
-	player_.setSpeed(60);
+	player_.setSpeed(25);
 	algorithmIndex_ = static_cast<int>(findPath("astar") - pathAlgorithms().data());
 	mazeIndex_ =
 	    static_cast<int>(std::ranges::find(ALL_MAZES, MazeKind::RandomWalls) - std::begin(ALL_MAZES));
@@ -208,9 +212,17 @@ void GridMode::controls() {
 		grid_.setDiagonal(diagonal);
 		restartRun();
 	}
-	ImGui::SameLine();
+
+	ImGui::SeparatorText("View");
 	ImGui::Checkbox("Numbers", &showNumbers_);
-	ImGui::SetItemTooltip("Show weights and distances in the cells (when they are big enough)");
+	ImGui::SetItemTooltip("Weights and distances in the cells (when the cells are big enough)");
+	ImGui::SameLine();
+	ImGui::Checkbox("Parents", &showTree_);
+	ImGui::SetItemTooltip("A line from each reached cell towards the cell it was reached from:\n"
+	                      "together they form the search tree, and the path follows them back.");
+	ImGui::SameLine();
+	ImGui::Checkbox("Recent", &showRecent_);
+	ImGui::SetItemTooltip("The cells changed by the last steps glow and fade out");
 
 	ImGui::SeparatorText("Draw (left mouse)");
 	auto toolButton = [this](const char* label, Tool tool) {
@@ -285,29 +297,95 @@ std::string GridMode::cellName(int cell) const {
 }
 
 std::string GridMode::describe(const Event& event) const {
-	switch (event.type) {
-	case EventType::Reach:
-		if (event.b < 0) {
-			return std::format("Start at {}", cellName(event.a));
+	std::string text;
+	for (const CaptionPart& part : captionFor(&event)) {
+		text += part.text;
+	}
+	return text;
+}
+
+std::string GridMode::numbersFor(int cell, long long distance) const {
+	const PathAlgorithm& algo = algorithm();
+	if (algo.ignoresWeights && !algo.gridOnly) {
+		return std::format("steps = {}", distance);
+	}
+	if (!algo.usesHeuristic) {
+		return std::format("dist = {}", formatDistance(distance));
+	}
+	long long h = runGrid_->heuristic(cell, runGrid_->goal());
+	return std::format("g = {}   h = {}   f = {}", formatDistance(distance), formatDistance(h),
+	                   formatDistance(distance + h));
+}
+
+long long GridMode::pathCost() const {
+	const std::vector<int>& path = tracer_->path();
+	long long cost = 0;
+	std::vector<Arc> arcs;
+	for (size_t i = 1; i < path.size(); i++) {
+		runGrid_->neighbors(path[i - 1], arcs);
+		auto it = std::ranges::find(arcs, path[i], &Arc::to);
+		cost += it == arcs.end() ? 0 : it->cost;
+	}
+	return cost;
+}
+
+Caption GridMode::captionFor(const Event* event) const {
+	const sf::Color muted{150, 158, 180};
+	if (!event) {
+		return {{"Press "},
+		        {"Play", theme::PATH},
+		        {" (Space) or step with "},
+		        {"→", theme::PATH},
+		        {"   ·   paint walls, drag the start and goal", muted}};
+	}
+	if (player_.atEnd()) {
+		const std::vector<int>& path = tracer_->path();
+		if (path.empty()) {
+			return {{"No path: the goal cannot be reached", theme::GOAL}};
 		}
-		return std::format("Reach {} from {}: distance {}", cellName(event.a), cellName(event.b),
-		                   formatDistance(event.value));
-	case EventType::Mark:
-		switch (static_cast<NodeMark>(event.value)) {
+		return {
+		    {"Path found: ", theme::PATH},
+		    {std::format("{} steps, cost {:.1f}", path.size() - 1, static_cast<double>(pathCost()) / 10.0)},
+		    {std::format("   ·   {} cells visited", player_.state().visited), muted}};
+	}
+	switch (event->type) {
+	case EventType::Reach: {
+		auto mark = static_cast<NodeMark>(event->flags >> 4);
+		sf::Color color = mark == NodeMark::FrontierB ? theme::FRONTIER_B : theme::FRONTIER;
+		if (event->b < 0) {
+			return {{"Start the search at "},
+			        {cellName(event->a), mark == NodeMark::FrontierB ? theme::GOAL : theme::START}};
+		}
+		bool improved = event->old < INF_DISTANCE;
+		return {{improved ? "Cheaper way to " : "Reach "},
+		        {cellName(event->a), color},
+		        {" from "},
+		        {cellName(event->b)},
+		        {"     " + numbersFor(event->a, event->value), muted}};
+	}
+	case EventType::Mark: {
+		int cell = event->a;
+		const GraphState& state = player_.state();
+		switch (static_cast<NodeMark>(event->value)) {
 		case NodeMark::Visited:
 		case NodeMark::VisitedB:
-			return std::format("Visit {}", cellName(event.a));
+			return {{"Visit "},
+			        {cellName(cell), event->value == static_cast<long long>(NodeMark::Visited)
+			                             ? theme::VISITED
+										 : theme::VISITED_B},
+			        {"     " + numbersFor(cell, state.distance[static_cast<size_t>(cell)]), muted}};
 		case NodeMark::Path:
-			return std::format("{} is on the path", cellName(event.a));
+			return {{"Path goes through "}, {cellName(cell), theme::PATH}};
 		case NodeMark::Scanned:
-			return std::format("Scan {}", cellName(event.a));
+			return {{"Jump scan passes "}, {cellName(cell), theme::SCANNED}};
 		case NodeMark::Unseen:
-			return std::format("Forget {} (new iteration)", cellName(event.a));
+			return {{"New iteration: forget "}, {cellName(cell)}};
 		default:
-			return std::format("Mark {}", cellName(event.a));
+			return {{"Mark "}, {cellName(cell)}};
 		}
+	}
 	case EventType::Message:
-		return tracer_->messages()[static_cast<size_t>(event.a)];
+		return {{tracer_->messages()[static_cast<size_t>(event->a)]}};
 	default:
 		return {};
 	}
@@ -340,13 +418,7 @@ void GridMode::info() {
 	ImGui::SetItemTooltip("Nodes found or improved (queue pushes)");
 	const std::vector<int>& path = tracer_->path();
 	if (player_.atEnd() && !path.empty()) {
-		long long cost = 0;
-		std::vector<Arc> arcs;
-		for (size_t i = 1; i < path.size(); i++) {
-			runGrid_->neighbors(path[i - 1], arcs);
-			auto it = std::ranges::find(arcs, path[i], &Arc::to);
-			cost += it == arcs.end() ? 0 : it->cost;
-		}
+		long long cost = pathCost();
 		ImGui::Text("Path:      %zu steps, cost %.1f", path.size() - 1, static_cast<double>(cost) / 10.0);
 	}
 
@@ -388,6 +460,7 @@ void GridMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 	const GraphState& state = player_.state();
 	Layout layout = layoutFor(grid, area);
 	float gap = layout.cell >= 8.f ? 1.f : 0.f;
+	caption::draw(area, captionFor(player_.current()));
 
 	sf::VertexArray cells(sf::PrimitiveType::Triangles);
 	auto rectOf = [&](int cell, float inset) {
@@ -420,7 +493,7 @@ void GridMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 				color = mix(ground, theme::SCANNED, 0.7f);
 				break;
 			case NodeMark::Path:
-				color = theme::PATH;
+				color = mix(ground, theme::PATH, 0.55f);
 				break;
 			case NodeMark::Unseen:
 				break;
@@ -428,10 +501,83 @@ void GridMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 		}
 		addQuad(cells, rectOf(cell, 0.f), color);
 	}
+
+	// The cells changed by the last steps glow, the newest brightest
+	if (showRecent_) {
+		constexpr std::size_t RECENT = 40;
+		std::vector<std::uint8_t> glow(static_cast<size_t>(grid.nodeCount()), 0);
+		const auto& history = player_.history();
+		std::size_t cursor = player_.cursor();
+		for (std::size_t age = 0; age < RECENT && age < cursor; age++) {
+			const Event& event = history[cursor - 1 - age];
+			if ((event.type == EventType::Reach || event.type == EventType::Mark) && event.a >= 0) {
+				auto alpha = static_cast<std::uint8_t>(160 * (RECENT - age) / RECENT);
+				auto& g = glow[static_cast<size_t>(event.a)];
+				g = std::max(g, alpha);
+			}
+		}
+		for (int cell = 0; cell < grid.nodeCount(); cell++) {
+			if (auto alpha = glow[static_cast<size_t>(cell)]) {
+				addQuad(cells, rectOf(cell, 0.f), sf::Color{255, 255, 255, alpha});
+			}
+		}
+	}
 	float inset = std::max(1.f, layout.cell * 0.18f);
 	addQuad(cells, rectOf(grid.start(), inset), theme::START);
 	addQuad(cells, rectOf(grid.goal(), inset), theme::GOAL);
 	target.draw(cells);
+
+	auto centerOf = [&](int cell) {
+		sf::FloatRect rect = rectOf(cell, 0.f);
+		return rect.position + rect.size / 2.f;
+	};
+	// Parent lines: from each reached cell towards the cell it was reached from (part of the way for
+	// neighbours, the whole way for jump points far apart)
+	if (showTree_ && layout.cell >= 8.f) {
+		sf::VertexArray lines(sf::PrimitiveType::Lines);
+		const sf::Color treeColor{235, 240, 255, 110};
+		for (int cell = 0; cell < grid.nodeCount(); cell++) {
+			NodeMark mark = state.marks[static_cast<size_t>(cell)];
+			int parent = state.parent[static_cast<size_t>(cell)];
+			if (parent < 0 || mark == NodeMark::Unseen || mark == NodeMark::Scanned) {
+				continue;
+			}
+			sf::Vector2f from = centerOf(cell);
+			sf::Vector2f to = centerOf(parent);
+			bool neighbour = std::abs(grid.xOf(cell) - grid.xOf(parent)) <= 1 &&
+			                 std::abs(grid.yOf(cell) - grid.yOf(parent)) <= 1;
+			sf::Vector2f end = neighbour ? from + (to - from) * 0.55f : to;
+			lines.append(sf::Vertex{from, treeColor});
+			lines.append(sf::Vertex{end, treeColor});
+		}
+		target.draw(lines);
+	}
+	// The path as a line through the cells marked so far
+	const std::vector<int>& path = tracer_->path();
+	if (!path.empty()) {
+		sf::VertexArray line(sf::PrimitiveType::Triangles);
+		float thickness = std::max(2.f, layout.cell * 0.22f);
+		auto marked = [&](int cell) { return state.marks[static_cast<size_t>(cell)] == NodeMark::Path; };
+		for (size_t i = 1; i < path.size(); i++) {
+			if (!marked(path[i - 1]) || !marked(path[i])) {
+				continue;
+			}
+			sf::Vector2f a = centerOf(path[i - 1]);
+			sf::Vector2f b = centerOf(path[i]);
+			sf::Vector2f d = b - a;
+			float length = std::hypot(d.x, d.y);
+			if (length <= 0.f) {
+				continue;
+			}
+			sf::Vector2f n{-d.y / length * thickness / 2.f, d.x / length * thickness / 2.f};
+			sf::Vector2f extend = d / length * (thickness / 2.f); // round-ish joints
+			for (sf::Vector2f corner : {a - extend + n, b + extend + n, b + extend - n, a - extend + n,
+			                            b + extend - n, a - extend - n}) {
+				line.append(sf::Vertex{corner, theme::PATH});
+			}
+		}
+		target.draw(line);
+	}
 
 	// The cell of the current step
 	if (const Event* current = player_.current();

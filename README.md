@@ -20,6 +20,19 @@ for the panels.
 | 4 | Graph tab: Bellman-Ford, Floyd-Warshall, Johnson, Prim, Kruskal, Borůvka, topological sort, Tarjan SCC | planned |
 | 5 | CI, packages, release | planned |
 
+## Reading the animation
+
+- **Caption:** a sentence at the top says what the current step does, with the real values:
+  "Compare a[23] = 29 with a[24] = 24 → 29 > 24", "Copy aux[4] = 16 → a[8]",
+  "Visit (6, 17)  g = 4.4  h = 24.4  f = 28.8".
+- **Sorting:** numbers on the bars and indexes under them (when the bars are wide enough; the
+  compared, swapped or written values are always labelled), pointers to the bars of the current step
+  and the pivot, a bracket under the range being worked on, and swapped bars slide into place.
+  Type your own numbers (0..999) to sort those instead of random data.
+- **Grid:** lines from each reached cell to the cell it was reached from (the search tree), the path
+  as a line, and a fading glow on the cells changed by the last steps.
+- Everything can be switched off under **View**; the info panel keeps the pseudocode and counters.
+
 ## Sorting algorithms
 
 | Family | Algorithms |

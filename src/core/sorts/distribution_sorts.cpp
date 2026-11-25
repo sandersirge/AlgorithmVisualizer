@@ -35,10 +35,10 @@ Generator<Event> distribute(SortTracer& t, int lo, int hi, int buckets, Bucket b
 		int b = bucket(t.at(i));
 		int position = t.countAt(b) - 1;
 		co_yield t.setCount(b, position, lines[3], i);
-		co_yield t.setAux(position, t.at(i), lines[3]);
+		co_yield t.setAux(position, t.at(i), lines[3], i);
 	}
 	for (int i = lo; i <= hi; i++) {
-		co_yield t.set(i, t.auxAt(i), lines[4]);
+		co_yield t.set(i, t.auxAt(i), lines[4], i);
 	}
 }
 

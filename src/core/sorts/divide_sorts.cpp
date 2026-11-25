@@ -11,22 +11,26 @@ namespace sorts {
 Generator<Event> mergeRuns(SortTracer& t, int lo, int mid, int hi, int lineCopy, int lineMerge) {
 	co_yield t.range(lo, hi, lineCopy);
 	for (int k = lo; k <= hi; k++) {
-		co_yield t.setAux(k, t.at(k), lineCopy);
+		co_yield t.setAux(k, t.at(k), lineCopy, k);
 	}
 	int i = lo;
 	int j = mid + 1;
 	for (int k = lo; k <= hi; k++) {
 		if (i > mid) {
-			co_yield t.set(k, t.auxAt(j++), lineMerge);
+			co_yield t.set(k, t.auxAt(j), lineMerge, j);
+			j++;
 		} else if (j > hi) {
-			co_yield t.set(k, t.auxAt(i++), lineMerge + 1);
+			co_yield t.set(k, t.auxAt(i), lineMerge + 1, i);
+			i++;
 		} else {
 			// Taking from the left run on ties keeps the sort stable
 			co_yield t.compareAux(j, i, lineMerge + 2);
 			if (t.less()) {
-				co_yield t.set(k, t.auxAt(j++), lineMerge + 2);
+				co_yield t.set(k, t.auxAt(j), lineMerge + 2, j);
+				j++;
 			} else {
-				co_yield t.set(k, t.auxAt(i++), lineMerge + 3);
+				co_yield t.set(k, t.auxAt(i), lineMerge + 3, i);
+				i++;
 			}
 		}
 	}
@@ -73,7 +77,7 @@ Generator<Event> timMergeAt(SortTracer& t, std::vector<Run>& runs, size_t k) {
 	runs.erase(runs.begin() + static_cast<std::ptrdiff_t>(k) + 1);
 	co_yield t.range(a.start, b.start + b.length - 1, 4);
 	for (int i = a.start; i < b.start + b.length; i++) {
-		co_yield t.setAux(i, t.at(i), 4);
+		co_yield t.setAux(i, t.at(i), 4, i);
 	}
 	int i = a.start;
 	int j = b.start;
@@ -81,12 +85,15 @@ Generator<Event> timMergeAt(SortTracer& t, std::vector<Run>& runs, size_t k) {
 	int hi = b.start + b.length - 1;
 	for (int k2 = a.start; k2 <= hi; k2++) {
 		if (i > mid) {
-			co_yield t.set(k2, t.auxAt(j++), 4);
+			co_yield t.set(k2, t.auxAt(j), 4, j);
+			j++;
 		} else if (j > hi) {
-			co_yield t.set(k2, t.auxAt(i++), 4);
+			co_yield t.set(k2, t.auxAt(i), 4, i);
+			i++;
 		} else {
 			co_yield t.compareAux(j, i, 4);
-			co_yield t.set(k2, t.less() ? t.auxAt(j++) : t.auxAt(i++), 4);
+			int from = t.less() ? j++ : i++;
+			co_yield t.set(k2, t.auxAt(from), 4, from);
 		}
 	}
 }

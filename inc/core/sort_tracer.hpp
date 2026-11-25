@@ -49,8 +49,9 @@ public:
 	bool lessOrEqual() const { return result_ <= 0; }
 
 	Event swap(int i, int j, int line);
-	Event set(int i, int value, int line);
-	Event setAux(int i, int value, int line);
+	// source = where the value comes from (aux index for set, values index for setAux), -1 = none
+	Event set(int i, int value, int line, int auxSource = -1);
+	Event setAux(int i, int value, int line, int source = -1);
 	// source = the element whose key was counted (highlighted), -1 = none
 	Event setCount(int i, int value, int line, int source = -1);
 	Event markSorted(int i, int line);

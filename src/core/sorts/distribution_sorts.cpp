@@ -11,11 +11,13 @@
 namespace sorts {
 namespace {
 
+// Coroutine parameters are copied into the coroutine frame only when passed by value: `lines` must
+// not be a reference, since callers pass a temporary that is gone after the first co_yield.
 // Stable distribution of a[lo..hi] by bucket(value), which must be in [0, buckets):
 // count, prefix sums, place from the right into aux, copy back. Leaves counts[b] = start of bucket b.
 template <typename Bucket>
 Generator<Event> distribute(SortTracer& t, int lo, int hi, int buckets, Bucket bucket,
-                            const std::array<int, 5>& lines) {
+                            std::array<int, 5> lines) {
 	for (int b = 0; b < buckets; b++) {
 		if (t.countAt(b) != 0) {
 			co_yield t.setCount(b, 0, lines[0]);

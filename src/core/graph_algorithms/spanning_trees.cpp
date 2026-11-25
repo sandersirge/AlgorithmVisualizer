@@ -95,7 +95,7 @@ Generator<Event> prim(GraphTracer& t, const Graph& g) {
 }
 
 // Recolours the nodes whose component changed
-Generator<Event> recolour(GraphTracer& t, int root, const std::vector<int>& moved, int line) {
+Generator<Event> recolour(GraphTracer& t, int root, std::vector<int> moved, int line) {
 	for (int node : moved) {
 		co_yield t.group(node, root, line);
 	}

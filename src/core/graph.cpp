@@ -334,7 +334,10 @@ Graph makeGraph(GraphPreset preset, int nodes, bool directed, std::uint64_t seed
 			float x = 0.07f + 0.86f * (static_cast<float>(layer) + 0.5f) / static_cast<float>(layers);
 			float y = 0.08f + 0.84f * (static_cast<float>(inLayer) + 0.5f) /
 			                      static_cast<float>(std::max(1, layerSize));
-			g.addNode(x + uniformFloat(rng, -0.025f, 0.025f), y + uniformFloat(rng, -0.04f, 0.04f));
+			// One random number per statement: the order of function arguments differs between compilers
+			float dx = uniformFloat(rng, -0.025f, 0.025f);
+			float dy = uniformFloat(rng, -0.04f, 0.04f);
+			g.addNode(x + dx, y + dy);
 			layerOf.push_back(layer);
 		}
 		for (int v = 0; v < nodes; v++) {

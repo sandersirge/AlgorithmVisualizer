@@ -164,8 +164,10 @@ void testJumpPointSearchMore() {
 	int compared = 0;
 	for (int round = 0; round < 600; round++) {
 		bool diagonal = round % 2 == 0;
-		Grid grid = randomGrid(rng.uniform(10, 40), rng.uniform(10, 30), 0.05 * rng.uniform(0, 8), false,
-		                       diagonal, rng);
+		int width = rng.uniform(10, 40);
+		int height = rng.uniform(10, 30);
+		double walls = 0.05 * rng.uniform(0, 8);
+		Grid grid = randomGrid(width, height, walls, false, diagonal, rng);
 		if (round % 10 == 9) {
 			generateMaze(grid, ALL_MAZES[static_cast<size_t>(round / 10 % 4)],
 			             static_cast<std::uint64_t>(round));

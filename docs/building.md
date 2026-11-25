@@ -30,10 +30,10 @@ SFML DLLs.
 
 ```shell
 sudo apt install build-essential cmake ninja-build pkg-config gdb \
-  libxrandr-dev libxcursor-dev libxi-dev libudev-dev libfreetype-dev libgl1-mesa-dev libegl1-mesa-dev
+  libxrandr-dev libxcursor-dev libxi-dev libudev-dev libfreetype-dev libharfbuzz-dev libgl1-mesa-dev libegl1-mesa-dev
 ```
 
-The X11/OpenGL/FreeType packages are what SFML needs when CMake builds it (no Ubuntu release ships
+The X11/OpenGL/FreeType/HarfBuzz packages are what SFML needs when CMake builds it (no Ubuntu release ships
 SFML 3.1 yet). The app needs a display; under WSL use WSLg (Windows 11).
 
 ### macOS

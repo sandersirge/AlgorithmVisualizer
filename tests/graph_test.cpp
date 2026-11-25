@@ -24,8 +24,10 @@ Graph randomGraph(Rng& rng, int nodes, double density, int minWeight, int maxWei
 	Graph g;
 	g.setDirected(directed);
 	for (int i = 0; i < nodes; i++) {
-		g.addNode(static_cast<float>(rng.uniform(0, 1000)) / 1000.f,
-		          static_cast<float>(rng.uniform(0, 1000)) / 1000.f);
+		// Separate statements: compilers evaluate function arguments in different orders
+		float x = static_cast<float>(rng.uniform(0, 1000)) / 1000.f;
+		float y = static_cast<float>(rng.uniform(0, 1000)) / 1000.f;
+		g.addNode(x, y);
 	}
 	for (int u = 0; u < nodes; u++) {
 		for (int v = 0; v < nodes; v++) {
@@ -244,8 +246,9 @@ void testPathSearches() {
 		}
 		for (int round = 0; round < 300; round++) {
 			bool negative = algorithm.negativeWeights && round % 2 == 1;
-			Graph g = randomGraph(rng, rng.uniform(2, 9), 0.1 * rng.uniform(1, 5), negative ? -4 : 1, 20,
-			                      round % 3 != 0);
+			int nodes = rng.uniform(2, 9);
+			double density = 0.1 * rng.uniform(1, 5);
+			Graph g = randomGraph(rng, nodes, density, negative ? -4 : 1, 20, round % 3 != 0);
 			std::string name = std::format("{} graph round {}", algorithm.id, round);
 			SearchProblem problem{g, nullptr, g.start(), g.goal()};
 			auto tracer = runAndReplay(
@@ -288,8 +291,10 @@ void testAllPairs() {
 		int cycles = 0;
 		for (int round = 0; round < 300; round++) {
 			bool directed = round % 4 != 0;
-			int minWeight = round % 2 == 0 ? 1 : (directed ? -3 : 1);
-			Graph g = randomGraph(rng, rng.uniform(1, 8), 0.1 * rng.uniform(1, 5), minWeight, 15, directed);
+			int minWeight = round % 2 == 0 ? 1 : (directed ? -8 : 1); // often enough a negative cycle
+			int nodes = rng.uniform(1, 8);
+			double density = 0.1 * rng.uniform(1, 5);
+			Graph g = randomGraph(rng, nodes, density, minWeight, 15, directed);
 			std::string name = std::format("{} round {}", id, round);
 			auto tracer = runAndReplay(
 			    g, true, [&](GraphTracer& t) { return algorithm.run(t, g); }, name,
@@ -310,7 +315,8 @@ void testAllPairs() {
 			}
 			check(same, name + ": matrix = Bellman-Ford from every node");
 		}
-		check(cycles > 10, std::string(id) + ": some rounds had negative cycles");
+		check(cycles >= 20,
+		      std::format("{}: {} of 300 rounds had a negative cycle (want at least 20)", id, cycles));
 	}
 }
 
@@ -319,8 +325,10 @@ void testSpanningTrees() {
 	for (std::string_view id : {"prim", "kruskal", "boruvka"}) {
 		const GraphAlgorithm& algorithm = *findGraphAlgorithm(id);
 		for (int round = 0; round < 300; round++) {
-			Graph g = randomGraph(rng, rng.uniform(1, 10), 0.1 * rng.uniform(1, 6), round % 3 == 0 ? -5 : 1,
-			                      round % 2 == 0 ? 4 : 20, false);
+			int nodes = rng.uniform(1, 10);
+			double density = 0.1 * rng.uniform(1, 6);
+			Graph g =
+			    randomGraph(rng, nodes, density, round % 3 == 0 ? -5 : 1, round % 2 == 0 ? 4 : 20, false);
 			std::string name = std::format("{} round {}", id, round);
 			auto tracer = runAndReplay(
 			    g, false, [&](GraphTracer& t) { return algorithm.run(t, g); }, name,
@@ -358,7 +366,9 @@ void testDirected() {
 	const GraphAlgorithm& tarjan = *findGraphAlgorithm("tarjan");
 	for (int round = 0; round < 300; round++) {
 		bool dag = round % 2 == 0;
-		Graph g = randomGraph(rng, rng.uniform(1, 9), 0.1 * rng.uniform(1, 4), 1, 9, true);
+		int nodes = rng.uniform(1, 9);
+		double density = 0.1 * rng.uniform(1, 4);
+		Graph g = randomGraph(rng, nodes, density, 1, 9, true);
 		if (dag) {
 			// Keep only edges from a lower to a higher node: no cycles
 			for (int e = g.edgeCount() - 1; e >= 0; e--) {

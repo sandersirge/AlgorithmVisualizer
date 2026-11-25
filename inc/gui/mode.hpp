@@ -5,6 +5,7 @@
 #include <SFML/Window/Event.hpp>
 
 #include <cstddef>
+#include <string_view>
 
 // One tab of the app (sorting, grid pathfinding, graph algorithms). The app owns the window and the
 // panel layout; a mode fills the panels with ImGui widgets and draws its drawing area with SFML.
@@ -26,5 +27,7 @@ public:
 	virtual bool keyPressed(const sf::Event::KeyPressed& key) = 0;
 	// Jumps the playback to a step (used by --screenshot)
 	virtual void seek(std::size_t /*step*/) {}
+	// Selects an algorithm by its id (used by --screenshot). Returns false if the mode has no such id.
+	virtual bool selectAlgorithm(std::string_view /*id*/) { return false; }
 	virtual void mouseEvent(const sf::Event& /*event*/, sf::Vector2f /*mouse*/, sf::FloatRect /*area*/) {}
 };

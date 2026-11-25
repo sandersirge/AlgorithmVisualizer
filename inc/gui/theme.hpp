@@ -16,6 +16,20 @@ inline const sf::Color PIVOT{190, 110, 235};
 inline const sf::Color SORTED{90, 190, 120};
 inline const sf::Color AUX{90, 150, 160};
 
+// Grid and graph views
+inline const sf::Color CELL_OPEN{58, 63, 78};
+inline const sf::Color CELL_HEAVY{150, 105, 55}; // weight 9; lighter weights are mixed with CELL_OPEN
+inline const sf::Color CELL_WALL{14, 15, 19};
+inline const sf::Color FRONTIER{60, 175, 185};
+inline const sf::Color VISITED{70, 105, 200};
+inline const sf::Color FRONTIER_B{230, 150, 70};
+inline const sf::Color VISITED_B{175, 95, 60};
+inline const sf::Color SCANNED{125, 135, 175};
+inline const sf::Color PATH{250, 215, 80};
+inline const sf::Color START{80, 210, 110};
+inline const sf::Color GOAL{235, 75, 85};
+inline const sf::Color CURRENT{255, 255, 255};
+
 // Sizes of the panels around the drawing area, in pixels
 inline constexpr float LEFT_PANEL_WIDTH = 310.f;
 inline constexpr float RIGHT_PANEL_WIDTH = 400.f;

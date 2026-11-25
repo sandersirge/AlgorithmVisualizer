@@ -9,6 +9,7 @@ SortState SortState::initial(const std::vector<int>& input, int keyDivisor) {
 	SortState state;
 	state.values = input;
 	state.aux = tracer.aux();
+	state.counts = tracer.counts();
 	state.sorted.assign(input.size(), 0);
 	return state;
 }
@@ -38,6 +39,10 @@ void apply(SortState& state, const Event& event) {
 		at(state.aux, event.a) = static_cast<int>(event.value);
 		state.auxWrites++;
 		break;
+	case EventType::CountSet:
+		at(state.counts, event.a) = static_cast<int>(event.value);
+		state.auxWrites++;
+		break;
 	case EventType::MarkSorted:
 		state.sorted[static_cast<size_t>(event.a)] = 1;
 		break;
@@ -49,6 +54,8 @@ void apply(SortState& state, const Event& event) {
 		state.rangeHi = event.b;
 		break;
 	case EventType::Message:
+	case EventType::Reach: // graph events do not change a sorting state
+	case EventType::Mark:
 		break;
 	}
 }
@@ -70,6 +77,10 @@ void undo(SortState& state, const Event& event) {
 		at(state.aux, event.a) = static_cast<int>(event.old);
 		state.auxWrites--;
 		break;
+	case EventType::CountSet:
+		at(state.counts, event.a) = static_cast<int>(event.old);
+		state.auxWrites--;
+		break;
 	case EventType::MarkSorted:
 		state.sorted[static_cast<size_t>(event.a)] = static_cast<std::uint8_t>(event.old);
 		break;
@@ -81,6 +92,8 @@ void undo(SortState& state, const Event& event) {
 		state.rangeHi = pairSecond(event.old);
 		break;
 	case EventType::Message:
+	case EventType::Reach: // graph events do not change a sorting state
+	case EventType::Mark:
 		break;
 	}
 }

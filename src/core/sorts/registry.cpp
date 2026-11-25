@@ -24,7 +24,8 @@ namespace {
 
 std::vector<SortAlgorithm> buildRegistry() {
 	std::vector<SortAlgorithm> all;
-	for (auto&& family : {sorts::exchangeSorts(), sorts::insertionSorts(), sorts::divideSorts()}) {
+	for (auto&& family : {sorts::exchangeSorts(), sorts::selectionSorts(), sorts::insertionSorts(),
+	                      sorts::divideSorts(), sorts::distributionSorts(), sorts::noveltySorts()}) {
 		all.insert(all.end(), family.begin(), family.end());
 	}
 	return all;

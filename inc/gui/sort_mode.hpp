@@ -23,6 +23,7 @@ public:
 	void draw(sf::RenderTarget& target, sf::FloatRect area) override;
 	bool keyPressed(const sf::Event::KeyPressed& key) override;
 	void seek(std::size_t step) override { player_.seek(step); }
+	bool selectAlgorithm(std::string_view id) override;
 
 private:
 	const SortAlgorithm& algorithm() const { return sortAlgorithms()[static_cast<size_t>(algorithmIndex_)]; }
@@ -39,4 +40,6 @@ private:
 	std::vector<int> input_;
 	std::unique_ptr<SortTracer> tracer_;
 	Player<SortState> player_;
+	std::size_t scannedEvents_ = 0; // history entries checked for countsUsed_
+	int countsUsed_ = 0;            // counts entries the current run writes
 };

@@ -17,15 +17,17 @@ struct Complexity {
 
 // Everything the app shows about a sorting algorithm, and the algorithm itself
 struct SortAlgorithm {
-	std::string_view id;   // stable identifier used by the tests, e.g. "bubble"
-	std::string_view name; // shown in the app
+	std::string_view id;     // stable identifier used by the tests, e.g. "bubble"
+	std::string_view name;   // shown in the app
+	std::string_view family; // group heading in the app's list, e.g. "Exchange"
 	std::string_view description;
 	std::vector<std::string_view> pseudocode; // Event::line indexes into this
 	Complexity complexity;
 	bool stable = false;
 	bool inPlace = true;
-	bool usesAux = false; // shows the helper array under the bars
-	int maxSize = 300;    // largest input the app offers (keeps slow algorithms watchable)
+	bool usesAux = false;    // shows the helper array under the bars
+	bool usesCounts = false; // shows the counts array under the bars
+	int maxSize = 300;       // largest input the app offers (keeps slow algorithms watchable)
 	Generator<Event> (*run)(SortTracer&) = nullptr;
 };
 

@@ -58,7 +58,8 @@ void testRun(const SortAlgorithm& algorithm, int size, Distribution distribution
 		check(event.line < static_cast<int>(algorithm.pseudocode.size()), name + ": line in pseudocode");
 	}
 	check(state.values == result, name + ": replay gives the result");
-	check(state.aux == tracer.aux(), name + ": replay gives the helper array");
+	check(state.aux == tracer.aux() && state.counts == tracer.counts(),
+	      name + ": replay gives the helper arrays");
 	check(std::ranges::all_of(state.sorted, [](auto mark) { return mark == 1; }),
 	      name + ": all marked sorted");
 	check(state.pivot == -1 && state.rangeLo == -1 && state.rangeHi == -1, name + ": markers cleared at end");
@@ -74,7 +75,7 @@ void testRun(const SortAlgorithm& algorithm, int size, Distribution distribution
 } // namespace
 
 int main() {
-	check(sortAlgorithms().size() >= 4, "registry lists the algorithms");
+	check(sortAlgorithms().size() == 22, "registry lists all 22 sorting algorithms");
 	for (const SortAlgorithm& algorithm : sortAlgorithms()) {
 		check(findSort(algorithm.id) == &algorithm, std::string(algorithm.id) + ": findSort");
 		check(!algorithm.pseudocode.empty() && algorithm.run != nullptr,

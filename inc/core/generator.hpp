@@ -10,8 +10,13 @@
 // co_yield produces one value each time next() is called; nothing runs before the first call.
 // (std::generator is C++23 but still missing from some standard libraries, so this small one is used.)
 //
-// Recursive algorithms forward a sub-generator's values with a range-for loop:
-//     for (const Event& event : sortRange(t, lo, mid)) co_yield event;
+// Recursive algorithms pass on a sub-generator's values with YIELD_FROM (a range-for loop):
+//     YIELD_FROM(sortRange(t, lo, mid));
+
+#define YIELD_FROM(generator)                                                                                \
+	for (const auto& yielded_ : generator)                                                                   \
+	co_yield yielded_
+
 template <typename T>
 class Generator {
 public:

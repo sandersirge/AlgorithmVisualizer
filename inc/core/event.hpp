@@ -11,14 +11,19 @@ enum class EventType : std::uint8_t {
 	Swap,       // values[a] <-> values[b]
 	Set,        // values[a] = value (old = previous value)
 	AuxSet,     // aux[a] = value (old = previous value)
+	CountSet,   // counts[a] = value (old = previous; b = element read or -1): counting, radix, bucket
 	MarkSorted, // a is in its final place (old = previous mark)
 	Pivot,      // the pivot is now index a (-1 = none; old = previous pivot)
 	Range,      // the algorithm works on [a, b] (-1 = whole array; old = previous range, packed)
+	// Graphs and grids (see GraphState)
+	Reach, // node a reached from parent b with distance value; flags = old mark | new mark << 4,
+	       // old = previous distance, c = previous parent
+	Mark,  // node a gets mark value (NodeMark); old = previous mark
 	// Any algorithm
 	Message, // a = index into the tracer's message list (shown in the info panel)
 };
 
-// Flags for Compare: which array each side refers to
+// Flags for Compare: which array each side refers to (sorting)
 namespace operand {
 inline constexpr std::uint8_t AUX_A = 1;   // a is an index into aux, not values
 inline constexpr std::uint8_t AUX_B = 2;   // b is an index into aux
@@ -33,6 +38,7 @@ struct Event {
 	int line = -1; // pseudocode line to highlight (0-based), -1 = none
 	long long value = 0;
 	long long old = 0;
+	int c = -1; // a third index when a and b are not enough (Reach: the previous parent)
 };
 
 // Two ints in one long long (for undoing a Range event)

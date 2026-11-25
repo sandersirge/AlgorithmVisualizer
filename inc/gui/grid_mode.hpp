@@ -1,0 +1,64 @@
+#pragma once
+
+#include "core/graph_state.hpp"
+#include "core/graph_tracer.hpp"
+#include "core/grid.hpp"
+#include "core/paths.hpp"
+#include "core/player.hpp"
+#include "gui/mode.hpp"
+
+#include <memory>
+#include <optional>
+#include <string>
+
+// The grid tab: a wall/weight editor, mazes, and path searches played on the grid
+class GridMode : public Mode {
+public:
+	GridMode();
+
+	const char* name() const override { return "Grid"; }
+	void controls() override;
+	void info() override;
+	void playback() override;
+	void update(double seconds) override;
+	void draw(sf::RenderTarget& target, sf::FloatRect area) override;
+	bool keyPressed(const sf::Event::KeyPressed& key) override;
+	void mouseEvent(const sf::Event& event, sf::Vector2f mouse, sf::FloatRect area) override;
+	void seek(std::size_t step) override { player_.seek(step); }
+	bool selectAlgorithm(std::string_view id) override;
+
+private:
+	enum class Tool { Wall, Erase, Weight, Start, Goal };
+	enum class Drag { None, Paint, Erase, Start, Goal };
+
+	const PathAlgorithm& algorithm() const { return pathAlgorithms()[static_cast<size_t>(algorithmIndex_)]; }
+	// A new run of the selected algorithm on a copy of the edited grid
+	void restartRun();
+	void resizeGrid();
+	void generate(bool newSeed);
+	// The cell under a point of the drawing area, if any
+	std::optional<int> cellAt(sf::Vector2f point, sf::FloatRect area) const;
+	void editCell(int cell, Drag drag);
+	// Distances: steps for BFS/DFS/bidirectional BFS, cost / 10 otherwise
+	std::string formatDistance(long long distance) const;
+	std::string cellName(int cell) const;
+	std::string describe(const Event& event) const;
+
+	Grid grid_{41, 37};
+	int columns_ = 41;
+	int rows_ = 37;
+	int algorithmIndex_ = 0;
+	Tool tool_ = Tool::Wall;
+	int brushWeight_ = 5;
+	int mazeIndex_ = 0;
+	int seed_ = 1;
+	bool showNumbers_ = true;
+	Drag drag_ = Drag::None;
+	int lastEditedCell_ = -1;
+
+	// The run reads these, so they are replaced only after the player dropped its generator
+	std::unique_ptr<Grid> runGrid_;
+	std::unique_ptr<SearchProblem> problem_;
+	std::unique_ptr<GraphTracer> tracer_;
+	Player<GraphState> player_;
+};

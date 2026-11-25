@@ -9,7 +9,17 @@ namespace sorts {
 Generator<Event> finish(SortTracer& t, int line = -1);
 
 // Each file defines the algorithms of one family and returns their descriptions
-std::vector<SortAlgorithm> exchangeSorts();  // bubble, cocktail, odd-even, gnome, comb
-std::vector<SortAlgorithm> insertionSorts(); // insertion, shell, Tim
-std::vector<SortAlgorithm> divideSorts();    // merge, quick, 3-way quick
+std::vector<SortAlgorithm> exchangeSorts();     // bubble, cocktail, odd-even, gnome, comb
+std::vector<SortAlgorithm> selectionSorts();    // selection, cycle, pancake, heap
+std::vector<SortAlgorithm> insertionSorts();    // insertion, shell
+std::vector<SortAlgorithm> divideSorts();       // merge, Tim, quick, 3-way quick, bitonic
+std::vector<SortAlgorithm> distributionSorts(); // counting, radix LSD, radix MSD, bucket
+std::vector<SortAlgorithm> noveltySorts();      // stooge, bogo
+
+// Shared pieces
+// Sorts [lo, hi] by inserting each value into the sorted part on its left (stable)
+Generator<Event> insertionRange(SortTracer& t, int lo, int hi, int lineCompare, int lineShift,
+                                int lineInsert);
+// Merges the sorted runs [lo, mid] and [mid+1, hi] through aux (stable)
+Generator<Event> mergeRuns(SortTracer& t, int lo, int mid, int hi, int lineCopy, int lineMerge);
 } // namespace sorts

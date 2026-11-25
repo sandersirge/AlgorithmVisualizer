@@ -1,0 +1,37 @@
+#pragma once
+
+#include "core/event.hpp"
+#include "core/generator.hpp"
+#include "core/graph_tracer.hpp"
+#include "core/search_space.hpp"
+
+#include <span>
+#include <string_view>
+#include <vector>
+
+// What kind of path an algorithm guarantees
+enum class Optimality {
+	Cost, // the cheapest path (weights count)
+	Hops, // the path with the fewest steps (weights are ignored)
+	None, // some path, not necessarily a short one
+};
+
+// Everything the app shows about a path search algorithm, and the algorithm itself
+struct PathAlgorithm {
+	std::string_view id;
+	std::string_view name;
+	std::string_view family;
+	std::string_view description;
+	std::vector<std::string_view> pseudocode;
+	std::string_view time; // complexity, V = nodes, E = edges
+	std::string_view space;
+	Optimality optimality = Optimality::None;
+	bool usesHeuristic = false;
+	bool gridOnly = false;       // needs SearchProblem::grid (jump point search)
+	bool ignoresWeights = false; // treats every move as cost 1 step (BFS, JPS)
+	Generator<Event> (*run)(GraphTracer&, const SearchProblem&) = nullptr;
+};
+
+// The single-pair path searches (grid and graph views)
+std::span<const PathAlgorithm> pathAlgorithms();
+const PathAlgorithm* findPath(std::string_view id);

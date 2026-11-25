@@ -8,8 +8,8 @@ SortTracer::SortTracer(std::vector<int> input, int keyDivisor)
 	for (int value : values_) {
 		maxKey_ = std::max(maxKey_, key(value));
 	}
-	// Big enough for a copy of the array and for a count per key (counting sort)
-	aux_.assign(std::max(values_.size(), static_cast<size_t>(maxKey_) + 1), 0);
+	aux_.assign(values_.size(), 0);
+	counts_.assign(std::max({size_t{16}, static_cast<size_t>(maxKey_) + 1, values_.size()}), 0);
 	sorted_.assign(values_.size(), 0);
 }
 
@@ -46,6 +46,11 @@ Event SortTracer::set(int i, int value, int line) {
 Event SortTracer::setAux(int i, int value, int line) {
 	int old = std::exchange(aux_[static_cast<size_t>(i)], value);
 	return {.type = EventType::AuxSet, .a = i, .line = line, .value = value, .old = old};
+}
+
+Event SortTracer::setCount(int i, int value, int line, int source) {
+	int old = std::exchange(counts_[static_cast<size_t>(i)], value);
+	return {.type = EventType::CountSet, .a = i, .b = source, .line = line, .value = value, .old = old};
 }
 
 Event SortTracer::markSorted(int i, int line) {

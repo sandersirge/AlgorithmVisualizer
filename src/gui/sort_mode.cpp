@@ -9,6 +9,8 @@
 
 #include <algorithm>
 #include <format>
+#include <optional>
+#include <utility>
 
 namespace {
 
@@ -57,6 +59,18 @@ SortMode::SortMode() {
 	regenerate();
 }
 
+bool SortMode::selectAlgorithm(std::string_view id) {
+	auto all = sortAlgorithms();
+	for (int i = 0; i < static_cast<int>(all.size()); i++) {
+		if (all[static_cast<size_t>(i)].id == id) {
+			algorithmIndex_ = i;
+			regenerate();
+			return true;
+		}
+	}
+	return false;
+}
+
 void SortMode::regenerate() {
 	size_ = std::clamp(size_, 2, algorithm().maxSize);
 	input_ = makeData(size_, ALL_DISTRIBUTIONS[distributionIndex_], static_cast<std::uint64_t>(seed_));
@@ -68,6 +82,8 @@ void SortMode::restartRun() {
 	player_.clear(); // the old generator reads the old tracer: drop it first
 	tracer_ = std::make_unique<SortTracer>(input_);
 	player_.load(SortState::initial(input_), algorithm().run(*tracer_));
+	scannedEvents_ = 0;
+	countsUsed_ = 0;
 	player_.setSpeed(speed);
 }
 
@@ -78,6 +94,10 @@ void SortMode::controls() {
 	                      ImGuiComboFlags_HeightLarge)) {
 		auto all = sortAlgorithms();
 		for (int i = 0; i < static_cast<int>(all.size()); i++) {
+			const auto& entry = all[static_cast<size_t>(i)];
+			if (i == 0 || entry.family != all[static_cast<size_t>(i) - 1].family) {
+				ImGui::SeparatorText(std::string(entry.family).c_str());
+			}
 			bool selected = i == algorithmIndex_;
 			if (ImGui::Selectable(std::string(all[static_cast<size_t>(i)].name).c_str(), selected)) {
 				algorithmIndex_ = i;
@@ -150,6 +170,9 @@ std::string SortMode::describe(const Event& event) const {
 		return std::format("Write a[{}] = {} (was {})", event.a, event.value, event.old);
 	case EventType::AuxSet:
 		return std::format("Write aux[{}] = {} (was {})", event.a, event.value, event.old);
+	case EventType::CountSet:
+		return event.b >= 0 ? std::format("Read a[{}]: counts[{}] = {}", event.b, event.a, event.value)
+		                    : std::format("counts[{}] = {} (was {})", event.a, event.value, event.old);
 	case EventType::MarkSorted:
 		return std::format("a[{}] is in its final place", event.a);
 	case EventType::Pivot:
@@ -159,8 +182,9 @@ std::string SortMode::describe(const Event& event) const {
 		                   : std::format("Working on a[{}..{}]", event.a, event.b);
 	case EventType::Message:
 		return tracer_->messages()[static_cast<size_t>(event.a)];
+	default: // graph events do not occur in sorting
+		return {};
 	}
-	return {};
 }
 
 void SortMode::info() {
@@ -188,7 +212,7 @@ void SortMode::info() {
 	ImGui::Text("Comparisons: %lld", state.comparisons);
 	ImGui::Text("Swaps:       %lld", state.swaps);
 	ImGui::Text("Writes:      %lld", state.writes);
-	if (algo.usesAux) {
+	if (algo.usesAux || algo.usesCounts) {
 		ImGui::Text("Aux writes:  %lld", state.auxWrites);
 	}
 
@@ -221,6 +245,14 @@ void SortMode::playback() {
 void SortMode::update(double seconds) {
 	player_.update(seconds);
 	player_.prefetch(playback::PREFETCH_PER_FRAME);
+	// The counts strip shows the entries the algorithm uses (10 digits, sqrt(n) buckets, max + 1 keys)
+	const auto& history = player_.history();
+	for (; scannedEvents_ < history.size(); scannedEvents_++) {
+		const Event& event = history[scannedEvents_];
+		if (event.type == EventType::CountSet) {
+			countsUsed_ = std::max(countsUsed_, event.a + 1);
+		}
+	}
 }
 
 bool SortMode::keyPressed(const sf::Event::KeyPressed& key) {
@@ -237,44 +269,56 @@ void SortMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 	const SortState& state = player_.state();
 	const Event* event = player_.current();
 
-	sf::FloatRect barsArea = area;
-	sf::FloatRect auxArea;
+	// The bars on top; the helper strips (aux, counts) below them
+	enum class Strip { Values, Aux, Counts };
+	std::vector<std::pair<Strip, float>> strips{{Strip::Values, 1.f}};
 	if (algo.usesAux) {
-		float auxHeight = area.size.y * 0.25f;
-		barsArea.size.y -= auxHeight + 20.f;
-		auxArea = {{area.position.x, area.position.y + area.size.y - auxHeight}, {area.size.x, auxHeight}};
+		strips.emplace_back(Strip::Aux, 0.3f);
 	}
-
-	int maxValue = 1;
-	for (int value : state.values) {
-		maxValue = std::max(maxValue, value);
+	if (algo.usesCounts) {
+		strips.emplace_back(Strip::Counts, 0.22f);
 	}
+	constexpr float STRIP_GAP = 34.f;
+	float weights = 0;
+	for (const auto& strip : strips) {
+		weights += strip.second;
+	}
+	float available = area.size.y - STRIP_GAP * static_cast<float>(strips.size() - 1);
 
-	auto highlighted = [&](int i, bool aux) -> std::optional<sf::Color> {
+	auto highlighted = [&](int i, Strip strip) -> std::optional<sf::Color> {
 		if (!event) {
 			return std::nullopt;
 		}
+		bool aux = strip == Strip::Aux;
 		switch (event->type) {
 		case EventType::Compare:
-			if ((event->a == i && aux == bool(event->flags & operand::AUX_A)) ||
-			    (event->b == i && !(event->flags & operand::CONST_B) &&
-			     aux == bool(event->flags & operand::AUX_B))) {
+			if (strip != Strip::Counts && ((event->a == i && aux == bool(event->flags & operand::AUX_A)) ||
+			                               (event->b == i && !(event->flags & operand::CONST_B) &&
+			                                aux == bool(event->flags & operand::AUX_B)))) {
 				return theme::COMPARE;
 			}
 			break;
 		case EventType::Swap:
-			if (!aux && (event->a == i || event->b == i)) {
+			if (strip == Strip::Values && (event->a == i || event->b == i)) {
 				return theme::SWAP;
 			}
 			break;
 		case EventType::Set:
-			if (!aux && event->a == i) {
+			if (strip == Strip::Values && event->a == i) {
 				return theme::WRITE;
 			}
 			break;
 		case EventType::AuxSet:
-			if (aux && event->a == i) {
+			if (strip == Strip::Aux && event->a == i) {
 				return theme::WRITE;
+			}
+			break;
+		case EventType::CountSet:
+			if (strip == Strip::Counts && event->a == i) {
+				return theme::WRITE;
+			}
+			if (strip == Strip::Values && event->b == i) {
+				return theme::COMPARE; // the value whose key is being counted
 			}
 			break;
 		default:
@@ -283,32 +327,52 @@ void SortMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 		return std::nullopt;
 	};
 
-	drawBars(target, barsArea, state.values, maxValue, [&](int i) {
-		if (auto color = highlighted(i, false)) {
-			return *color;
+	ImDrawList* labels = ImGui::GetBackgroundDrawList();
+	float y = area.position.y;
+	for (const auto& [strip, weight] : strips) {
+		sf::FloatRect stripArea{{area.position.x, y}, {area.size.x, available * weight / weights}};
+		y += stripArea.size.y + STRIP_GAP;
+		if (strip != Strip::Values) {
+			sf::RectangleShape line({area.size.x, 1.f});
+			line.setPosition({area.position.x, stripArea.position.y - STRIP_GAP / 2.f});
+			line.setFillColor(theme::BAR_DIMMED);
+			target.draw(line);
+			const char* label = strip == Strip::Aux ? "aux (helper array)" : "counts";
+			labels->AddText({area.position.x, stripArea.position.y - STRIP_GAP / 2.f + 2.f},
+			                IM_COL32(150, 160, 185, 255), label);
 		}
-		if (i == state.pivot) {
-			return theme::PIVOT;
-		}
-		if (state.sorted[static_cast<size_t>(i)]) {
-			return theme::SORTED;
-		}
-		if (state.rangeLo >= 0 && (i < state.rangeLo || i > state.rangeHi)) {
-			return theme::BAR_DIMMED;
-		}
-		return theme::BAR;
-	});
 
-	if (algo.usesAux) {
-		sf::RectangleShape line({auxArea.size.x, 1.f});
-		line.setPosition({auxArea.position.x, auxArea.position.y - 10.f});
-		line.setFillColor(theme::BAR_DIMMED);
-		target.draw(line);
-		int auxMax = 1;
-		for (int value : state.aux) {
-			auxMax = std::max(auxMax, value);
+		if (strip == Strip::Values) {
+			int maxValue = 1;
+			for (int value : state.values) {
+				maxValue = std::max(maxValue, value);
+			}
+			drawBars(target, stripArea, state.values, maxValue, [&](int i) {
+				if (auto color = highlighted(i, strip)) {
+					return *color;
+				}
+				if (i == state.pivot) {
+					return theme::PIVOT;
+				}
+				if (state.sorted[static_cast<size_t>(i)]) {
+					return theme::SORTED;
+				}
+				if (state.rangeLo >= 0 && (i < state.rangeLo || i > state.rangeHi)) {
+					return theme::BAR_DIMMED;
+				}
+				return theme::BAR;
+			});
+		} else {
+			std::vector<int> shown =
+			    strip == Strip::Aux
+			        ? state.aux
+			        : std::vector<int>(state.counts.begin(), state.counts.begin() + countsUsed_);
+			int shownMax = 1;
+			for (int value : shown) {
+				shownMax = std::max(shownMax, value);
+			}
+			drawBars(target, stripArea, shown, shownMax,
+			         [&](int i) { return highlighted(i, strip).value_or(theme::AUX); });
 		}
-		drawBars(target, auxArea, state.aux, auxMax,
-		         [&](int i) { return highlighted(i, true).value_or(theme::AUX); });
 	}
 }

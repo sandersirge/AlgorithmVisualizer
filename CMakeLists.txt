@@ -108,7 +108,7 @@ endif()
 # Tests (no window needed): ctest --test-dir <build folder>
 include(CTest)
 if(BUILD_TESTING)
-    foreach(name sort_test player_test)
+    foreach(name sort_test player_test path_test)
         add_executable(${name} tests/${name}.cpp)
         target_link_libraries(${name} PRIVATE algoviz_core)
         algoviz_warnings(${name})

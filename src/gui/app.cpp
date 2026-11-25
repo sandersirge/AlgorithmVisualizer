@@ -1,5 +1,6 @@
 #include "gui/app.hpp"
 
+#include "gui/grid_mode.hpp"
 #include "gui/sort_mode.hpp"
 #include "gui/theme.hpp"
 
@@ -71,9 +72,7 @@ App::App() : window_(sf::VideoMode({1500u, 900u}), "Algorithm Visualizer") {
 	loadFonts();
 
 	modes_.push_back(std::make_unique<SortMode>());
-	modes_.push_back(std::make_unique<PlannedMode>(
-	    "Grid", "Grid pathfinding (BFS, DFS, Dijkstra, A*, ...) with a wall/weight editor and mazes is the "
-	            "next milestone."));
+	modes_.push_back(std::make_unique<GridMode>());
 	modes_.push_back(std::make_unique<PlannedMode>(
 	    "Graph", "Node-edge graphs (Bellman-Ford, Floyd-Warshall, MST, topological sort, SCC) come after "
 	             "the grid."));
@@ -153,6 +152,9 @@ int App::run(const std::optional<Screenshot>& screenshot) {
 	if (screenshot) {
 		active_ = std::clamp(screenshot->mode, 0, static_cast<int>(modes_.size()) - 1);
 		forcedTab_ = active_;
+		if (!screenshot->algorithm.empty() && !mode().selectAlgorithm(screenshot->algorithm)) {
+			return 2;
+		}
 		mode().seek(screenshot->step);
 	}
 	sf::Clock clock;

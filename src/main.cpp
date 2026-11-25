@@ -1,7 +1,7 @@
 // Algorithm Visualizer: sorting and pathfinding/graph algorithms, played step by step.
 //
 // algoviz                                         opens the app
-// algoviz --screenshot out.png [--mode M] [--step N]
+// algoviz --screenshot out.png [--mode M] [--algorithm ID] [--step N]
 //                                                 saves a picture of tab M (0 = sorting) at step N
 #include "gui/app.hpp"
 
@@ -18,6 +18,8 @@ int main(int argc, char* argv[]) {
 			screenshot->file = argv[i + 1];
 		} else if (option == "--mode" && screenshot) {
 			screenshot->mode = std::atoi(argv[i + 1]);
+		} else if (option == "--algorithm" && screenshot) {
+			screenshot->algorithm = argv[i + 1];
 		} else if (option == "--step" && screenshot) {
 			screenshot->step = static_cast<std::size_t>(std::atoll(argv[i + 1]));
 		}

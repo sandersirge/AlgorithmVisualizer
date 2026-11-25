@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <string>
 #include <vector>
 
 // The window: panels around a drawing area, one tab per mode
@@ -22,6 +23,7 @@ public:
 		std::filesystem::path file;
 		int mode = 0;
 		std::size_t step = 0;
+		std::string algorithm; // algorithm id, empty = the default one
 	};
 
 	// Runs until the window is closed, or renders a few frames, saves a screenshot and returns.

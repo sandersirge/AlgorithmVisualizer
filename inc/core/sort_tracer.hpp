@@ -16,6 +16,9 @@
 // Comparisons use key(value) = value / keyDivisor. The app uses keyDivisor 1; the tests store
 // "key * 1000 + original index" with keyDivisor 1000 to check that stable sorts keep equal keys
 // in their original order. Non-comparison sorts (counting, radix, bucket) read digits from key().
+//
+// Helper arrays: aux (n values, e.g. merge sort's copy) and counts (one per key, at least 16;
+// counting sort's tallies, radix sort's digit counts, bucket sizes).
 class SortTracer {
 public:
 	explicit SortTracer(std::vector<int> input, int keyDivisor = 1);
@@ -23,6 +26,7 @@ public:
 	int size() const { return static_cast<int>(values_.size()); }
 	int at(int i) const { return values_[static_cast<size_t>(i)]; }
 	int auxAt(int i) const { return aux_[static_cast<size_t>(i)]; }
+	int countAt(int i) const { return counts_[static_cast<size_t>(i)]; }
 	int key(int value) const { return value / keyDivisor_; }
 	int keyAt(int i) const { return key(at(i)); }
 	// Largest key in the input (counting/radix/bucket sorts size their buckets with it)
@@ -32,6 +36,7 @@ public:
 	int rangeLo() const { return rangeLo_; }
 	const std::vector<int>& values() const { return values_; }
 	const std::vector<int>& aux() const { return aux_; }
+	const std::vector<int>& counts() const { return counts_; }
 	const std::vector<std::string>& messages() const { return messages_; }
 
 	// Three-way comparisons. The result is kept for less()/greater()/equal().
@@ -46,6 +51,8 @@ public:
 	Event swap(int i, int j, int line);
 	Event set(int i, int value, int line);
 	Event setAux(int i, int value, int line);
+	// source = the element whose key was counted (highlighted), -1 = none
+	Event setCount(int i, int value, int line, int source = -1);
 	Event markSorted(int i, int line);
 	Event pivot(int i, int line);
 	Event range(int lo, int hi, int line);
@@ -56,6 +63,7 @@ private:
 
 	std::vector<int> values_;
 	std::vector<int> aux_;
+	std::vector<int> counts_;
 	std::vector<std::uint8_t> sorted_;
 	std::vector<std::string> messages_;
 	int keyDivisor_;

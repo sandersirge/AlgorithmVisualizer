@@ -14,11 +14,42 @@ for the panels.
 
 | Milestone | Contents | State |
 |---|---|---|
-| 1 | Core (events, coroutine step generators, player), Sorting tab, 4 sorts | done |
-| 2 | All 22 sorts | planned |
-| 3 | Grid tab: editor, mazes, BFS, DFS, greedy, A*, IDA*, Dijkstra, bidirectional BFS, JPS | planned |
+| 1 | Core (events, coroutine step generators, player), Sorting tab | done |
+| 2 | All 22 sorts, helper-array and counts strips | done |
+| 3 | Grid tab: editor, mazes, BFS, DFS, bidirectional BFS, Dijkstra, greedy, A*, IDA*, JPS | done |
 | 4 | Graph tab: Bellman-Ford, Floyd-Warshall, Johnson, Prim, Kruskal, Borůvka, topological sort, Tarjan SCC | planned |
 | 5 | CI, packages, release | planned |
+
+## Sorting algorithms
+
+| Family | Algorithms |
+|---|---|
+| Exchange | bubble, cocktail shaker, odd-even, gnome, comb |
+| Selection | selection, cycle, pancake, heap |
+| Insertion | insertion, Shell (Ciura gaps) |
+| Merge and partition | merge, Timsort (simplified), quick (Lomuto), 3-way quick, bitonic |
+| Distribution | counting, radix LSD, radix MSD, bucket |
+| Slow on purpose | stooge, bogo |
+
+Each comes with its pseudocode, best/average/worst time, space, stability and a short description.
+Sorts that need extra memory show it under the bars: the helper array (`aux`) and the `counts`
+array of counting, radix and bucket sort.
+
+## Grid pathfinding
+
+![Bidirectional BFS on random walls](docs/grid.png)
+
+Draw walls and weighted cells (1-9) with the mouse, drag the start and goal, toggle diagonal moves
+(never cutting corners) and generate mazes: recursive backtracker, randomized Prim, randomized
+Kruskal, recursive division, random walls, random weights. Moves cost 1 (1.4 diagonally) times the
+weight of the cell entered.
+
+| Family | Algorithms | Finds |
+|---|---|---|
+| Uninformed | breadth-first, depth-first, bidirectional BFS | fewest steps (DFS: any path) |
+| Uninformed | Dijkstra | cheapest path |
+| Informed | greedy best-first, A*, IDA* | greedy: any path; A*, IDA*: cheapest |
+| Grid only | jump point search | cheapest when all weights are 1 |
 
 ## Build
 
@@ -59,7 +90,12 @@ if (t.greater()) {
 The `Player` pulls events only when they are needed, records them, and applies them to the visual
 state; every event stores what it overwrote, so stepping back undoes it. The tests check every
 algorithm's result (and stability), that replaying its events gives the same result and that
-undoing all of them restores the input.
+undoing all of them restores the input. Path searches are compared with a reference Dijkstra/BFS
+on random grids, and the mazes are checked to be perfect (connected, no loops).
 
-`algoviz --screenshot out.png --step 1200` saves a picture of the app at a given step (used for the
-screenshot above).
+Path searches are written against a small `SearchSpace` interface (nodes, moves with costs, a
+heuristic), so the grid and the upcoming graph view share them.
+
+`algoviz --screenshot out.png --mode 1 --algorithm astar --step 300` saves a picture of a tab
+(0 sorting, 1 grid) at a given step; the algorithm ids are in `src/core/sorts/*.cpp` and
+`src/core/paths/*.cpp`. The screenshots above were made this way.

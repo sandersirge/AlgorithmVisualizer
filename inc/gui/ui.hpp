@@ -28,7 +28,7 @@ inline constexpr ImVec4 ACCENT{0.47f, 0.64f, 1.f, 1.f};
 inline constexpr ImVec4 MUTED{0.60f, 0.64f, 0.73f, 1.f};
 inline constexpr ImVec4 WARNING{0.96f, 0.72f, 0.38f, 1.f};
 
-// Colours and spacing of all ImGui widgets
+// Colours and spacing of all ImGui widgets, at the current interface scale (gui/scale.hpp)
 void applyTheme();
 
 // A section heading: small accent-coloured capitals with a thin line and space above

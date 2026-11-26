@@ -27,6 +27,7 @@ public:
 		int preset = -1;       // input preset index, -1 = the default input
 		bool hideLeft = false; // collapsed side panels
 		bool hideRight = false;
+		float scale = 1.f; // interface scale (1 = 100%)
 	};
 
 	// Runs until the window is closed, or renders a few frames, saves a screenshot and returns.
@@ -37,6 +38,10 @@ public:
 
 private:
 	void loadFonts();
+	// The interface scale from the setting, or detected when the setting is automatic
+	float wantedScale() const;
+	// Sets the interface scale and rebuilds fonts and styles (call between frames)
+	void applyScale(float factor);
 	void layoutPanels();
 	void leftPanel(float height);
 	void rightPanel(float x, float height);
@@ -44,6 +49,8 @@ private:
 	// Panel widths: full when open, a narrow strip with buttons when collapsed
 	float leftWidth() const;
 	float rightWidth() const;
+	// Below 1 when the scaled panels would leave too little room for the drawing area
+	float panelFit() const;
 	sf::FloatRect canvasArea() const;
 	// Keys the app handles itself (quit, panels, about). Returns true when used.
 	bool appKey(const sf::Event::KeyPressed& key);
@@ -60,5 +67,6 @@ private:
 	bool rightOpen_ = true;
 	bool imguiReady_ = false;
 	bool openAbout_ = false;
+	float scaleSetting_ = 0.f;           // interface scale chosen by the user; 0 = automatic
 	std::filesystem::path settingsFile_; // empty: settings are not kept (screenshots)
 };

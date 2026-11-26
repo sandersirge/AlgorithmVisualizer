@@ -58,6 +58,7 @@ Targets: `algoviz` (the app), `algoviz_core` (algorithms, no graphics), and the 
 |---|---|---|
 | `ALGOVIZ_BUILD_GUI` | `ON` | `OFF` builds only the algorithms and the tests (no SFML or ImGui needed) |
 | `ALGOVIZ_FETCH_SFML` | `ON` | download and build SFML 3.1 when it is not installed |
+| `ALGOVIZ_MACOS_BUNDLE` | `OFF` | macOS: build `bin/Algorithm Visualizer.app` (icon, Info.plist) instead of `bin/algoviz` |
 | `ALGOVIZ_SANITIZE` | `OFF` | build with AddressSanitizer + UndefinedBehaviorSanitizer and libstdc++ bounds checks (GCC/Clang on Linux and macOS; `/fsanitize=address` with MSVC) |
 | `BUILD_TESTING` | `ON` | build the tests |
 
@@ -73,7 +74,8 @@ build/bin/algoviz --screenshot out.png --mode 2 --preset 3 --algorithm floyd_war
 ```
 
 `--mode` 0 sorting, 1 grid, 2 graph; `--preset` a graph preset or grid maze by index; `--hide`
-`left`, `right` or `both` collapses the side panels; `--step` jumps to a step. The ids are in
+`left`, `right` or `both` collapses the side panels; `--step` jumps to a step; `--scale 1.5` draws at an
+interface scale of 150% (screenshots use 100% unless asked). The ids are in
 `src/core/sorts`, `src/core/paths` and `src/core/graph_algorithms`. Screenshots always start from
 the defaults, never from saved settings. `algoviz --help` lists every option.
 
@@ -144,15 +146,21 @@ AddressSanitizer and UndefinedBehaviorSanitizer. MinGW has no AddressSanitizer; 
 - **Package** (`package.yml`): builds downloads with SFML linked statically (and on Windows the
   compiler runtime too), so `algoviz.exe` runs without any DLLs next to it. Start it by hand under
   *Actions → Package → Run workflow*; the archives appear as artifacts of the run.
-- The archives contain the app, the README and a `licenses` folder with the licence texts of the
-  libraries linked into it (SFML, FreeType, Dear ImGui, ImGui-SFML).
+- The downloads: Windows `algoviz.exe` (with its icon and version information) in a zip; Linux the
+  program in a tar.gz and an AppImage (made with linuxdeploy); macOS `Algorithm Visualizer.app` (an
+  ad-hoc signed bundle, configured with `-DALGOVIZ_MACOS_BUNDLE=ON`) in a zip. Each contains the README
+  and a `licenses` folder with the licence texts of the libraries linked into it (SFML, FreeType,
+  Dear ImGui, ImGui-SFML).
+- The icon is drawn by `res/make_icons.py` (Python, standard library only), which writes
+  `res/algoviz.png`, `algoviz-128.png`, `algoviz.ico` and `algoviz.icns`; run it again after changing
+  the drawing. CMake compiles the icon into the program (a Windows resource, PNG bytes elsewhere).
 - **Release** (`release.yml`): pushing a version tag builds the packages and publishes a GitHub
   release with them and a `SHA256SUMS.txt` (check a download with `sha256sum -c SHA256SUMS.txt
   --ignore-missing`):
 
 ```shell
-git tag -s v1.0.0 -m "Algorithm Visualizer 1.0.0"
-git push origin v1.0.0
+git tag -s v1.1.0 -m "Algorithm Visualizer 1.1.0"
+git push origin v1.1.0
 ```
 
 ## 7. Troubleshooting

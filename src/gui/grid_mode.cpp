@@ -2,6 +2,7 @@
 
 #include "core/random.hpp"
 #include "gui/playback.hpp"
+#include "gui/scale.hpp"
 #include "gui/theme.hpp"
 #include "gui/ui.hpp"
 
@@ -42,8 +43,8 @@ struct Layout {
 
 // The grid goes below the caption
 Layout layoutFor(const Grid& grid, sf::FloatRect area) {
-	area.position.y += caption::HEIGHT;
-	area.size.y -= caption::HEIGHT;
+	area.position.y += caption::height();
+	area.size.y -= caption::height();
 	float cell = std::floor(std::min(area.size.x / static_cast<float>(grid.width()),
 	                                 area.size.y / static_cast<float>(grid.height())));
 	cell = std::max(cell, 2.f);
@@ -293,9 +294,9 @@ void GridMode::controls() {
 	}
 
 	ui::section("Grid");
-	ImGui::SetNextItemWidth(-90.f);
+	ImGui::SetNextItemWidth(-scale::px(90.f));
 	bool resized = ImGui::SliderInt("Columns", &columns_, 5, 101, "%d", ImGuiSliderFlags_AlwaysClamp);
-	ImGui::SetNextItemWidth(-90.f);
+	ImGui::SetNextItemWidth(-scale::px(90.f));
 	resized |= ImGui::SliderInt("Rows", &rows_, 5, 61, "%d", ImGuiSliderFlags_AlwaysClamp);
 	if (resized) {
 		resizeGrid();
@@ -332,7 +333,7 @@ void GridMode::controls() {
 	ImGui::SameLine();
 	toolButton("Goal", Tool::Goal);
 	if (tool_ == Tool::Weight) {
-		ImGui::SetNextItemWidth(-90.f);
+		ImGui::SetNextItemWidth(-scale::px(90.f));
 		ImGui::SliderInt("Weight", &brushWeight_, 2, Grid::MAX_WEIGHT);
 	}
 	ui::paragraph("Right mouse button erases. Drag the start (green) and goal (red) to move them.");
@@ -354,7 +355,7 @@ void GridMode::controls() {
 	if (ImGui::Button("Generate (R)", ImVec2{-1.f, 0.f})) {
 		generate(true);
 	}
-	if (ImGui::Button("Clear walls", ImVec2{140.f, 0.f})) {
+	if (ImGui::Button("Clear walls", ImVec2{scale::px(140.f), 0.f})) {
 		grid_.clearWalls();
 		restartRun();
 	}
@@ -702,11 +703,11 @@ void GridMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 	}
 
 	// Weights and distances as text (drawn by ImGui on top of the SFML drawing)
-	if (!showNumbers_ || layout.cell < 18.f) {
+	if (!showNumbers_ || layout.cell < scale::px(18.f)) {
 		return;
 	}
 	ImDrawList* text = ImGui::GetBackgroundDrawList();
-	bool distances = layout.cell >= 30.f;
+	bool distances = layout.cell >= scale::px(30.f);
 	for (int cell = 0; cell < grid.nodeCount(); cell++) {
 		if (grid.isWall(cell)) {
 			continue;

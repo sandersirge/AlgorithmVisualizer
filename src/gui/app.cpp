@@ -4,9 +4,11 @@
 #include "gui/caption.hpp"
 #include "gui/graph_mode.hpp"
 #include "gui/grid_mode.hpp"
+#include "gui/scale.hpp"
 #include "gui/sort_mode.hpp"
 #include "gui/theme.hpp"
 #include "gui/ui.hpp"
+#include "gui/window_icon.hpp"
 
 #include <SFML/Config.hpp>
 #include <SFML/Graphics/Image.hpp>
@@ -45,22 +47,32 @@ void placeNextWindow(float x, float y, float width, float height) {
 	ImGui::SetNextWindowSize(ImVec2{width, height});
 }
 
-// 1500 x 900, or smaller on a small screen (but not below the minimum size)
-sf::VideoMode initialMode() {
+// The window size at scale 1 and the smallest one the layout works with
+constexpr sf::Vector2u DESIGN_SIZE{1500u, 900u};
+constexpr sf::Vector2u MINIMUM_SIZE{1000u, 650u};
+
+// A size at the given interface scale, kept on the screen (90% of its width, 85% of its height)
+sf::Vector2u scaledSize(sf::Vector2u size, float factor) {
 	sf::Vector2u desktop = sf::VideoMode::getDesktopMode().size;
-	return sf::VideoMode(
-	    {std::clamp(desktop.x * 9 / 10, 1000u, 1500u), std::clamp(desktop.y * 85 / 100, 650u, 900u)});
+	auto fit = [factor](unsigned value, unsigned screen, unsigned percent) {
+		unsigned limit = std::max(1u, screen * percent / 100);
+		return std::min(static_cast<unsigned>(std::lround(static_cast<float>(value) * factor)), limit);
+	};
+	return {fit(size.x, desktop.x, 90), fit(size.y, desktop.y, 85)};
 }
 
 } // namespace
 
-App::App() : window_(initialMode(), "Algorithm Visualizer") {
+App::App() : window_(sf::VideoMode(scaledSize(DESIGN_SIZE, 1.f)), "Algorithm Visualizer") {
 	window_.setVerticalSyncEnabled(true);
-	window_.setMinimumSize(sf::Vector2u{1000u, 650u});
+	setWindowIcon(window_);
 	imguiReady_ = ImGui::SFML::Init(window_, false);
 	ImGui::GetIO().IniFilename = nullptr; // the layout is fixed; App keeps its own settings file
-	ui::applyTheme();
-	loadFonts();
+	applyScale(wantedScale());
+	if (scale::factor() > 1.f) {
+		window_.setSize(scaledSize(DESIGN_SIZE, scale::factor()));
+		window_.setView(sf::View(sf::FloatRect({0.f, 0.f}, sf::Vector2f(window_.getSize()))));
+	}
 
 	modes_.push_back(std::make_unique<SortMode>());
 	modes_.push_back(std::make_unique<GridMode>());
@@ -73,10 +85,25 @@ App::~App() {
 	}
 }
 
+float App::wantedScale() const {
+	return scaleSetting_ > 0.f ? scaleSetting_ : scale::detect(window_.getNativeHandle());
+}
+
+void App::applyScale(float factor) {
+	scale::setFactor(factor);
+	ui::applyTheme();
+	if (imguiReady_) {
+		loadFonts();
+	}
+	window_.setMinimumSize(scaledSize(MINIMUM_SIZE, scale::factor()));
+}
+
 // System fonts when installed (sharper than the small built-in bitmap font of ImGui): a UI font in
-// three sizes, a semibold one for headings and a monospace one for pseudocode
+// three sizes, a semibold one for headings and a monospace one for pseudocode. Sizes follow the
+// interface scale, so this runs again (between frames) when the scale changes.
 void App::loadFonts() {
 	ImGuiIO& io = ImGui::GetIO();
+	io.Fonts->Clear();
 	const char* regular = firstExisting({"C:/Windows/Fonts/segoeui.ttf", "/System/Library/Fonts/SFNS.ttf",
 	                                     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
 	                                     "/usr/share/fonts/TTF/DejaVuSans.ttf"});
@@ -96,7 +123,7 @@ void App::loadFonts() {
 		builder.BuildRanges(&ranges);
 	}
 	auto load = [&](const char* path, float size) -> ImFont* {
-		return path ? io.Fonts->AddFontFromFileTTF(path, size, nullptr, ranges.Data) : nullptr;
+		return path ? io.Fonts->AddFontFromFileTTF(path, scale::px(size), nullptr, ranges.Data) : nullptr;
 	};
 	ui::Fonts fonts;
 	ImFont* captionFont = nullptr;
@@ -108,7 +135,7 @@ void App::loadFonts() {
 		captionFont = load(regular, 25.f);
 	} else {
 		ImFontConfig config;
-		config.SizePixels = 15.f;
+		config.SizePixels = std::round(scale::px(15.f));
 		io.Fonts->AddFontDefault(&config);
 	}
 	if (!ImGui::SFML::UpdateFontTexture()) {
@@ -123,18 +150,27 @@ void App::loadFonts() {
 }
 
 float App::leftWidth() const {
-	return leftOpen_ ? theme::LEFT_PANEL_WIDTH : theme::COLLAPSED_WIDTH;
+	return scale::px(leftOpen_ ? theme::LEFT_PANEL_WIDTH : theme::COLLAPSED_WIDTH) * panelFit();
 }
 
 float App::rightWidth() const {
-	return rightOpen_ ? theme::RIGHT_PANEL_WIDTH : theme::COLLAPSED_WIDTH;
+	return scale::px(rightOpen_ ? theme::RIGHT_PANEL_WIDTH : theme::COLLAPSED_WIDTH) * panelFit();
+}
+
+float App::panelFit() const {
+	// The side panels together take at most 60% of the width (a large scale in a small window)
+	float wanted = scale::px((leftOpen_ ? theme::LEFT_PANEL_WIDTH : theme::COLLAPSED_WIDTH) +
+	                         (rightOpen_ ? theme::RIGHT_PANEL_WIDTH : theme::COLLAPSED_WIDTH));
+	float allowed = 0.6f * static_cast<float>(window_.getSize().x);
+	return wanted > allowed && wanted > 0.f ? allowed / wanted : 1.f;
 }
 
 sf::FloatRect App::canvasArea() const {
 	auto size = sf::Vector2f(window_.getSize());
-	float m = theme::CANVAS_MARGIN;
-	return {{leftWidth() + m, m},
-	        {size.x - leftWidth() - rightWidth() - 2 * m, size.y - theme::PLAYBACK_HEIGHT - 2 * m}};
+	float m = scale::px(theme::CANVAS_MARGIN);
+	return {
+	    {leftWidth() + m, m},
+	    {size.x - leftWidth() - rightWidth() - 2 * m, size.y - scale::px(theme::PLAYBACK_HEIGHT) - 2 * m}};
 }
 
 bool App::appKey(const sf::Event::KeyPressed& key) {
@@ -146,6 +182,29 @@ bool App::appKey(const sf::Event::KeyPressed& key) {
 	if (key.code == Key::F1) {
 		openAbout_ = true;
 		return true;
+	}
+	// Ctrl + / Ctrl - / Ctrl 0: larger, smaller, automatic interface size (like a web browser)
+	if (key.control || key.system) {
+		if (key.code == Key::Equal || key.code == Key::Add) {
+			auto larger =
+			    std::ranges::find_if(scale::CHOICES, [](float f) { return f > scale::factor() + 0.01f; });
+			scaleSetting_ = larger != std::end(scale::CHOICES) ? *larger : scale::MAX;
+			return true;
+		}
+		if (key.code == Key::Hyphen || key.code == Key::Subtract) {
+			float smaller = scale::CHOICES[0];
+			for (float f : scale::CHOICES) {
+				if (f < scale::factor() - 0.01f) {
+					smaller = f;
+				}
+			}
+			scaleSetting_ = smaller;
+			return true;
+		}
+		if (key.code == Key::Num0 || key.code == Key::Numpad0) {
+			scaleSetting_ = 0.f;
+			return true;
+		}
 	}
 	if (key.code == Key::LBracket) {
 		leftOpen_ = !leftOpen_;
@@ -176,20 +235,20 @@ bool exitButton(const char* label, float width) {
 void App::leftPanel(float height) {
 	placeNextWindow(0.f, 0.f, leftWidth(), height);
 	// The collapsed strip is narrow: less padding so the tab names fit
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,
-	                    leftOpen_ ? ImGui::GetStyle().WindowPadding : ImVec2{7.f, 14.f});
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, leftOpen_ ? ImGui::GetStyle().WindowPadding
+	                                                           : ImVec2{scale::px(7.f), scale::px(14.f)});
 	ImGui::Begin("Controls", nullptr, PANEL_FLAGS | ImGuiWindowFlags_NoScrollbar);
 	ImGui::PopStyleVar();
 	const ui::Fonts& fonts = ui::fonts();
 	if (!leftOpen_) {
 		// A narrow strip: open the panel, switch tabs, exit
-		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2{4.f, 8.f});
+		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2{scale::px(4.f), scale::px(8.f)});
 		float width = ImGui::GetContentRegionAvail().x;
 		if (ImGui::Button("\u00BB", ImVec2{width, 0.f})) {
 			leftOpen_ = true;
 		}
 		ImGui::SetItemTooltip("Show the controls  [");
-		ImGui::Dummy(ImVec2{0.f, 10.f});
+		ImGui::Dummy(ImVec2{0.f, scale::px(10.f)});
 		if (fonts.small) {
 			ImGui::PushFont(fonts.small);
 		}
@@ -233,12 +292,12 @@ void App::leftPanel(float height) {
 	if (fonts.heading) {
 		ImGui::PopFont();
 	}
-	ImGui::SameLine(ImGui::GetContentRegionMax().x - 26.f);
+	ImGui::SameLine(ImGui::GetContentRegionMax().x - scale::px(26.f));
 	if (ImGui::SmallButton("\u00AB")) {
 		leftOpen_ = false;
 	}
 	ImGui::SetItemTooltip("Hide the controls  [");
-	ImGui::Dummy(ImVec2{0.f, 2.f});
+	ImGui::Dummy(ImVec2{0.f, scale::px(2.f)});
 	if (ImGui::BeginTabBar("modes", ImGuiTabBarFlags_FittingPolicyResizeDown)) {
 		for (int i = 0; i < static_cast<int>(modes_.size()); i++) {
 			ImGuiTabItemFlags flags = i == forcedTab_ ? ImGuiTabItemFlags_SetSelected : 0;
@@ -252,10 +311,10 @@ void App::leftPanel(float height) {
 	}
 
 	// The controls of the tab scroll; the Exit button stays at the bottom
-	float footer = ImGui::GetFrameHeightWithSpacing() + 10.f;
+	float footer = ImGui::GetFrameHeightWithSpacing() + scale::px(10.f);
 	ImGui::BeginChild("controls", ImVec2{0.f, -footer});
 	mode().controls();
-	ImGui::Dummy(ImVec2{0.f, 8.f});
+	ImGui::Dummy(ImVec2{0.f, scale::px(8.f)});
 	ImGui::EndChild();
 	ImGui::Separator();
 	float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2.f;
@@ -272,12 +331,12 @@ void App::leftPanel(float height) {
 
 void App::rightPanel(float x, float height) {
 	placeNextWindow(x, 0.f, rightWidth(), height);
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,
-	                    rightOpen_ ? ImGui::GetStyle().WindowPadding : ImVec2{7.f, 14.f});
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, rightOpen_ ? ImGui::GetStyle().WindowPadding
+	                                                            : ImVec2{scale::px(7.f), scale::px(14.f)});
 	ImGui::Begin("Info", nullptr, PANEL_FLAGS | ImGuiWindowFlags_NoScrollbar);
 	ImGui::PopStyleVar();
 	if (!rightOpen_) {
-		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2{4.f, 8.f});
+		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2{scale::px(4.f), scale::px(8.f)});
 		if (ImGui::Button("\u00AB", ImVec2{-1.f, 0.f})) {
 			rightOpen_ = true;
 		}
@@ -290,9 +349,9 @@ void App::rightPanel(float x, float height) {
 	ImVec2 corner = ImGui::GetCursorPos();
 	ImGui::BeginChild("info", ImVec2{0.f, 0.f});
 	mode().info();
-	ImGui::Dummy(ImVec2{0.f, 8.f});
+	ImGui::Dummy(ImVec2{0.f, scale::px(8.f)});
 	ImGui::EndChild();
-	ImGui::SetCursorPos({ImGui::GetContentRegionMax().x - 22.f, corner.y});
+	ImGui::SetCursorPos({ImGui::GetContentRegionMax().x - scale::px(22.f), corner.y});
 	if (ImGui::SmallButton("\u00BB")) {
 		rightOpen_ = false;
 	}
@@ -305,7 +364,8 @@ void App::layoutPanels() {
 	leftPanel(size.y);
 	rightPanel(size.x - rightWidth(), size.y);
 	float middleWidth = size.x - leftWidth() - rightWidth();
-	placeNextWindow(leftWidth(), size.y - theme::PLAYBACK_HEIGHT, middleWidth, theme::PLAYBACK_HEIGHT);
+	float playbackHeight = scale::px(theme::PLAYBACK_HEIGHT);
+	placeNextWindow(leftWidth(), size.y - playbackHeight, middleWidth, playbackHeight);
 	ImGui::Begin("Playback", nullptr, PANEL_FLAGS);
 	mode().playback();
 	ImGui::End();
@@ -331,12 +391,18 @@ sf::Vector2i mousePixel(const sf::Event& event, const sf::Window& window) {
 } // namespace
 
 void App::applySettings(const Settings& settings) {
+	scaleSetting_ = static_cast<float>(settings.getDouble("app.ui_scale", 0.0, 0.0, scale::MAX));
+	if (scaleSetting_ > 0.f && scaleSetting_ < scale::MIN) {
+		scaleSetting_ = 0.f; // automatic
+	}
+	applyScale(wantedScale());
 	sf::Vector2u desktop = sf::VideoMode::getDesktopMode().size;
 	sf::Vector2u size = window_.getSize();
-	auto width =
-	    static_cast<unsigned>(settings.getInt("app.width", size.x, 1000, std::max(1000u, desktop.x)));
-	auto height =
-	    static_cast<unsigned>(settings.getInt("app.height", size.y, 650, std::max(650u, desktop.y)));
+	sf::Vector2u minimum = scaledSize(MINIMUM_SIZE, scale::factor());
+	auto width = static_cast<unsigned>(
+	    settings.getInt("app.width", size.x, minimum.x, std::max(minimum.x, desktop.x)));
+	auto height = static_cast<unsigned>(
+	    settings.getInt("app.height", size.y, minimum.y, std::max(minimum.y, desktop.y)));
 	if (sf::Vector2u{width, height} != size) {
 		window_.setSize({width, height});
 		window_.setView(sf::View(sf::FloatRect({0.f, 0.f}, sf::Vector2f(sf::Vector2u{width, height}))));
@@ -360,6 +426,7 @@ void App::quit() {
 		settings.setInt("app.tab", active_);
 		settings.setBool("app.left_panel", leftOpen_);
 		settings.setBool("app.right_panel", rightOpen_);
+		settings.setDouble("app.ui_scale", scaleSetting_);
 		for (const auto& m : modes_) {
 			m->saveSettings(settings);
 		}
@@ -374,7 +441,7 @@ void App::aboutDialog() {
 		openAbout_ = false;
 	}
 	ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2{0.5f, 0.5f});
-	ImGui::SetNextWindowSize(ImVec2{560.f, 0.f});
+	ImGui::SetNextWindowSize(ImVec2{scale::px(560.f), 0.f});
 	if (!ImGui::BeginPopupModal("About", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize)) {
 		return;
 	}
@@ -424,6 +491,26 @@ void App::aboutDialog() {
 		ImGui::EndTable();
 	}
 	ui::paragraph("The full licence texts are in the licenses folder of the downloads.");
+
+	ui::section("Interface size");
+	std::string automatic =
+	    std::format("Automatic ({:.0f}%)", scale::detect(window_.getNativeHandle()) * 100.f);
+	std::string preview = scaleSetting_ > 0.f ? std::format("{:.0f}%", scaleSetting_ * 100.f) : automatic;
+	ImGui::SetNextItemWidth(scale::px(200.f));
+	if (ImGui::BeginCombo("##scale", preview.c_str())) {
+		if (ImGui::Selectable(automatic.c_str(), scaleSetting_ <= 0.f)) {
+			scaleSetting_ = 0.f;
+		}
+		for (float choice : scale::CHOICES) {
+			std::string label = std::format("{:.0f}%", choice * 100.f);
+			if (ImGui::Selectable(label.c_str(), std::abs(scaleSetting_ - choice) < 0.01f)) {
+				scaleSetting_ = choice; // applied before the next frame
+			}
+		}
+		ImGui::EndCombo();
+	}
+	ImGui::SameLine();
+	ImGui::TextColored(ui::MUTED, "Ctrl+  Ctrl-  Ctrl+0");
 	if (!settingsFile_.empty()) {
 		ImGui::Spacing();
 		std::u8string path =
@@ -453,6 +540,10 @@ int App::run(const std::optional<Screenshot>& screenshot, const std::filesystem:
 			return 2;
 		}
 		mode().seek(screenshot->step);
+		scaleSetting_ = screenshot->scale; // reproducible pictures: 1 unless asked for
+		applyScale(screenshot->scale);
+		window_.setSize(scaledSize(DESIGN_SIZE, scale::factor()));
+		window_.setView(sf::View(sf::FloatRect({0.f, 0.f}, sf::Vector2f(window_.getSize()))));
 	} else if (!settingsFile.empty()) {
 		settingsFile_ = settingsFile;
 		applySettings(Settings::load(settingsFile_));
@@ -482,6 +573,12 @@ int App::run(const std::optional<Screenshot>& screenshot, const std::filesystem:
 			break;
 		}
 
+		// A new interface size (setting, Ctrl+/-, or the window moved to a screen with another DPI):
+		// fonts and styles are rebuilt between frames
+		if (float wanted = wantedScale(); std::abs(wanted - scale::factor()) > 0.01f) {
+			applyScale(wanted);
+		}
+
 		sf::Time elapsed = clock.restart();
 		ImGui::SFML::Update(window_, elapsed);
 		int before = active_;
@@ -494,8 +591,9 @@ int App::run(const std::optional<Screenshot>& screenshot, const std::filesystem:
 
 		window_.clear(theme::BACKGROUND);
 		sf::FloatRect area = canvasArea();
-		sf::RectangleShape canvas(area.size + sf::Vector2f{16.f, 16.f});
-		canvas.setPosition(area.position - sf::Vector2f{8.f, 8.f});
+		float border = scale::px(8.f);
+		sf::RectangleShape canvas(area.size + sf::Vector2f{2 * border, 2 * border});
+		canvas.setPosition(area.position - sf::Vector2f{border, border});
 		canvas.setFillColor(theme::CANVAS);
 		window_.draw(canvas);
 		mode().draw(window_, area);

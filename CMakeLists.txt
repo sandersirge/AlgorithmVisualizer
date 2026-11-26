@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.28)
-project(AlgorithmVisualizer VERSION 1.0.0
+project(AlgorithmVisualizer VERSION 1.1.0
     DESCRIPTION "Sorting, pathfinding and graph algorithms, step by step"
     HOMEPAGE_URL "https://github.com/sandersirge/AlgorithmVisualizer"
     LANGUAGES CXX)
@@ -20,6 +20,7 @@ endif()
 
 option(ALGOVIZ_BUILD_GUI "Build the app (needs SFML and Dear ImGui); OFF builds only the core and tests" ON)
 option(ALGOVIZ_FETCH_SFML "Download and build SFML if SFML 3.1 is not installed" ON)
+option(ALGOVIZ_MACOS_BUNDLE "macOS: build Algorithm Visualizer.app instead of a plain algoviz program" OFF)
 option(ALGOVIZ_SANITIZE "Build this project's targets with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 if(ALGOVIZ_SANITIZE AND MSVC)
     # MSVC refuses /fsanitize=address together with the run-time checks of its default Debug flags
@@ -125,6 +126,37 @@ if(ALGOVIZ_BUILD_GUI)
     add_executable(algoviz src/main.cpp ${GUI_SOURCES})
     target_link_libraries(algoviz PRIVATE algoviz_core ImGui-SFML::ImGui-SFML SFML::Graphics)
     algoviz_target_options(algoviz)
+
+    # The icon (drawn by res/make_icons.py). Linux and macOS: the window icon is compiled in as PNG bytes.
+    file(READ ${CMAKE_CURRENT_SOURCE_DIR}/res/algoviz-128.png ICON_HEX HEX)
+    string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," ICON_BYTES "${ICON_HEX}")
+    configure_file(cmake/icon_data.hpp.in ${CMAKE_CURRENT_BINARY_DIR}/generated/gui/icon_data.hpp @ONLY)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS res/algoviz-128.png)
+    if(WIN32)
+        # Windows: icon and version information as resources of algoviz.exe
+        enable_language(RC)
+        set(ALGOVIZ_ICO ${CMAKE_CURRENT_SOURCE_DIR}/res/algoviz.ico)
+        configure_file(cmake/algoviz.rc.in ${CMAKE_CURRENT_BINARY_DIR}/generated/algoviz.rc @ONLY)
+        target_sources(algoviz PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated/algoviz.rc)
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS res/algoviz.ico)
+    endif()
+    if(APPLE AND ALGOVIZ_MACOS_BUNDLE)
+        # macOS: <build>/bin/Algorithm Visualizer.app with the icon and an Info.plist
+        set(ICNS ${CMAKE_CURRENT_SOURCE_DIR}/res/algoviz.icns)
+        set_source_files_properties(${ICNS} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+        target_sources(algoviz PRIVATE ${ICNS})
+        set_target_properties(algoviz PROPERTIES
+            MACOSX_BUNDLE TRUE
+            OUTPUT_NAME "Algorithm Visualizer"
+            MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/cmake/Info.plist.in
+            MACOSX_BUNDLE_EXECUTABLE_NAME "Algorithm Visualizer"
+            MACOSX_BUNDLE_BUNDLE_NAME "Algorithm Visualizer"
+            MACOSX_BUNDLE_GUI_IDENTIFIER io.github.sandersirge.algorithmvisualizer
+            MACOSX_BUNDLE_ICON_FILE algoviz.icns
+            MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION}
+            MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
+            MACOSX_BUNDLE_COPYRIGHT "${PROJECT_HOMEPAGE_URL}")
+    endif()
     if(MINGW)
         # A GUI application: no console window next to it
         target_link_options(algoviz PRIVATE -mwindows)

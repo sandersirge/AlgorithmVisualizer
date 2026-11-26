@@ -21,7 +21,7 @@ for the panels.
 | 3 | Grid tab: editor, mazes, BFS, DFS, bidirectional BFS, Dijkstra, greedy, A*, IDA*, JPS | done |
 | 4 | Graph tab: Bellman-Ford, Floyd-Warshall, Johnson, Prim, Kruskal, Borůvka, topological sort, Tarjan SCC | done |
 | 5 | CI, packages, release; collapsible panels, restyled side panels, Exit button | done |
-| v1.1 | Sanitizer, clang-tidy and GUI smoke-test CI; undo/redo; saved settings; About dialog; smoother painting | in progress ([DEVPLAN.md](DEVPLAN.md)) |
+| 1.1 | Undo/redo, saved settings, About dialog, high-DPI scaling, smoother painting; app icon, macOS app bundle, Linux AppImage; sanitizer, clang-tidy and GUI smoke-test CI | done ([DEVPLAN.md](DEVPLAN.md)) |
 
 ## Reading the animation
 
@@ -97,7 +97,9 @@ build/bin/algoviz
 
 Or `make`, `make run`, `make test`. Details for every platform, CLion, the CI and releases:
 [docs/building.md](docs/building.md). Ready-made downloads are attached to the
-[releases](https://github.com/sandersirge/AlgorithmVisualizer/releases). SFML 3.1 is used when installed (MSYS2:
+[releases](https://github.com/sandersirge/AlgorithmVisualizer/releases): `algoviz.exe` for Windows, an
+AppImage and a plain program for Linux, and `Algorithm Visualizer.app` for macOS (not notarized: open it
+the first time with right-click > Open). `SHA256SUMS.txt` lists their checksums. SFML 3.1 is used when installed (MSYS2:
 `pacman -S mingw-w64-ucrt-x86_64-sfml`, Homebrew: `brew install sfml`) and downloaded and built
 otherwise. Configure with `-DALGOVIZ_BUILD_GUI=OFF` to build only the algorithms and tests.
 
@@ -113,12 +115,17 @@ otherwise. Configure with `-DALGOVIZ_BUILD_GUI=OFF` to build only the algorithms
 | [ and ] | hide / show the left and right panel |
 | Ctrl+Z / Ctrl+Y | undo / redo an edit of the grid or graph (also Ctrl+Shift+Z) |
 | F1 | about: version, links and licences |
+| Ctrl+ / Ctrl- / Ctrl+0 | larger / smaller / automatic interface size |
 | Ctrl+Q | exit (or the Exit button at the bottom of the left panel) |
 
 The app remembers its settings between runs (window size, open panels, the last tab, algorithms,
 speeds, input sizes and view options) in `%APPDATA%\AlgorithmVisualizer\settings.ini` on Windows,
 `~/Library/Application Support/AlgorithmVisualizer/` on macOS and `~/.config/algorithm-visualizer/`
 on Linux. Start with `algoviz --no-settings` to ignore them; `algoviz --help` lists all options.
+
+On high-DPI screens the interface scales with the screen (Windows: the monitor's DPI; Linux:
+`GDK_SCALE`/`QT_SCALE_FACTOR`; macOS scales the window itself). The size can also be set by hand in
+the About dialog (F1) or with Ctrl+ and Ctrl-.
 
 ## How it works
 

@@ -1,10 +1,14 @@
 #include "gui/ui.hpp"
 
+#include "gui/scale.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <format>
 
 namespace ui {
+using scale::px;
+
 namespace {
 
 Fonts currentFonts;
@@ -38,8 +42,8 @@ struct FontScope {
 bool beginCard(const char* id, ImVec4 tint) {
 	ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4{tint.x, tint.y, tint.z, 0.10f});
 	ImGui::PushStyleColor(ImGuiCol_Border, ImVec4{tint.x, tint.y, tint.z, 0.25f});
-	ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 8.f);
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2{12.f, 10.f});
+	ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, px(8.f));
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2{px(12.f), px(10.f)});
 	return ImGui::BeginChild(id, ImVec2{0.f, 0.f},
 	                         ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding |
 	                             ImGuiChildFlags_Borders);
@@ -63,6 +67,7 @@ const Fonts& fonts() {
 
 void applyTheme() {
 	ImGuiStyle& style = ImGui::GetStyle();
+	style = ImGuiStyle{}; // from scratch: this runs again when the interface scale changes
 	ImGui::StyleColorsDark(&style);
 	style.WindowPadding = ImVec2{16.f, 14.f};
 	style.FramePadding = ImVec2{10.f, 6.f};
@@ -115,10 +120,11 @@ void applyTheme() {
 	c[ImGuiCol_TableBorderLight] = ImVec4{0.20f, 0.22f, 0.27f, 1.f};
 	c[ImGuiCol_ScrollbarBg] = ImVec4{0.f, 0.f, 0.f, 0.f};
 	c[ImGuiCol_ScrollbarGrab] = frameHover;
+	style.ScaleAllSizes(scale::factor());
 }
 
 void section(const char* title) {
-	ImGui::Dummy(ImVec2{0.f, 6.f});
+	ImGui::Dummy(ImVec2{0.f, px(6.f)});
 	std::string upper(title);
 	for (char& ch : upper) {
 		ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
@@ -129,8 +135,9 @@ void section(const char* title) {
 	}
 	ImVec2 p = ImGui::GetCursorScreenPos();
 	float width = ImGui::GetContentRegionAvail().x;
-	ImGui::GetWindowDrawList()->AddLine({p.x, p.y - 3.f}, {p.x + width, p.y - 3.f}, u32(ACCENT, 0.25f));
-	ImGui::Dummy(ImVec2{0.f, 2.f});
+	ImGui::GetWindowDrawList()->AddLine({p.x, p.y - px(3.f)}, {p.x + width, p.y - px(3.f)},
+	                                    u32(ACCENT, 0.25f));
+	ImGui::Dummy(ImVec2{0.f, px(2.f)});
 }
 
 void title(std::string_view name, std::string_view tag) {
@@ -143,11 +150,11 @@ void title(std::string_view name, std::string_view tag) {
 		std::string text(tag);
 		ImVec2 size = ImGui::CalcTextSize(text.c_str());
 		ImVec2 p = ImGui::GetCursorScreenPos();
-		ImGui::GetWindowDrawList()->AddRectFilled(p, {p.x + size.x + 14.f, p.y + size.y + 6.f},
-		                                          u32(ACCENT, 0.18f), 6.f);
-		ImGui::SetCursorScreenPos({p.x + 7.f, p.y + 3.f});
+		ImGui::GetWindowDrawList()->AddRectFilled(p, {p.x + size.x + px(14.f), p.y + size.y + px(6.f)},
+		                                          u32(ACCENT, 0.18f), px(6.f));
+		ImGui::SetCursorScreenPos({p.x + px(7.f), p.y + px(3.f)});
 		ImGui::TextColored(ACCENT, "%s", text.c_str());
-		ImGui::SetCursorScreenPos({p.x, p.y + size.y + 10.f});
+		ImGui::SetCursorScreenPos({p.x, p.y + size.y + px(10.f)});
 		ImGui::Dummy(ImVec2{0.f, 0.f});
 	}
 }
@@ -175,7 +182,7 @@ void note(std::string_view text, ImVec4 color) {
 
 void chips(std::initializer_list<std::pair<std::string_view, std::string>> items) {
 	int columns = static_cast<int>(items.size());
-	ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2{8.f, 6.f});
+	ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2{px(8.f), px(6.f)});
 	if (ImGui::BeginTable("chips", columns, ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_PadOuterX)) {
 		ImGui::TableNextRow();
 		for (const auto& [label, value] : items) {
@@ -196,7 +203,7 @@ void stats(const std::vector<std::pair<std::string, std::string>>& items) {
 	if (items.empty()) {
 		return;
 	}
-	ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2{8.f, 6.f});
+	ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2{px(8.f), px(6.f)});
 	if (ImGui::BeginTable("stats", 2, ImGuiTableFlags_SizingStretchSame)) {
 		for (const auto& [label, value] : items) {
 			ImGui::TableNextColumn();
@@ -265,7 +272,7 @@ void pseudocode(const std::vector<std::string_view>& lines, int current) {
 		FontScope font(currentFonts.mono);
 		ImDrawList* draw = ImGui::GetWindowDrawList();
 		float width = ImGui::GetContentRegionAvail().x;
-		float numberWidth = ImGui::CalcTextSize("00").x + 10.f;
+		float numberWidth = ImGui::CalcTextSize("00").x + px(10.f);
 		for (int i = 0; i < static_cast<int>(lines.size()); i++) {
 			std::string line(lines[static_cast<size_t>(i)]);
 			ImVec2 p = ImGui::GetCursorScreenPos();
@@ -274,10 +281,11 @@ void pseudocode(const std::vector<std::string_view>& lines, int current) {
 			if (active) {
 				// Long lines wrap: the highlight covers all their rows
 				float height = ImGui::CalcTextSize(line.c_str(), nullptr, false, width - numberWidth).y;
-				draw->AddRectFilled({p.x - 6.f, p.y - 2.f}, {p.x + width + 6.f, p.y + height + 2.f},
-				                    u32(ACCENT, 0.22f), 4.f);
-				draw->AddRectFilled({p.x - 6.f, p.y - 2.f}, {p.x - 3.f, p.y + height + 2.f}, u32(ACCENT),
-				                    2.f);
+				draw->AddRectFilled({p.x - px(6.f), p.y - px(2.f)},
+				                    {p.x + width + px(6.f), p.y + height + px(2.f)}, u32(ACCENT, 0.22f),
+				                    px(4.f));
+				draw->AddRectFilled({p.x - px(6.f), p.y - px(2.f)}, {p.x - px(3.f), p.y + height + px(2.f)},
+				                    u32(ACCENT), px(2.f));
 			}
 			ImGui::TextColored(active ? ACCENT : ImVec4{0.42f, 0.45f, 0.53f, 1.f}, "%2d", i + 1);
 			ImGui::SameLine(startX + numberWidth);
@@ -296,9 +304,9 @@ void legend(sf::Color color, const char* label) {
 	ImVec2 p = ImGui::GetCursorScreenPos();
 	float h = ImGui::GetTextLineHeight();
 	ImGui::GetWindowDrawList()->AddRectFilled({p.x, p.y + h * 0.2f}, {p.x + h * 0.6f, p.y + h * 0.8f},
-	                                          IM_COL32(color.r, color.g, color.b, 255), 3.f);
+	                                          IM_COL32(color.r, color.g, color.b, 255), px(3.f));
 	ImGui::Dummy(ImVec2{h * 0.6f, h});
-	ImGui::SameLine(0.f, 8.f);
+	ImGui::SameLine(0.f, px(8.f));
 	FontScope font(currentFonts.small);
 	ImGui::TextUnformatted(label);
 }
@@ -307,11 +315,11 @@ void keys(const char* keyCaps, const char* what) {
 	FontScope font(currentFonts.small);
 	ImVec2 size = ImGui::CalcTextSize(keyCaps);
 	ImVec2 p = ImGui::GetCursorScreenPos();
-	ImGui::GetWindowDrawList()->AddRectFilled(p, {p.x + size.x + 12.f, p.y + size.y + 4.f},
-	                                          u32(ImVec4{0.24f, 0.27f, 0.35f, 1.f}), 4.f);
-	ImGui::SetCursorScreenPos({p.x + 6.f, p.y + 2.f});
+	ImGui::GetWindowDrawList()->AddRectFilled(p, {p.x + size.x + px(12.f), p.y + size.y + px(4.f)},
+	                                          u32(ImVec4{0.24f, 0.27f, 0.35f, 1.f}), px(4.f));
+	ImGui::SetCursorScreenPos({p.x + px(6.f), p.y + px(2.f)});
 	ImGui::TextUnformatted(keyCaps);
-	ImGui::SameLine(0.f, 14.f);
+	ImGui::SameLine(0.f, px(14.f));
 	ImGui::TextColored(MUTED, "%s", what);
 }
 

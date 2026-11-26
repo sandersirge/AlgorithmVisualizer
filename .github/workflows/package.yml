@@ -1,6 +1,6 @@
 name: Package
 
-# Builds a ready-to-run download of the app for Windows, Linux and macOS.
+# Builds a ready-to-run download of the app for Windows (zip), Linux (tar.gz and AppImage) and macOS (a zipped .app).
 # SFML (and FreeType) are downloaded and linked statically, so the archives need no installed
 # SFML; on Windows the compiler runtime is linked in as well, so algoviz.exe has no DLLs next to it.
 #
@@ -89,34 +89,41 @@ jobs:
           extra=""
           case "${{ runner.os }}" in
             Windows) extra="-DCMAKE_EXE_LINKER_FLAGS=-static" ;;
-            macOS) extra="-DCMAKE_OSX_DEPLOYMENT_TARGET=13.3" ;;
+            # An app bundle with the icon; macOS 13.3 for std::to_chars of floating point numbers
+            macOS) extra="-DCMAKE_OSX_DEPLOYMENT_TARGET=13.3 -DALGOVIZ_MACOS_BUNDLE=ON" ;;
           esac
           cmake -S . -B build -G Ninja $CMAKE_OPTIONS $extra
+          case "${{ runner.os }}" in
+            Windows) echo "APP=build/bin/algoviz.exe" >> "$GITHUB_ENV" ;;
+            Linux) echo "APP=build/bin/algoviz" >> "$GITHUB_ENV" ;;
+            macOS) echo "APP=build/bin/Algorithm Visualizer.app/Contents/MacOS/Algorithm Visualizer" >> "$GITHUB_ENV" ;;
+          esac
 
       - name: Build
         run: cmake --build build
 
       - name: Test
-        run: ctest --test-dir build --output-on-failure
+        run: |
+          ctest --test-dir build --output-on-failure
+          "$APP" --version
 
       - name: Check the app's dependencies
         run: |
           case "${{ runner.os }}" in
             Windows)
-              ldd build/bin/algoviz.exe
+              ldd "$APP"
               # Only Windows' own DLLs may remain
-              if ldd build/bin/algoviz.exe | grep -iv '/windows/' | grep -q '=>'; then
+              if ldd "$APP" | grep -iv '/windows/' | grep -q '=>'; then
                 echo "::error::algoviz.exe needs DLLs that are not part of Windows"; exit 1
               fi ;;
-            Linux) ldd build/bin/algoviz; ! ldd build/bin/algoviz | grep -iq sfml ;;
-            macOS) otool -L build/bin/algoviz; ! otool -L build/bin/algoviz | grep -iq -e sfml -e homebrew ;;
+            Linux) ldd "$APP"; ! ldd "$APP" | grep -iq sfml ;;
+            macOS) otool -L "$APP"; ! otool -L "$APP" | grep -iq -e sfml -e homebrew ;;
           esac
 
       - name: Make the archive
         run: |
           mkdir -p "dist/$PACKAGE"
-          cp build/bin/algoviz* README.md "dist/$PACKAGE/"
-          rm -f "dist/$PACKAGE"/*.dll
+          cp README.md "dist/$PACKAGE/"
           # Licence texts of everything CMake downloaded and linked in (SFML, its FreeType, ImGui, ...)
           for dir in build/_deps/*-src; do
             name=$(basename "$dir" -src)
@@ -128,14 +135,38 @@ jobs:
             done
           done
           ls -R "dist/$PACKAGE/licenses"
-          cd dist
-          if [ "${{ runner.os }}" = Linux ]; then
-            tar -czf "$PACKAGE.tar.gz" "$PACKAGE"
-          else
-            zip -r "$PACKAGE.zip" "$PACKAGE"
-          fi
-          ls -l
+          case "${{ runner.os }}" in
+            Windows)
+              cp "$APP" "dist/$PACKAGE/"
+              (cd dist && zip -r "$PACKAGE.zip" "$PACKAGE") ;;
+            Linux)
+              cp "$APP" "dist/$PACKAGE/"
+              (cd dist && tar -czf "$PACKAGE.tar.gz" "$PACKAGE") ;;
+            macOS)
+              cp -R "build/bin/Algorithm Visualizer.app" "dist/$PACKAGE/"
+              # Ad-hoc signature (no Apple developer certificate): the first start still needs
+              # right-click > Open, or: xattr -dr com.apple.quarantine "Algorithm Visualizer.app"
+              codesign --force --deep --sign - "dist/$PACKAGE/Algorithm Visualizer.app"
+              codesign --verify --deep --verbose=2 "dist/$PACKAGE/Algorithm Visualizer.app"
+              (cd dist && ditto -c -k --keepParent "$PACKAGE" "$PACKAGE.zip") ;;
+          esac
+          ls -l dist
 
+      - name: Make the AppImage (Linux)
+        if: runner.os == 'Linux'
+        env:
+          # Run the AppImage tools without FUSE (not available on the runners)
+          APPIMAGE_EXTRACT_AND_RUN: 1
+        run: |
+          wget -q -O linuxdeploy https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+          chmod +x linuxdeploy
+          mkdir -p AppDir/usr/share/doc/algoviz
+          cp -r "dist/$PACKAGE/licenses" README.md AppDir/usr/share/doc/algoviz/
+          OUTPUT="$PACKAGE.AppImage" ./linuxdeploy --appdir AppDir --executable "$APP" \
+            --desktop-file res/algoviz.desktop --icon-file res/algoviz.png --output appimage
+          mv "$PACKAGE.AppImage" dist/
+          "dist/$PACKAGE.AppImage" --version
+          ls -l dist
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ env.PACKAGE }}

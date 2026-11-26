@@ -23,6 +23,7 @@ CASES = [
     ("grid-maze", ["--mode", "1", "--preset", "0", "--algorithm", "bfs", "--step", "300"]),
     ("graph", ["--mode", "2", "--algorithm", "dijkstra", "--step", "12"]),
     ("graph-matrix", ["--mode", "2", "--preset", "3", "--algorithm", "floyd_warshall", "--step", "60"]),
+    ("graph-scaled", ["--mode", "2", "--algorithm", "prim", "--step", "20", "--scale", "1.5"]),
 ]
 
 MIN_COLOURS = 64          # anti-aliased text and shapes give hundreds

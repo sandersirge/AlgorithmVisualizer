@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Algorithm Visualizer
+Comment=Sorting, pathfinding and graph algorithms, step by step
+Exec=algoviz
+Icon=algoviz
+Terminal=false
+Categories=Education;Development;ComputerScience;
+Keywords=algorithm;sorting;pathfinding;graph;visualization;

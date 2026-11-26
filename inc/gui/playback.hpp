@@ -1,10 +1,12 @@
 #pragma once
 
 #include "core/player.hpp"
+#include "gui/scale.hpp"
 
 #include <SFML/Window/Event.hpp>
 #include <imgui.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <format>
 #include <string>
@@ -17,7 +19,8 @@ inline constexpr std::size_t PREFETCH_PER_FRAME = 20'000;
 
 template <typename State>
 void bar(Player<State>& player) {
-	const ImVec2 button{56.f, 0.f};
+	using scale::px;
+	const ImVec2 button{px(56.f), 0.f};
 	if (ImGui::Button("|<", button)) {
 		player.restart();
 	}
@@ -29,7 +32,7 @@ void bar(Player<State>& player) {
 	}
 	ImGui::SetItemTooltip("Step back (Left)");
 	ImGui::SameLine();
-	if (ImGui::Button(player.playing() ? "Pause" : "Play", ImVec2{80.f, 0.f})) {
+	if (ImGui::Button(player.playing() ? "Pause" : "Play", ImVec2{px(80.f), 0.f})) {
 		player.togglePlay();
 	}
 	ImGui::SetItemTooltip("Play / pause (Space)");
@@ -45,9 +48,12 @@ void bar(Player<State>& player) {
 	}
 	ImGui::SetItemTooltip("Jump to the end (End)");
 
-	ImGui::SameLine(0.f, 24.f);
+	ImGui::SameLine(0.f, px(24.f));
 	float speed = static_cast<float>(player.speed());
-	ImGui::SetNextItemWidth(260.f);
+	// At most 260 px, less when the bar is narrow (large interface scale, small window)
+	float room = ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize("Speed").x -
+	             ImGui::GetStyle().ItemInnerSpacing.x;
+	ImGui::SetNextItemWidth(std::max(px(60.f), std::min(px(260.f), room)));
 	if (ImGui::SliderFloat("Speed", &speed, static_cast<float>(Player<State>::MIN_SPEED),
 	                       static_cast<float>(Player<State>::MAX_SPEED), "%.1f steps/s",
 	                       ImGuiSliderFlags_Logarithmic)) {

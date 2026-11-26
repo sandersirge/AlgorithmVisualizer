@@ -1,5 +1,7 @@
 #pragma once
 
+#include "gui/scale.hpp"
+
 #include <SFML/Graphics/Color.hpp>
 #include <SFML/Graphics/Rect.hpp>
 #include <imgui.h>
@@ -19,7 +21,9 @@ using Caption = std::vector<CaptionPart>;
 namespace caption {
 
 // Space the caption takes at the top of the drawing area
-inline constexpr float HEIGHT = 44.f;
+inline float height() {
+	return scale::px(44.f);
+}
 
 // A larger font for captions (set once by the app after loading fonts; nullptr = the default font)
 void setFont(ImFont* font);

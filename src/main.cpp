@@ -2,6 +2,7 @@
 //
 // algoviz                                         opens the app
 // algoviz --screenshot out.png [--mode M] [--algorithm ID] [--preset P] [--hide left|right|both] [--step N]
+//         [--scale F]
 //                                                 saves a picture of tab M (0 = sorting) at step N
 // algoviz --version | --help | --no-settings
 #include "core/settings.hpp"
@@ -54,6 +55,7 @@ Screenshots (the window opens, renders a few frames, saves the picture and close
   --preset P              grid maze or graph preset by index
   --hide left|right|both  collapse side panels
   --step N                jump to playback step N
+  --scale F               interface scale, e.g. 1.5 (default 1)
 )";
 
 } // namespace
@@ -96,6 +98,13 @@ int main(int argc, char* argv[]) {
 		} else if (option == "--hide") {
 			options.hideLeft = value == "left" || value == "both";
 			options.hideRight = value == "right" || value == "both";
+		} else if (option == "--scale") {
+			options.scale = std::strtof(value.c_str(), nullptr);
+			if (!(options.scale > 0.f)) {
+				useParentConsole();
+				std::cerr << "algoviz: --scale needs a number such as 1.5\n";
+				return 2;
+			}
 		} else if (option == "--step") {
 			options.step = static_cast<std::size_t>(std::atoll(value.c_str()));
 		} else {

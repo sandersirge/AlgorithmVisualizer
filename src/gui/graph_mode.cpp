@@ -2,6 +2,7 @@
 
 #include "core/random.hpp"
 #include "gui/playback.hpp"
+#include "gui/scale.hpp"
 #include "gui/theme.hpp"
 #include "gui/ui.hpp"
 
@@ -15,8 +16,15 @@
 
 namespace {
 
-constexpr float NODE_RADIUS = 17.f;
-constexpr float MARGIN = 34.f;
+using scale::px;
+
+// Sizes in pixels at scale 1
+float nodeRadius() {
+	return px(17.f);
+}
+float margin() {
+	return px(34.f);
+}
 
 const sf::Color MUTED{150, 158, 180};
 const sf::Color EDGE{105, 113, 135};
@@ -204,8 +212,9 @@ void GraphMode::generate(bool newSeed) {
 }
 
 sf::FloatRect GraphMode::graphArea(sf::FloatRect area) {
-	return {{area.position.x + MARGIN, area.position.y + caption::HEIGHT + MARGIN / 2.f},
-	        {area.size.x - 2 * MARGIN, area.size.y - caption::HEIGHT - 1.5f * MARGIN}};
+	float m = margin();
+	return {{area.position.x + m, area.position.y + caption::height() + m / 2.f},
+	        {area.size.x - 2 * m, area.size.y - caption::height() - 1.5f * m}};
 }
 
 sf::Vector2f GraphMode::positionOf(int node, sf::FloatRect area) const {
@@ -217,7 +226,7 @@ sf::Vector2f GraphMode::positionOf(int node, sf::FloatRect area) const {
 std::optional<int> GraphMode::nodeAt(sf::Vector2f point, sf::FloatRect area) const {
 	for (int node = graph_.nodeCount() - 1; node >= 0; node--) {
 		sf::Vector2f p = positionOf(node, area);
-		if (std::hypot(point.x - p.x, point.y - p.y) <= NODE_RADIUS + 3.f) {
+		if (std::hypot(point.x - p.x, point.y - p.y) <= nodeRadius() + px(3.f)) {
 			return node;
 		}
 	}
@@ -226,7 +235,7 @@ std::optional<int> GraphMode::nodeAt(sf::Vector2f point, sf::FloatRect area) con
 
 std::optional<int> GraphMode::edgeAt(sf::Vector2f point, sf::FloatRect area) const {
 	int best = -1;
-	float bestDistance = 7.f;
+	float bestDistance = px(7.f);
 	for (int e = 0; e < graph_.edgeCount(); e++) {
 		const GraphEdge& edge = graph_.edges()[static_cast<size_t>(e)];
 		float d = distanceToSegment(point, positionOf(edge.from, area), positionOf(edge.to, area));
@@ -379,7 +388,7 @@ void GraphMode::popups() {
 			ImGui::TextDisabled("Edge %s%s%s", Graph::nodeName(e.from).c_str(),
 			                    graph_.directed() ? " -> " : " - ", Graph::nodeName(e.to).c_str());
 			int weight = static_cast<int>(e.weight);
-			ImGui::SetNextItemWidth(120.f);
+			ImGui::SetNextItemWidth(px(120.f));
 			if (ImGui::InputInt("Weight", &weight)) {
 				graph_.setWeight(popupEdge_, std::clamp(weight, -99, 999));
 				restartRun();
@@ -433,11 +442,11 @@ void GraphMode::controls() {
 		}
 		ImGui::EndCombo();
 	}
-	ImGui::SetNextItemWidth(-90.f);
+	ImGui::SetNextItemWidth(-px(90.f));
 	if (ImGui::SliderInt("Nodes", &nodeCount_, 2, Graph::MAX_NODES, "%d", ImGuiSliderFlags_AlwaysClamp)) {
 		generate(false);
 	}
-	if (ImGui::Button("Generate (R)", ImVec2{140.f, 0.f})) {
+	if (ImGui::Button("Generate (R)", ImVec2{px(140.f), 0.f})) {
 		generate(true);
 	}
 	ImGui::SameLine();
@@ -650,7 +659,7 @@ void GraphMode::matrixTable() {
 	                        ImGuiTableFlags_SizingFixedFit;
 	float height =
 	    std::min(ImGui::GetContentRegionAvail().y, ImGui::GetFrameHeight() * static_cast<float>(n + 2));
-	if (ImGui::BeginTable("matrix", n + 1, flags, ImVec2{0.f, std::max(80.f, height)})) {
+	if (ImGui::BeginTable("matrix", n + 1, flags, ImVec2{0.f, std::max(px(80.f), height)})) {
 		ImGui::TableSetupScrollFreeze(1, 1);
 		ImGui::TableSetupColumn("");
 		for (int c = 0; c < n; c++) {
@@ -823,29 +832,29 @@ void GraphMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 		// Two directed edges between the same nodes are drawn side by side
 		bool twin = graph_.directed() && graph_.findEdge(edge.to, edge.from) != -1 &&
 		            graph_.edges()[static_cast<size_t>(graph_.findEdge(edge.to, edge.from))].from == edge.to;
-		sf::Vector2f offset = twin ? normal * 5.f : sf::Vector2f{};
-		sf::Vector2f from = a + dir * NODE_RADIUS + offset;
-		sf::Vector2f to = b - dir * (NODE_RADIUS + (graph_.directed() ? 2.f : 0.f)) + offset;
-		float width = edgeWidth[static_cast<size_t>(e)];
+		sf::Vector2f offset = twin ? normal * px(5.f) : sf::Vector2f{};
+		sf::Vector2f from = a + dir * nodeRadius() + offset;
+		sf::Vector2f to = b - dir * (nodeRadius() + (graph_.directed() ? px(2.f) : 0.f)) + offset;
+		float width = px(edgeWidth[static_cast<size_t>(e)]);
 		if (e == currentEdge) {
-			addLine(shapes, from, to, width + 5.f, theme::CURRENT);
+			addLine(shapes, from, to, width + px(5.f), theme::CURRENT);
 		} else if (e == hoverEdge_) {
-			addLine(shapes, from, to, width + 3.f, sf::Color{255, 255, 255, 90});
+			addLine(shapes, from, to, width + px(3.f), sf::Color{255, 255, 255, 90});
 		}
 		addLine(shapes, from, to, width, edgeColor[static_cast<size_t>(e)]);
 		if (graph_.directed()) {
-			addArrowHead(shapes, to, dir, 13.f + width,
+			addArrowHead(shapes, to, dir, px(13.f) + width,
 			             e == currentEdge ? theme::CURRENT : edgeColor[static_cast<size_t>(e)]);
 		}
 		if (showWeights_) {
-			sf::Vector2f mid = (from + to) / 2.f + normal * (twin ? 13.f : 11.f);
+			sf::Vector2f mid = (from + to) / 2.f + normal * px(twin ? 13.f : 11.f);
 			ImU32 color = edge.weight < 0 ? toU32(theme::GOAL) : toU32(sf::Color{215, 220, 232});
 			weightLabels.push_back({{mid.x, mid.y}, std::to_string(edge.weight), color});
 		}
 	}
 	// The edge being drawn with the right mouse button
 	if (edgeFrom_ != -1) {
-		addLine(shapes, positionOf(edgeFrom_, area), mouse_, 2.f, sf::Color{255, 255, 255, 140});
+		addLine(shapes, positionOf(edgeFrom_, area), mouse_, px(2.f), sf::Color{255, 255, 255, 140});
 	}
 	target.draw(shapes);
 
@@ -876,8 +885,9 @@ void GraphMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 		if (group >= 0 && state.marks[static_cast<size_t>(v)] != NodeMark::Frontier) {
 			fill = groupColor(group);
 		}
-		sf::CircleShape circle(NODE_RADIUS);
-		circle.setOrigin({NODE_RADIUS, NODE_RADIUS});
+		float radius = nodeRadius();
+		sf::CircleShape circle(radius);
+		circle.setOrigin({radius, radius});
 		circle.setPosition(p);
 		circle.setFillColor(fill);
 		bool isCurrent = current &&
@@ -889,16 +899,16 @@ void GraphMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 		bool endpoint = entry().path || (entry().graph && entry().graph->id == "prim");
 		if (isCurrent) {
 			circle.setOutlineColor(theme::CURRENT);
-			circle.setOutlineThickness(4.f);
+			circle.setOutlineThickness(px(4.f));
 		} else if (endpoint && v == graph_.start()) {
 			circle.setOutlineColor(theme::START);
-			circle.setOutlineThickness(3.5f);
+			circle.setOutlineThickness(px(3.5f));
 		} else if (entry().path && v == graph_.goal()) {
 			circle.setOutlineColor(theme::GOAL);
-			circle.setOutlineThickness(3.5f);
+			circle.setOutlineThickness(px(3.5f));
 		} else if (v == hoverNode_) {
 			circle.setOutlineColor(sf::Color{255, 255, 255, 150});
-			circle.setOutlineThickness(2.f);
+			circle.setOutlineThickness(px(2.f));
 		}
 		target.draw(circle);
 		bool dark = fill == theme::PATH || fill == theme::FRONTIER || group >= 0;
@@ -908,7 +918,7 @@ void GraphMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 		if (showValues_) {
 			std::string values = nodeValues(v);
 			if (!values.empty()) {
-				caption::label({p.x, p.y + NODE_RADIUS + 11.f}, values, toU32(sf::Color{225, 228, 238}),
+				caption::label({p.x, p.y + radius + px(11.f)}, values, toU32(sf::Color{225, 228, 238}),
 				               fontSize * 0.85f);
 			}
 		}

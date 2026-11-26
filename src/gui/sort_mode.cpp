@@ -2,6 +2,7 @@
 
 #include "core/number_input.hpp"
 #include "gui/playback.hpp"
+#include "gui/scale.hpp"
 #include "gui/theme.hpp"
 #include "gui/ui.hpp"
 
@@ -202,11 +203,11 @@ void SortMode::controls() {
 			regenerate();
 		}
 	} else {
-		ImGui::SetNextItemWidth(-90.f);
+		ImGui::SetNextItemWidth(-scale::px(90.f));
 		if (ImGui::SliderInt("Size", &size_, 2, algorithm().maxSize, "%d", ImGuiSliderFlags_AlwaysClamp)) {
 			regenerate();
 		}
-		ImGui::SetNextItemWidth(-90.f);
+		ImGui::SetNextItemWidth(-scale::px(90.f));
 		std::string previewText(distributionName(ALL_DISTRIBUTIONS[distributionIndex_]));
 		if (ImGui::BeginCombo("Order", previewText.c_str())) {
 			for (int i = 0; i < static_cast<int>(std::size(ALL_DISTRIBUTIONS)); i++) {
@@ -218,7 +219,7 @@ void SortMode::controls() {
 			}
 			ImGui::EndCombo();
 		}
-		ImGui::SetNextItemWidth(-90.f);
+		ImGui::SetNextItemWidth(-scale::px(90.f));
 		if (ImGui::InputInt("Seed", &seed_)) {
 			regenerate();
 		}
@@ -228,7 +229,7 @@ void SortMode::controls() {
 		}
 	}
 	ImGui::TextDisabled("Or type your own numbers (0..999):");
-	ImGui::SetNextItemWidth(-62.f);
+	ImGui::SetNextItemWidth(-scale::px(62.f));
 	bool entered = ImGui::InputTextWithHint("##custom", "e.g. 42 7 19 3 25", customText_.data(),
 	                                        customText_.size(), ImGuiInputTextFlags_EnterReturnsTrue);
 	ImGui::SameLine();
@@ -497,8 +498,8 @@ void SortMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 	}
 
 	caption::draw(area, captionFor(event));
-	area.position.y += caption::HEIGHT;
-	area.size.y -= caption::HEIGHT;
+	area.position.y += caption::height();
+	area.size.y -= caption::height();
 
 	// The bars on top; the helper strips (aux, counts) below them
 	enum class Strip { Values, Aux, Counts };
@@ -509,9 +510,10 @@ void SortMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 	if (algo.usesCounts) {
 		strips.emplace_back(Strip::Counts, 0.22f);
 	}
-	constexpr float STRIP_GAP = 34.f;
-	constexpr float POINTER_ROW = 50.f; // indexes, the range bracket and pointers under the bars
-	constexpr float LABEL_ROOM = 20.f;  // values above the tallest bar
+	using scale::px;
+	const float STRIP_GAP = px(34.f);
+	const float POINTER_ROW = px(50.f); // indexes, the range bracket and pointers under the bars
+	const float LABEL_ROOM = px(20.f);  // values above the tallest bar
 	float weights = 0;
 	for (const auto& strip : strips) {
 		weights += strip.second;
@@ -580,7 +582,7 @@ void SortMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 			line.setFillColor(theme::BAR_DIMMED);
 			target.draw(line);
 			const char* label = strip == Strip::Aux ? "aux (helper array)" : "counts";
-			text->AddText({area.position.x, stripArea.position.y - STRIP_GAP / 2.f + 2.f}, toU32(MUTED),
+			text->AddText({area.position.x, stripArea.position.y - STRIP_GAP / 2.f + px(2.f)}, toU32(MUTED),
 			              label);
 		}
 
@@ -638,7 +640,7 @@ void SortMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 
 		// Numbers: every value when the bars are wide enough, the highlighted ones always
 		float slot = row.slot() - row.gap();
-		bool allValues = showValues_ && slot >= 14.f;
+		bool allValues = showValues_ && slot >= px(14.f);
 		for (std::size_t i = 0; i < count; i++) {
 			auto highlight = highlighted(static_cast<int>(i), strip);
 			if ((!allValues || (strip == Strip::Aux && (*values)[i] == 0)) && !highlight) {
@@ -646,16 +648,16 @@ void SortMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 			}
 			std::string label = std::to_string((*values)[i]);
 			float size = highlight ? fontSize : fittingSize(label, slot - 2.f, fontSize * 0.85f);
-			ImVec2 center{row.centerX(drawnSlot(i)), row.top(drawnValue(i)) - size / 2.f - 3.f};
+			ImVec2 center{row.centerX(drawnSlot(i)), row.top(drawnValue(i)) - size / 2.f - px(3.f)};
 			caption::label(center, label, highlight ? toU32(*highlight) : toU32(TEXT, 210), size,
 			               highlight.has_value());
 		}
 
 		float base = row.baseline();
-		if (strip == Strip::Counts && showValues_ && slot >= 12.f) {
+		if (strip == Strip::Counts && showValues_ && slot >= px(12.f)) {
 			// Which key / digit / bucket each counter is for
 			for (std::size_t i = 0; i < count; i++) {
-				caption::label({row.centerX(static_cast<float>(i)), base + 9.f}, std::to_string(i),
+				caption::label({row.centerX(static_cast<float>(i)), base + px(9.f)}, std::to_string(i),
 				               toU32(MUTED), fittingSize(std::to_string(i), slot, fontSize * 0.75f), false);
 			}
 		}
@@ -664,29 +666,30 @@ void SortMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 		}
 
 		// Indexes, pointers to the highlighted bars and the pivot, and the active range
-		if (showValues_ && slot >= 20.f) {
+		if (showValues_ && slot >= px(20.f)) {
 			for (std::size_t i = 0; i < count; i++) {
 				std::string index = std::to_string(i);
-				caption::label({row.centerX(static_cast<float>(i)), base + 9.f}, index, toU32(MUTED, 200),
-				               std::max(11.f, fittingSize(index, slot, fontSize * 0.75f)), false);
+				caption::label({row.centerX(static_cast<float>(i)), base + px(9.f)}, index, toU32(MUTED, 200),
+				               std::max(px(11.f), fittingSize(index, slot, fontSize * 0.75f)), false);
 			}
 		}
 		auto pointer = [&](int i, sf::Color color, const std::string& label) {
 			float x = row.centerX(static_cast<float>(i));
-			addTriangle(shapes, {x, base + 25.f}, 8.f, color);
+			addTriangle(shapes, {x, base + px(25.f)}, px(8.f), color);
 			if (!label.empty()) {
-				caption::label({x, base + 42.f}, label, toU32(color), fontSize * 0.8f, false);
+				caption::label({x, base + px(42.f)}, label, toU32(color), fontSize * 0.8f, false);
 			}
 		};
 		if (state.rangeLo >= 0) {
 			float x0 = row.left(static_cast<float>(state.rangeLo));
 			float x1 = row.left(static_cast<float>(state.rangeHi)) + slot;
-			addRect(shapes, {{x0, base + 19.f}, {x1 - x0, 2.f}}, theme::BAR);
-			addRect(shapes, {{x0, base + 16.f}, {2.f, 5.f}}, theme::BAR);
-			addRect(shapes, {{x1 - 2.f, base + 16.f}, {2.f, 5.f}}, theme::BAR);
+			float thick = std::max(1.f, px(2.f));
+			addRect(shapes, {{x0, base + px(19.f)}, {x1 - x0, thick}}, theme::BAR);
+			addRect(shapes, {{x0, base + px(16.f)}, {thick, px(5.f)}}, theme::BAR);
+			addRect(shapes, {{x1 - thick, base + px(16.f)}, {thick, px(5.f)}}, theme::BAR);
 		}
 		if (state.pivot >= 0) {
-			pointer(state.pivot, theme::PIVOT, slot >= 40.f ? "pivot" : "");
+			pointer(state.pivot, theme::PIVOT, slot >= px(40.f) ? "pivot" : "");
 		}
 		if (event) {
 			auto mark = [&](int i, sf::Color color) {

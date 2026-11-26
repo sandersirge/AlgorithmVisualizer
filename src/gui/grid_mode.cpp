@@ -72,6 +72,7 @@ GridMode::GridMode() {
 	    static_cast<int>(std::ranges::find(ALL_MAZES, MazeKind::RandomWalls) - std::begin(ALL_MAZES));
 	seed_ = 3;
 	generate(false);
+	committed_ = grid_;
 }
 
 bool GridMode::selectAlgorithm(std::string_view id) {
@@ -84,6 +85,52 @@ bool GridMode::selectAlgorithm(std::string_view id) {
 	return true;
 }
 
+bool GridMode::selectPreset(int index) {
+	if (index < 0 || index >= static_cast<int>(std::size(ALL_MAZES))) {
+		return false;
+	}
+	mazeIndex_ = index;
+	generate(false);
+	return true;
+}
+
+void GridMode::saveSettings(Settings& settings) const {
+	settings.set("grid.algorithm", algorithm().id);
+	settings.setInt("grid.columns", columns_);
+	settings.setInt("grid.rows", rows_);
+	settings.setBool("grid.diagonal", grid_.diagonal());
+	settings.setInt("grid.maze", mazeIndex_);
+	settings.setInt("grid.seed", seed_);
+	settings.setDouble("grid.speed", player_.speed());
+	settings.setInt("grid.brush_weight", brushWeight_);
+	settings.setBool("grid.show_numbers", showNumbers_);
+	settings.setBool("grid.show_parents", showTree_);
+	settings.setBool("grid.show_recent", showRecent_);
+}
+
+void GridMode::loadSettings(const Settings& settings) {
+	if (const PathAlgorithm* found = findPath(settings.getString("grid.algorithm", ""))) {
+		algorithmIndex_ = static_cast<int>(found - pathAlgorithms().data());
+	}
+	columns_ = static_cast<int>(settings.getInt("grid.columns", columns_, 5, 101));
+	rows_ = static_cast<int>(settings.getInt("grid.rows", rows_, 5, 61));
+	mazeIndex_ = static_cast<int>(
+	    settings.getInt("grid.maze", mazeIndex_, 0, static_cast<long long>(std::size(ALL_MAZES)) - 1));
+	seed_ = static_cast<int>(settings.getInt("grid.seed", seed_, 1, 999'999));
+	brushWeight_ = static_cast<int>(settings.getInt("grid.brush_weight", brushWeight_, 2, Grid::MAX_WEIGHT));
+	showNumbers_ = settings.getBool("grid.show_numbers", showNumbers_);
+	showTree_ = settings.getBool("grid.show_parents", showTree_);
+	showRecent_ = settings.getBool("grid.show_recent", showRecent_);
+	bool diagonal = settings.getBool("grid.diagonal", grid_.diagonal());
+	grid_ = Grid(columns_, rows_);
+	grid_.setDiagonal(diagonal);
+	generate(false);
+	player_.setSpeed(settings.getDouble("grid.speed", player_.speed(), Player<GraphState>::MIN_SPEED,
+	                                    Player<GraphState>::MAX_SPEED));
+	history_.clear();
+	committed_ = grid_;
+}
+
 void GridMode::restartRun() {
 	double speed = player_.speed();
 	player_.clear(); // the old generator reads the old grid, problem and tracer: drop it first
@@ -93,6 +140,8 @@ void GridMode::restartRun() {
 	tracer_ = std::make_unique<GraphTracer>(runGrid_->nodeCount());
 	player_.load(GraphState::initial(runGrid_->nodeCount()), algorithm().run(*tracer_, *problem_));
 	player_.setSpeed(speed);
+	runOutdated_ = false;
+	sinceRestart_ = 0.0;
 }
 
 void GridMode::resizeGrid() {
@@ -139,13 +188,61 @@ void GridMode::editCell(int cell, Drag drag) {
 		return;
 	}
 	lastEditedCell_ = cell;
-	restartRun();
+	runOutdated_ = true; // update() restarts the run, at most every RESTART_INTERVAL while dragging
+}
+
+void GridMode::editLine(int from, int to, Drag drag) {
+	// Bresenham's line from `from` to `to`
+	int x = grid_.xOf(from);
+	int y = grid_.yOf(from);
+	int x1 = grid_.xOf(to);
+	int y1 = grid_.yOf(to);
+	int dx = std::abs(x1 - x);
+	int dy = -std::abs(y1 - y);
+	int sx = x < x1 ? 1 : -1;
+	int sy = y < y1 ? 1 : -1;
+	int error = dx + dy;
+	while (x != x1 || y != y1) {
+		int twice = 2 * error;
+		if (twice >= dy) {
+			error += dy;
+			x += sx;
+		}
+		if (twice <= dx) {
+			error += dx;
+			y += sy;
+		}
+		editCell(grid_.index(x, y), drag);
+	}
+}
+
+void GridMode::commitEdits(bool force) {
+	// A stroke, a slider drag or typing counts as one edit, recorded when it is finished (or right
+	// away when forced, before an undo)
+	if (drag_ != Drag::None || (!force && ImGui::IsAnyItemActive()) || grid_ == committed_) {
+		return;
+	}
+	history_.record(committed_);
+	committed_ = grid_;
+}
+
+void GridMode::undoEdit(bool redo) {
+	if (drag_ != Drag::None) {
+		return;
+	}
+	commitEdits(true);
+	if (redo ? history_.redo(grid_) : history_.undo(grid_)) {
+		committed_ = grid_;
+		columns_ = grid_.width();
+		rows_ = grid_.height();
+		restartRun();
+	}
 }
 
 void GridMode::mouseEvent(const sf::Event& event, sf::Vector2f mouse, sf::FloatRect area) {
 	if (const auto* pressed = event.getIf<sf::Event::MouseButtonPressed>()) {
 		auto cell = cellAt(mouse, area);
-		if (!cell) {
+		if (!cell || drag_ != Drag::None) {
 			return;
 		}
 		if (pressed->button == sf::Mouse::Button::Right) {
@@ -163,9 +260,14 @@ void GridMode::mouseEvent(const sf::Event& event, sf::Vector2f mouse, sf::FloatR
 	} else if (event.is<sf::Event::MouseMoved>() && drag_ != Drag::None) {
 		auto cell = cellAt(mouse, area);
 		if (cell && *cell != lastEditedCell_) {
-			editCell(*cell, drag_);
+			bool stroke = drag_ == Drag::Paint || drag_ == Drag::Erase;
+			if (stroke && lastEditedCell_ >= 0) {
+				editLine(lastEditedCell_, *cell, drag_);
+			} else {
+				editCell(*cell, drag_);
+			}
 		}
-	} else if (event.is<sf::Event::MouseButtonReleased>()) {
+	} else if (event.is<sf::Event::MouseButtonReleased>() || event.is<sf::Event::FocusLost>()) {
 		drag_ = Drag::None;
 		lastEditedCell_ = -1;
 	}
@@ -234,6 +336,9 @@ void GridMode::controls() {
 		ImGui::SliderInt("Weight", &brushWeight_, 2, Grid::MAX_WEIGHT);
 	}
 	ui::paragraph("Right mouse button erases. Drag the start (green) and goal (red) to move them.");
+	if (int action = ui::undoRedoButtons(history_.canUndo() || !(grid_ == committed_), history_.canRedo())) {
+		undoEdit(action > 0);
+	}
 
 	ui::section("Generate");
 	ImGui::SetNextItemWidth(-1.f);
@@ -285,6 +390,7 @@ void GridMode::controls() {
 	ui::keys("Space", "play / pause");
 	ui::keys("\u2190 \u2192", "step back / forward");
 	ui::keys("R", "generate again");
+	ui::keys("Ctrl+Z  Ctrl+Y", "undo / redo an edit");
 	ui::keys("[  ]", "hide / show the side panels");
 }
 
@@ -378,7 +484,7 @@ Caption GridMode::captionFor(const Event* event) const {
 			return {{"Visit "},
 			        {cellName(cell), event->value == static_cast<long long>(NodeMark::Visited)
 			                             ? theme::VISITED
-										 : theme::VISITED_B},
+			                             : theme::VISITED_B},
 			        {"     " + numbersFor(cell, state.distance[static_cast<size_t>(cell)]), muted}};
 		case NodeMark::Path:
 			return {{"Path goes through "}, {cellName(cell), theme::PATH}};
@@ -435,12 +541,21 @@ void GridMode::playback() {
 }
 
 void GridMode::update(double seconds) {
+	sinceRestart_ += seconds;
+	if (runOutdated_ && (drag_ == Drag::None || sinceRestart_ >= RESTART_INTERVAL)) {
+		restartRun();
+	}
+	commitEdits();
 	player_.update(seconds);
 	player_.prefetch(playback::PREFETCH_PER_FRAME);
 }
 
 bool GridMode::keyPressed(const sf::Event::KeyPressed& key) {
-	if (key.code == sf::Keyboard::Key::R) {
+	if (int action = ui::undoRedoKey(key)) {
+		undoEdit(action > 0);
+		return true;
+	}
+	if (key.code == sf::Keyboard::Key::R && drag_ == Drag::None) {
 		generate(true);
 		return true;
 	}
@@ -448,7 +563,10 @@ bool GridMode::keyPressed(const sf::Event::KeyPressed& key) {
 }
 
 void GridMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
-	const Grid& grid = *runGrid_;
+	// Walls, weights, start and goal from the edited grid (it may be ahead of the run while painting),
+	// everything else from the run
+	const Grid& grid =
+	    grid_.width() == runGrid_->width() && grid_.height() == runGrid_->height() ? grid_ : *runGrid_;
 	const GraphState& state = player_.state();
 	Layout layout = layoutFor(grid, area);
 	float gap = layout.cell >= 8.f ? 1.f : 0.f;

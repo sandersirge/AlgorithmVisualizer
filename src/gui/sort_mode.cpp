@@ -1,5 +1,6 @@
 #include "gui/sort_mode.hpp"
 
+#include "core/number_input.hpp"
 #include "gui/playback.hpp"
 #include "gui/theme.hpp"
 #include "gui/ui.hpp"
@@ -77,6 +78,38 @@ SortMode::SortMode() {
 	regenerate();
 }
 
+void SortMode::saveSettings(Settings& settings) const {
+	settings.set("sort.algorithm", algorithm().id);
+	settings.setInt("sort.size", size_);
+	settings.setInt("sort.order", distributionIndex_);
+	settings.setInt("sort.seed", seed_);
+	settings.setDouble("sort.speed", player_.speed());
+	settings.setBool("sort.show_numbers", showValues_);
+	settings.setBool("sort.smooth_motion", smoothMotion_);
+	settings.set("sort.typed_numbers", customText_.data());
+}
+
+void SortMode::loadSettings(const Settings& settings) {
+	auto all = sortAlgorithms();
+	std::string id = settings.getString("sort.algorithm", "");
+	auto found = std::ranges::find(all, std::string_view{id}, &SortAlgorithm::id);
+	if (found != all.end()) {
+		algorithmIndex_ = static_cast<int>(found - all.begin());
+	}
+	size_ = static_cast<int>(settings.getInt("sort.size", size_, 2, 10'000));
+	distributionIndex_ = static_cast<int>(settings.getInt(
+	    "sort.order", distributionIndex_, 0, static_cast<long long>(std::size(ALL_DISTRIBUTIONS)) - 1));
+	seed_ = static_cast<int>(settings.getInt("sort.seed", seed_, -999'999'999, 999'999'999));
+	showValues_ = settings.getBool("sort.show_numbers", showValues_);
+	smoothMotion_ = settings.getBool("sort.smooth_motion", smoothMotion_);
+	std::string typed = settings.getString("sort.typed_numbers", "");
+	customText_.fill('\0');
+	std::copy_n(typed.begin(), std::min(typed.size(), customText_.size() - 1), customText_.begin());
+	regenerate(); // clamps the size to the algorithm's limit
+	player_.setSpeed(settings.getDouble("sort.speed", player_.speed(), Player<SortState>::MIN_SPEED,
+	                                    Player<SortState>::MAX_SPEED));
+}
+
 bool SortMode::selectAlgorithm(std::string_view id) {
 	auto all = sortAlgorithms();
 	for (int i = 0; i < static_cast<int>(all.size()); i++) {
@@ -114,28 +147,14 @@ void SortMode::restartRun() {
 }
 
 bool SortMode::applyCustomInput() {
-	std::vector<int> values;
-	bool clamped = false;
-	bool negative = false;
-	const char* text = customText_.data();
-	for (const char* p = text; *p;) {
-		if (std::isdigit(static_cast<unsigned char>(*p))) {
-			long long value = 0;
-			while (std::isdigit(static_cast<unsigned char>(*p))) {
-				value = std::min<long long>(value * 10 + (*p - '0'), 1'000'000);
-				p++;
-			}
-			clamped |= value > MAX_CUSTOM_VALUE;
-			values.push_back(static_cast<int>(std::min<long long>(value, MAX_CUSTOM_VALUE)));
-		} else {
-			negative |= *p == '-' && std::isdigit(static_cast<unsigned char>(p[1]));
-			p++;
-		}
-	}
-	if (values.empty()) {
+	ParsedNumbers parsed = parseNumbers(customText_.data(), MAX_CUSTOM_VALUE);
+	if (parsed.values.empty()) {
 		customMessage_ = "Type whole numbers separated by spaces or commas.";
 		return false;
 	}
+	std::vector<int>& values = parsed.values;
+	bool clamped = parsed.clamped;
+	bool negative = parsed.negative;
 	customValues_ = values;
 	customInput_ = true;
 	customMessage_.clear();
@@ -370,7 +389,7 @@ void SortMode::info() {
 	    {"swaps", std::to_string(state.swaps)},
 	    {"writes", std::to_string(state.writes)},
 	    {"step",
-		 std::format("{} / {}{}", player_.cursor(), player_.recorded(), player_.finished() ? "" : "+")}};
+	     std::format("{} / {}{}", player_.cursor(), player_.recorded(), player_.finished() ? "" : "+")}};
 	if (algo.usesAux || algo.usesCounts) {
 		counters.insert(counters.begin() + 3, {"helper writes", std::to_string(state.auxWrites)});
 	}

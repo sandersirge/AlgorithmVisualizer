@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/settings.hpp"
+
 #include <SFML/Graphics/Rect.hpp>
 #include <SFML/Graphics/RenderTarget.hpp>
 #include <SFML/Window/Event.hpp>
@@ -24,6 +26,7 @@ public:
 	virtual void draw(sf::RenderTarget& target, sf::FloatRect area) = 0;
 
 	// Keys and mouse input that ImGui did not take. Returns true when used.
+	// Mouse button releases and sf::Event::FocusLost always arrive, so a drag can always end.
 	virtual bool keyPressed(const sf::Event::KeyPressed& key) = 0;
 	// Jumps the playback to a step (used by --screenshot)
 	virtual void seek(std::size_t /*step*/) {}
@@ -32,4 +35,7 @@ public:
 	// Generates the input from a preset (graph presets, grid mazes) by index (used by --screenshot)
 	virtual bool selectPreset(int /*index*/) { return false; }
 	virtual void mouseEvent(const sf::Event& /*event*/, sf::Vector2f /*mouse*/, sf::FloatRect /*area*/) {}
+	// Settings kept between runs; each mode uses keys with its own prefix ("sort.", "grid.", ...)
+	virtual void saveSettings(Settings& /*settings*/) const {}
+	virtual void loadSettings(const Settings& /*settings*/) {}
 };

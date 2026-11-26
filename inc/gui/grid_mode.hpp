@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/edit_history.hpp"
 #include "core/graph_state.hpp"
 #include "core/graph_tracer.hpp"
 #include "core/grid.hpp"
@@ -27,10 +28,16 @@ public:
 	void mouseEvent(const sf::Event& event, sf::Vector2f mouse, sf::FloatRect area) override;
 	void seek(std::size_t step) override { player_.seek(step); }
 	bool selectAlgorithm(std::string_view id) override;
+	bool selectPreset(int index) override;
+	void saveSettings(Settings& settings) const override;
+	void loadSettings(const Settings& settings) override;
 
 private:
 	enum class Tool { Wall, Erase, Weight, Start, Goal };
 	enum class Drag { None, Paint, Erase, Start, Goal };
+
+	// While painting, the run restarts at most this often (and once more when the mouse is released)
+	static constexpr double RESTART_INTERVAL = 0.1;
 
 	const PathAlgorithm& algorithm() const { return pathAlgorithms()[static_cast<size_t>(algorithmIndex_)]; }
 	// A new run of the selected algorithm on a copy of the edited grid
@@ -40,6 +47,12 @@ private:
 	// The cell under a point of the drawing area, if any
 	std::optional<int> cellAt(sf::Vector2f point, sf::FloatRect area) const;
 	void editCell(int cell, Drag drag);
+	// Edits every cell on the straight line from `from` (exclusive) to `to`, so a fast stroke has no gaps
+	void editLine(int from, int to, Drag drag);
+	// Records the edits made since the last call as one undo step, once no edit is in progress;
+	// orce records an unfinished popup or widget edit too (not a mouse drag)
+	void commitEdits(bool force = false);
+	void undoEdit(bool redo);
 	// Distances: steps for BFS/DFS/bidirectional BFS, cost / 10 otherwise
 	std::string formatDistance(long long distance) const;
 	std::string cellName(int cell) const;
@@ -63,6 +76,10 @@ private:
 	bool showRecent_ = true; // the cells changed by the last steps glow
 	Drag drag_ = Drag::None;
 	int lastEditedCell_ = -1;
+	bool runOutdated_ = false;  // grid_ was edited after the run started
+	double sinceRestart_ = 0.0; // seconds
+	Grid committed_{41, 37};    // grid_ as of the last undo step
+	EditHistory<Grid> history_;
 
 	// The run reads these, so they are replaced only after the player dropped its generator
 	std::unique_ptr<Grid> runGrid_;

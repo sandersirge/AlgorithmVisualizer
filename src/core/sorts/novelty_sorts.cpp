@@ -70,8 +70,8 @@ std::vector<SortAlgorithm> noveltySorts() {
 	                       "again. Correct, but each call makes three calls on 2/3 of the data: "
 	                       "O(n^(log 3 / log 1.5)) = O(n^2.71).",
 	        .pseudocode = {"stooge(lo, hi):", "  if a[lo] > a[hi]: swap a[lo], a[hi]",
-			               "  if hi - lo + 1 > 2:", "    t = (hi - lo + 1) / 3", "    stooge(lo, hi - t)",
-			               "    stooge(lo + t, hi)", "    stooge(lo, hi - t)"},
+	                       "  if hi - lo + 1 > 2:", "    t = (hi - lo + 1) / 3", "    stooge(lo, hi - t)",
+	                       "    stooge(lo + t, hi)", "    stooge(lo, hi - t)"},
 	        .complexity = {"O(n^2.71)", "O(n^2.71)", "O(n^2.71)", "O(log n)"},
 	        .maxSize = 64,
 	        .run = stoogeSort,

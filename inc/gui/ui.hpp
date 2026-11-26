@@ -3,6 +3,7 @@
 #include "gui/caption.hpp"
 
 #include <SFML/Graphics/Color.hpp>
+#include <SFML/Window/Event.hpp>
 #include <imgui.h>
 
 #include <initializer_list>
@@ -52,5 +53,11 @@ void pseudocode(const std::vector<std::string_view>& lines, int current);
 void legend(sf::Color color, const char* label);
 // Key caps followed by an explanation, e.g. keys("Space", "play / pause")
 void keys(const char* keys, const char* what);
+
+// Undo and Redo buttons side by side (disabled when there is nothing to undo or redo).
+// Returns -1 when Undo was clicked, 1 for Redo, 0 otherwise.
+int undoRedoButtons(bool canUndo, bool canRedo);
+// -1 for Ctrl+Z (undo), 1 for Ctrl+Y or Ctrl+Shift+Z (redo), 0 for any other key
+int undoRedoKey(const sf::Event::KeyPressed& key);
 
 } // namespace ui

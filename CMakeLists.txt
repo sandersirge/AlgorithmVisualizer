@@ -1,5 +1,8 @@
 cmake_minimum_required(VERSION 3.28)
-project(AlgorithmVisualizer VERSION 1.0.0 LANGUAGES CXX)
+project(AlgorithmVisualizer VERSION 1.0.0
+    DESCRIPTION "Sorting, pathfinding and graph algorithms, step by step"
+    HOMEPAGE_URL "https://github.com/sandersirge/AlgorithmVisualizer"
+    LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -17,6 +20,11 @@ endif()
 
 option(ALGOVIZ_BUILD_GUI "Build the app (needs SFML and Dear ImGui); OFF builds only the core and tests" ON)
 option(ALGOVIZ_FETCH_SFML "Download and build SFML if SFML 3.1 is not installed" ON)
+option(ALGOVIZ_SANITIZE "Build this project's targets with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+if(ALGOVIZ_SANITIZE AND MSVC)
+    # MSVC refuses /fsanitize=address together with the run-time checks of its default Debug flags
+    string(REGEX REPLACE "/RTC[1csu]*" "" CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG}")
+endif()
 
 include(FetchContent)
 
@@ -67,13 +75,29 @@ if(ALGOVIZ_BUILD_GUI)
     endif()
 endif()
 
-# Warnings for every target of this project (not for downloaded libraries)
-function(algoviz_warnings target)
+# Warnings (and sanitizers when enabled) for every target of this project, not for downloaded libraries
+function(algoviz_target_options target)
     if(MSVC)
         # /utf-8: the sources contain UTF-8 text (arrows in captions)
         target_compile_options(${target} PRIVATE /W4 /permissive- /utf-8)
     else()
         target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        # A temporary passed by reference to a coroutine (see Generator in core/generator.hpp)
+        target_compile_options(${target} PRIVATE -Werror=dangling)
+    endif()
+    if(ALGOVIZ_SANITIZE)
+        if(MSVC)
+            target_compile_options(${target} PRIVATE /fsanitize=address)
+        else()
+            # Every report stops the program, so a test with undefined behaviour fails;
+            # _GLIBCXX_ASSERTIONS adds bounds checks to std::vector::operator[] and friends
+            set(flags -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
+            target_compile_options(${target} PRIVATE ${flags})
+            target_compile_definitions(${target} PRIVATE _GLIBCXX_ASSERTIONS)
+            target_link_options(${target} PUBLIC ${flags})
+        endif()
     endif()
 endfunction()
 
@@ -91,14 +115,16 @@ endfunction()
 # Algorithms, events and the player (no SFML or ImGui): used by the app and the tests.
 file(GLOB_RECURSE CORE_SOURCES CONFIGURE_DEPENDS src/core/*.cpp)
 add_library(algoviz_core STATIC ${CORE_SOURCES})
-target_include_directories(algoviz_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/inc)
-algoviz_warnings(algoviz_core)
+# version.hpp: the version, description and homepage from project() above
+configure_file(cmake/version.hpp.in ${CMAKE_CURRENT_BINARY_DIR}/generated/core/version.hpp @ONLY)
+target_include_directories(algoviz_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/inc ${CMAKE_CURRENT_BINARY_DIR}/generated)
+algoviz_target_options(algoviz_core)
 
 if(ALGOVIZ_BUILD_GUI)
     file(GLOB GUI_SOURCES CONFIGURE_DEPENDS src/gui/*.cpp)
     add_executable(algoviz src/main.cpp ${GUI_SOURCES})
     target_link_libraries(algoviz PRIVATE algoviz_core ImGui-SFML::ImGui-SFML SFML::Graphics)
-    algoviz_warnings(algoviz)
+    algoviz_target_options(algoviz)
     if(MINGW)
         # A GUI application: no console window next to it
         target_link_options(algoviz PRIVATE -mwindows)
@@ -109,10 +135,10 @@ endif()
 # Tests (no window needed): ctest --test-dir <build folder>
 include(CTest)
 if(BUILD_TESTING)
-    foreach(name sort_test player_test path_test graph_test)
+    foreach(name sort_test player_test path_test graph_test editor_test)
         add_executable(${name} tests/${name}.cpp)
         target_link_libraries(${name} PRIVATE algoviz_core)
-        algoviz_warnings(${name})
+        algoviz_target_options(${name})
         add_test(NAME ${name} COMMAND ${name})
     endforeach()
 endif()

@@ -4,22 +4,38 @@ What could make Algorithm Visualizer better after v1.0.0, grouped into release-s
 item says what to do, why, roughly how big it is (**S** = an evening, **M** = a few days,
 **L** = a week or more) and where in the code it starts.
 
+## Progress
+
+Items marked **done** below are implemented for v1.1 (not yet released). Notes:
+
+- 1.2: `cppcoreguidelines-avoid-reference-coroutine-parameters` is *not* enabled. Every algorithm
+  takes its long-lived tracer (and graph or problem) by reference, so the check would flag ~60
+  intentional parameters. Instead `Generator` carries `[[clang::coro_lifetimebound]]` and Clang
+  builds treat `-Wdangling` as an error: that rejects exactly the dangerous case (a temporary bound to
+  a reference parameter), including the `YIELD_FROM` pattern behind 896b322.
+- 1.10: only the checksums (`SHA256SUMS.txt`) and the licence texts in the archives are done; icon,
+  `.app` bundle and AppImage are still open.
+- Also fixed on the way: grid drags could get stuck when the mouse was released over a panel;
+  a stale hovered node/edge index in the graph editor could erase past the end of the node list
+  (Delete after deleting a node from its popup, or while dragging); `--preset` did nothing for the grid
+  tab (it now picks the maze); unknown command-line options were silently ignored.
+
 ## Phase 1 (v1.1): robustness and polish
 
 Things that make the existing app more solid before adding features.
 
 | # | Item | Why | Size | Where |
 |---|---|---|---|---|
-| 1.1 | **Sanitizer CI job** (`-fsanitize=address,undefined`) running all tests on Linux | The dangling reference in the distribution sorts' coroutine (fixed in 896b322) only showed up by luck on GCC 13; ASan reports such bugs on every compiler | S | `.github/workflows/ci.yml`, a `ALGOVIZ_SANITIZE` CMake option |
-| 1.2 | **clang-tidy** with `bugprone-*`, `cppcoreguidelines-avoid-reference-coroutine-parameters`, `performance-*` | The second check above flags reference parameters of coroutines at compile time | S | `.clang-tidy`, CI job |
-| 1.3 | **Pin clang-format** (e.g. `pip install clang-format==21.*`), reformat once with it, make the CI check blocking | Today the CI formatting job always reports ~115 differences because CLion's clang-format and Ubuntu's disagree | S | `ci.yml`, `Makefile format` |
+| 1.1 | **done** **Sanitizer CI job** (`-fsanitize=address,undefined`) running all tests on Linux | The dangling reference in the distribution sorts' coroutine (fixed in 896b322) only showed up by luck on GCC 13; ASan reports such bugs on every compiler | S | `.github/workflows/ci.yml`, a `ALGOVIZ_SANITIZE` CMake option |
+| 1.2 | **done** **clang-tidy** with `bugprone-*`, `cppcoreguidelines-avoid-reference-coroutine-parameters`, `performance-*` | The second check above flags reference parameters of coroutines at compile time | S | `.clang-tidy`, CI job |
+| 1.3 | **done** **Pin clang-format** (e.g. `pip install clang-format==21.*`), reformat once with it, make the CI check blocking | Today the CI formatting job always reports ~115 differences because CLion's clang-format and Ubuntu's disagree | S | `ci.yml`, `Makefile format` |
 | 1.4 | **High-DPI scaling**: read the monitor's content scale and scale fonts, panel widths and node sizes | Font and panel sizes are fixed pixels; on a 4K laptop everything is tiny | M | `App::loadFonts`, `theme.hpp`, `graph_mode.cpp` (`NODE_RADIUS`) |
-| 1.5 | **Remember settings** between runs: speed, open/closed panels, last tab and algorithm, view toggles, window size | Every start begins from defaults (`IniFilename = nullptr`) | S | a small `settings.ini` next to the user config dir, `App` |
-| 1.6 | **About dialog** with the version (from CMake `PROJECT_VERSION`), links and licences (SFML zlib, ImGui MIT) | Users cannot see which version they run; third-party licences should ship with the binaries | S | `configure_file` for a `version.hpp`, `App` |
-| 1.7 | **Smoke test of the GUI in CI**: run `algoviz --screenshot` for each tab under `xvfb-run` and check the image is not blank | The GUI code is only built in CI, never run | S | `ci.yml` (Linux), maybe compare against reference images later |
-| 1.8 | **Throttle restarts while painting** on the grid: restart the run once when the mouse is released (or at most every 100 ms) instead of after every painted cell | Dragging across a large grid with IDA* or Bellman-Ford selected restarts an expensive run dozens of times per second | S | `GridMode::editCell`, `mouseEvent` |
-| 1.9 | **Undo / redo for edits** (grid cells, graph nodes and edges) | A misplaced right-drag or Delete cannot be taken back | M | copy of `Grid`/`Graph` on a stack in `GridMode`/`GraphMode` |
-| 1.10 | **Release packaging extras**: icon for the window and the `.exe`, a macOS `.app` bundle, a Linux AppImage, checksums in the release | The downloads are bare executables; macOS users have to allow an unsigned binary | M | `package.yml`, `res/` |
+| 1.5 | **done** **Remember settings** between runs: speed, open/closed panels, last tab and algorithm, view toggles, window size | Every start begins from defaults (`IniFilename = nullptr`) | S | a small `settings.ini` next to the user config dir, `App` |
+| 1.6 | **done** **About dialog** with the version (from CMake `PROJECT_VERSION`), links and licences (SFML zlib, ImGui MIT) | Users cannot see which version they run; third-party licences should ship with the binaries | S | `configure_file` for a `version.hpp`, `App` |
+| 1.7 | **done** **Smoke test of the GUI in CI**: run `algoviz --screenshot` for each tab under `xvfb-run` and check the image is not blank | The GUI code is only built in CI, never run | S | `ci.yml` (Linux), maybe compare against reference images later |
+| 1.8 | **done** **Throttle restarts while painting** on the grid: restart the run once when the mouse is released (or at most every 100 ms) instead of after every painted cell | Dragging across a large grid with IDA* or Bellman-Ford selected restarts an expensive run dozens of times per second | S | `GridMode::editCell`, `mouseEvent` |
+| 1.9 | **done** **Undo / redo for edits** (grid cells, graph nodes and edges) | A misplaced right-drag or Delete cannot be taken back | M | copy of `Grid`/`Graph` on a stack in `GridMode`/`GraphMode` |
+| 1.10 | (partly done) **Release packaging extras**: icon for the window and the `.exe`, a macOS `.app` bundle, a Linux AppImage, checksums in the release | The downloads are bare executables; macOS users have to allow an unsigned binary | M | `package.yml`, `res/` |
 | 1.11 | **Update ImGui** to 1.92+ once ImGui-SFML supports it, and drop `-Wno-deprecated-declarations` | Pinned to ImGui 1.91.9b / ImGui-SFML 3.0; 1.92 brings dynamic font sizes, which helps 1.4 | S | `CMakeLists.txt` |
 
 ## Phase 2 (v1.2): understanding the algorithms better
@@ -73,8 +89,9 @@ Features that help a learner follow what happens, not just watch it.
 - **Shared mode base**: `SortMode`, `GridMode` and `GraphMode` repeat restart/player/caption/info
   code; a `ModeBase<State>` template would remove ~150 lines each and keep their panels consistent.
 - **Split `graph_mode.cpp`** (830 lines) into editor, drawing and panels.
-- **Tests for the GUI logic** that does not need a window: captions (`captionFor`), custom-number
-  parsing (`applyCustomInput`), grid/graph edit operations.
+- **Tests for the GUI logic** that does not need a window: captions (`captionFor`) and grid/graph
+  edit operations. (Custom-number parsing, settings and the undo history moved to the core and are
+  tested in `editor_test`.)
 - **Fuzz the core**: random inputs of random sizes through every algorithm with the replay/undo
   checks, run nightly with sanitizers (builds on 1.1).
 - **Documentation**: an animated GIF per tab in the README, and a short "how to add an algorithm"

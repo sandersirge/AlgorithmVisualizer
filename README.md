@@ -21,6 +21,7 @@ for the panels.
 | 3 | Grid tab: editor, mazes, BFS, DFS, bidirectional BFS, Dijkstra, greedy, A*, IDA*, JPS | done |
 | 4 | Graph tab: Bellman-Ford, Floyd-Warshall, Johnson, Prim, Kruskal, Borůvka, topological sort, Tarjan SCC | done |
 | 5 | CI, packages, release; collapsible panels, restyled side panels, Exit button | done |
+| v1.1 | Sanitizer, clang-tidy and GUI smoke-test CI; undo/redo; saved settings; About dialog; smoother painting | in progress ([DEVPLAN.md](DEVPLAN.md)) |
 
 ## Reading the animation
 
@@ -54,7 +55,7 @@ array of counting, radix and bucket sort.
 
 ![Bidirectional BFS on random walls](docs/grid.png)
 
-Draw walls and weighted cells (1-9) with the mouse, drag the start and goal, toggle diagonal moves
+Draw walls and weighted cells (1-9) with the mouse (Ctrl+Z undoes), drag the start and goal, toggle diagonal moves
 (never cutting corners) and generate mazes: recursive backtracker, randomized Prim, randomized
 Kruskal, recursive division, random walls, random weights. Moves cost 1 (1.4 diagonally) times the
 weight of the cell entered.
@@ -110,7 +111,14 @@ otherwise. Configure with `-DALGOVIZ_BUILD_GUI=OFF` to build only the algorithms
 | + / - | faster / slower |
 | R | new random input / maze / graph |
 | [ and ] | hide / show the left and right panel |
+| Ctrl+Z / Ctrl+Y | undo / redo an edit of the grid or graph (also Ctrl+Shift+Z) |
+| F1 | about: version, links and licences |
 | Ctrl+Q | exit (or the Exit button at the bottom of the left panel) |
+
+The app remembers its settings between runs (window size, open panels, the last tab, algorithms,
+speeds, input sizes and view options) in `%APPDATA%\AlgorithmVisualizer\settings.ini` on Windows,
+`~/Library/Application Support/AlgorithmVisualizer/` on macOS and `~/.config/algorithm-visualizer/`
+on Linux. Start with `algoviz --no-settings` to ignore them; `algoviz --help` lists all options.
 
 ## How it works
 

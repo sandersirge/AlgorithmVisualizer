@@ -1,0 +1,3 @@
+# The tests may throw out of main(): an uncaught exception fails the test, which is what we want
+InheritParentConfig: true
+Checks: "-bugprone-exception-escape"

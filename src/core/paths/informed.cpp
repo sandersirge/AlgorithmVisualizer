@@ -118,6 +118,7 @@ Generator<Event> iterativeDeepeningAStar(GraphTracer& t, const SearchProblem& p)
 			int u = top.node;
 			if (u == p.goal) {
 				std::vector<int> nodes;
+				nodes.reserve(stack.size());
 				for (const Frame& frame : stack) {
 					nodes.push_back(frame.node);
 				}
@@ -162,8 +163,8 @@ std::vector<PathAlgorithm> informedSearches() {
 	                       "ignoring the cost so far. Often very fast, but the path can be far from the "
 	                       "cheapest one.",
 	        .pseudocode = {"open = [(h(start), start)]", "while open is not empty:", "  u = pop lowest h",
-			               "  if u visited: skip; visit u (stop at the goal)",
-			               "  for each unseen neighbour v: parent[v] = u; push (h(v), v)", "no path"},
+	                       "  if u visited: skip; visit u (stop at the goal)",
+	                       "  for each unseen neighbour v: parent[v] = u; push (h(v), v)", "no path"},
 	        .time = "O(E log V)",
 	        .space = "O(V)",
 	        .optimality = Optimality::None,
@@ -180,10 +181,10 @@ std::vector<PathAlgorithm> informedSearches() {
 	            "straight-line distance on graphs). The estimate never overestimates, so the "
 	            "path is the cheapest.",
 	        .pseudocode = {"g[start] = 0; open = [(h(start), start)]", "while open is not empty:",
-			               "  u = pop lowest f = g + h", "  if u closed: skip (outdated entry)",
-			               "  close u; if u == goal: follow the parents back",
-			               "  for each neighbour v, cost w:",
-			               "    if g[u] + w < g[v]: g[v] = g[u] + w; parent[v] = u; push", "no path"},
+	                       "  u = pop lowest f = g + h", "  if u closed: skip (outdated entry)",
+	                       "  close u; if u == goal: follow the parents back",
+	                       "  for each neighbour v, cost w:",
+	                       "    if g[u] + w < g[v]: g[v] = g[u] + w; parent[v] = u; push", "no path"},
 	        .time = "O(E log V)",
 	        .space = "O(V)",
 	        .optimality = Optimality::Cost,
@@ -199,9 +200,9 @@ std::vector<PathAlgorithm> informedSearches() {
 	                       "memory only for the current path (purple), but repeats work; many different "
 	                       "weights mean many iterations.",
 	        .pseudocode = {"bound = h(start)", "loop:", "  t = search(start, 0, bound)",
-			               "  if t == INF: no path", "  bound = t", "search(u, g, bound):",
-			               "  f = g + h(u); if f > bound: return f", "  if u == goal: found",
-			               "  for each neighbour v: t = search(v, g + w, bound)", "  return the smallest t"},
+	                       "  if t == INF: no path", "  bound = t", "search(u, g, bound):",
+	                       "  f = g + h(u); if f > bound: return f", "  if u == goal: found",
+	                       "  for each neighbour v: t = search(v, g + w, bound)", "  return the smallest t"},
 	        .time = "O(b^d)",
 	        .space = "O(d)",
 	        .optimality = Optimality::Cost,

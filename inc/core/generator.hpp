@@ -14,11 +14,24 @@
 //     YIELD_FROM(sortRange(t, lo, mid));
 
 #define YIELD_FROM(generator)                                                                                \
-	for (const auto& yielded_ : generator)                                                                   \
+	for (const auto& yielded_ : (generator))                                                                 \
 	co_yield yielded_
 
+// A coroutine keeps references to its arguments, so a temporary passed to a reference parameter
+// dangles after the first co_yield. With Clang 18+ these attributes make such calls a -Wdangling
+// warning (an error in this project), e.g. passing {1, 2, 3} to a const std::array<int, 3>& parameter.
+#if defined(__clang__) && __has_cpp_attribute(clang::coro_return_type) &&                                    \
+    __has_cpp_attribute(clang::coro_lifetimebound)
+#define ALGOVIZ_CORO_RETURN_TYPE [[clang::coro_return_type, clang::coro_lifetimebound]]
+// For a function or lambda that returns a Generator without being a coroutine itself
+#define ALGOVIZ_CORO_WRAPPER [[clang::coro_wrapper]]
+#else
+#define ALGOVIZ_CORO_RETURN_TYPE
+#define ALGOVIZ_CORO_WRAPPER
+#endif
+
 template <typename T>
-class Generator {
+class ALGOVIZ_CORO_RETURN_TYPE Generator {
 public:
 	struct promise_type {
 		std::optional<T> current;
@@ -82,7 +95,8 @@ public:
 		Iterator() = default;
 		explicit Iterator(Generator* generator) : generator_(generator) { advance(); }
 
-		const T& operator*() const { return *value_; }
+		// Only dereferenced before the end (operator== with the sentinel is false), so value_ is set
+		const T& operator*() const { return *value_; } // NOLINT(bugprone-unchecked-optional-access)
 		Iterator& operator++() {
 			advance();
 			return *this;

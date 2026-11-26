@@ -129,8 +129,8 @@ std::vector<GraphAlgorithm> allPairsAlgorithms() {
 	                       "means a negative cycle.",
 	        .pseudocode =
 	            {"dist = edge weights; dist[i][i] = 0; else inf", "for each node k:", "  for each i, j:",
-				 "    if dist[i][k] + dist[k][j] < dist[i][j]: dist[i][j] = dist[i][k] + dist[k][j]",
-				 "negative cycle if some dist[i][i] < 0"},
+	             "    if dist[i][k] + dist[k][j] < dist[i][j]: dist[i][j] = dist[i][k] + dist[k][j]",
+	             "negative cycle if some dist[i][i] < 0"},
 	        .time = "O(V^3)",
 	        .space = "O(V^2)",
 	        .usesMatrix = true,
@@ -146,9 +146,9 @@ std::vector<GraphAlgorithm> allPairsAlgorithms() {
 	            "weights non-negative without changing which paths are shortest, so Dijkstra can "
 	            "run from every node.",
 	        .pseudocode = {"add node q with a 0-weight edge to every node",
-			               "h = Bellman-Ford distances from q (stop on a negative cycle)",
-			               "reweight: w'(u, v) = w(u, v) + h(u) - h(v) >= 0",
-			               "for each node s: Dijkstra with w'", "  dist[s][v] = d'(s, v) - h(s) + h(v)"},
+	                       "h = Bellman-Ford distances from q (stop on a negative cycle)",
+	                       "reweight: w'(u, v) = w(u, v) + h(u) - h(v) >= 0",
+	                       "for each node s: Dijkstra with w'", "  dist[s][v] = d'(s, v) - h(s) + h(v)"},
 	        .time = "O(V E log V)",
 	        .space = "O(V^2)",
 	        .usesMatrix = true,

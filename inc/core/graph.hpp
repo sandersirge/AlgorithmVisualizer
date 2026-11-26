@@ -10,12 +10,14 @@
 struct GraphNode {
 	float x; // position in [0, 1] x [0, 1] (the view scales it to the drawing area)
 	float y;
+	bool operator==(const GraphNode&) const = default;
 };
 
 struct GraphEdge {
 	int from;
 	int to;
 	long long weight;
+	bool operator==(const GraphEdge&) const = default;
 };
 
 // A graph of up to 26 nodes (named A..Z) with weighted edges, directed or undirected. Implements
@@ -52,6 +54,12 @@ public:
 	int goal() const { return goal_; }
 	void setStart(int node) { start_ = node; }
 	void setGoal(int node) { goal_ = node; }
+
+	// Same nodes (and positions), edges, direction, start and goal
+	bool operator==(const Graph& other) const {
+		return nodes_ == other.nodes_ && edges_ == other.edges_ && directed_ == other.directed_ &&
+		       start_ == other.start_ && goal_ == other.goal_;
+	}
 
 	// SearchSpace
 	int nodeCount() const override { return static_cast<int>(nodes_.size()); }

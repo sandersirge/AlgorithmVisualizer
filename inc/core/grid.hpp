@@ -51,6 +51,8 @@ public:
 	void clearWalls();
 	void clearWeights();
 
+	// Same size, cells, start, goal and diagonal setting
+	bool operator==(const Grid& other) const;
 	// SearchSpace
 	int nodeCount() const override { return width_ * height_; }
 	void neighbors(int u, std::vector<Arc>& out) const override;

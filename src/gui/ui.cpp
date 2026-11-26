@@ -315,4 +315,34 @@ void keys(const char* keyCaps, const char* what) {
 	ImGui::TextColored(MUTED, "%s", what);
 }
 
+int undoRedoButtons(bool canUndo, bool canRedo) {
+	int action = 0;
+	float width = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2.f;
+	ImGui::BeginDisabled(!canUndo);
+	if (ImGui::Button("Undo", ImVec2{width, 0.f})) {
+		action = -1;
+	}
+	ImGui::EndDisabled();
+	ImGui::SetItemTooltip("Undo the last edit  (Ctrl+Z)");
+	ImGui::SameLine();
+	ImGui::BeginDisabled(!canRedo);
+	if (ImGui::Button("Redo", ImVec2{width, 0.f})) {
+		action = 1;
+	}
+	ImGui::EndDisabled();
+	ImGui::SetItemTooltip("Redo the edit  (Ctrl+Y)");
+	return action;
+}
+
+int undoRedoKey(const sf::Event::KeyPressed& key) {
+	// Cmd on macOS reports as `system`
+	if (!key.control && !key.system) {
+		return 0;
+	}
+	if (key.code == sf::Keyboard::Key::Z) {
+		return key.shift ? 1 : -1;
+	}
+	return key.code == sf::Keyboard::Key::Y ? 1 : 0;
+}
+
 } // namespace ui

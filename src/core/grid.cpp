@@ -73,6 +73,11 @@ void Grid::clearWeights() {
 	}
 }
 
+bool Grid::operator==(const Grid& other) const {
+	return width_ == other.width_ && height_ == other.height_ && weights_ == other.weights_ &&
+	       start_ == other.start_ && goal_ == other.goal_ && diagonal_ == other.diagonal_;
+}
+
 void Grid::neighbors(int u, std::vector<Arc>& out) const {
 	out.clear();
 	if (isWall(u)) {

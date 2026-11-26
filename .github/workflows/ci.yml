@@ -36,6 +36,19 @@ jobs:
       - name: Test
         run: ctest --test-dir build --output-on-failure
 
+      - name: GUI smoke test (screenshot of every tab under a virtual display)
+        if: matrix.runner == 'ubuntu-26.04'
+        run: |
+          sudo apt-get install -y xvfb libgl1-mesa-dri
+          xvfb-run -a -s "-screen 0 1920x1080x24" python3 tests/gui_smoke.py build/bin/algoviz smoke
+
+      - uses: actions/upload-artifact@v7
+        if: always() && matrix.runner == 'ubuntu-26.04'
+        with:
+          name: gui-smoke-screenshots
+          path: smoke/
+          if-no-files-found: ignore
+
       - name: Makefile wrapper
         if: matrix.runner == 'ubuntu-26.04'
         run: make test BUILD_DIR=build-make
@@ -98,17 +111,57 @@ jobs:
           cmake --build build
           ctest --test-dir build --output-on-failure
 
+  sanitizers:
+    # AddressSanitizer + UndefinedBehaviorSanitizer (and libstdc++ bounds checks) over all tests.
+    # Clang also turns -Wdangling into an error: a temporary passed by reference to a coroutine.
+    name: Sanitizers (${{ matrix.compiler }})
+    runs-on: ubuntu-26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [g++, clang++]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Configure, build and test
+        env:
+          CXX: ${{ matrix.compiler }}
+        run: |
+          sudo apt-get update && sudo apt-get install -y ninja-build clang
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DALGOVIZ_BUILD_GUI=OFF -DALGOVIZ_SANITIZE=ON
+          cmake --build build
+          ctest --test-dir build --output-on-failure
+
+  clang-tidy:
+    # bugprone-* and performance-* checks on the core and the tests (see .clang-tidy)
+    name: clang-tidy
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install tools
+        run: |
+          sudo apt-get update && sudo apt-get install -y ninja-build clang
+          pipx install clang-tidy==21.1.6
+
+      - name: Configure (for compile_commands.json)
+        run: CXX=clang++ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DALGOVIZ_BUILD_GUI=OFF
+
+      - name: Run clang-tidy
+        run: |
+          clang-tidy --version
+          find src/core tests -name '*.cpp' | xargs -P "$(nproc)" -n 1 clang-tidy -p build --quiet
+
   format:
-    # Reports formatting differences. clang-format versions format a few constructs differently,
-    # so this job does not fail the run; format locally with "make format".
+    # clang-format is pinned (versions format a few constructs differently); format locally with the
+    # same version: pip install clang-format==21.1.8, then make format
     name: clang-format
     runs-on: ubuntu-26.04
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v7
 
       - name: Check formatting
         run: |
-          sudo apt-get update && sudo apt-get install -y clang-format
+          pipx install clang-format==21.1.8
           clang-format --version
           find src inc tests -name '*.cpp' -o -name '*.hpp' | xargs clang-format --dry-run --Werror

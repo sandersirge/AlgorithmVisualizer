@@ -7,3 +7,6 @@ cmake-build-*/
 # IDE files
 .idea/
 .vscode/
+
+# Python bytecode (tests/gui_smoke.py)
+__pycache__/

@@ -1,0 +1,19 @@
+# Static analysis for the core and the tests (run by the CI, or locally: see docs/building.md).
+#
+# cppcoreguidelines-avoid-reference-coroutine-parameters is not enabled: every algorithm takes its
+# tracer (and graph or search problem) by reference on purpose, and the caller keeps them alive for
+# the whole run. The dangerous case, a temporary bound to a reference parameter of a coroutine, is
+# caught by Clang itself: Generator is marked [[clang::coro_lifetimebound]] (core/generator.hpp) and
+# the build turns -Wdangling into an error (clang-diagnostic-dangling below).
+Checks: >
+  -*,
+  bugprone-*,
+  performance-*,
+  clang-diagnostic-dangling,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-narrowing-conversions,
+  -bugprone-implicit-widening-of-multiplication-result,
+  -performance-enum-size
+WarningsAsErrors: "*"
+HeaderFilterRegex: "(inc|src|tests)/"
+FormatStyle: file

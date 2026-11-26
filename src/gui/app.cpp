@@ -1,5 +1,6 @@
 #include "gui/app.hpp"
 
+#include "core/version.hpp"
 #include "gui/caption.hpp"
 #include "gui/graph_mode.hpp"
 #include "gui/grid_mode.hpp"
@@ -7,16 +8,19 @@
 #include "gui/theme.hpp"
 #include "gui/ui.hpp"
 
+#include <SFML/Config.hpp>
 #include <SFML/Graphics/Image.hpp>
 #include <SFML/Graphics/RectangleShape.hpp>
 #include <SFML/Graphics/Texture.hpp>
 #include <SFML/Graphics/View.hpp>
 #include <SFML/System/Clock.hpp>
+#include <SFML/Window/VideoMode.hpp>
 #include <imgui-SFML.h>
 #include <imgui.h>
 
 #include <algorithm>
 #include <filesystem>
+#include <format>
 #include <initializer_list>
 
 namespace {
@@ -41,13 +45,20 @@ void placeNextWindow(float x, float y, float width, float height) {
 	ImGui::SetNextWindowSize(ImVec2{width, height});
 }
 
+// 1500 x 900, or smaller on a small screen (but not below the minimum size)
+sf::VideoMode initialMode() {
+	sf::Vector2u desktop = sf::VideoMode::getDesktopMode().size;
+	return sf::VideoMode(
+	    {std::clamp(desktop.x * 9 / 10, 1000u, 1500u), std::clamp(desktop.y * 85 / 100, 650u, 900u)});
+}
+
 } // namespace
 
-App::App() : window_(sf::VideoMode({1500u, 900u}), "Algorithm Visualizer") {
+App::App() : window_(initialMode(), "Algorithm Visualizer") {
 	window_.setVerticalSyncEnabled(true);
 	window_.setMinimumSize(sf::Vector2u{1000u, 650u});
 	imguiReady_ = ImGui::SFML::Init(window_, false);
-	ImGui::GetIO().IniFilename = nullptr; // the layout is fixed, nothing to save
+	ImGui::GetIO().IniFilename = nullptr; // the layout is fixed; App keeps its own settings file
 	ui::applyTheme();
 	loadFonts();
 
@@ -128,8 +139,12 @@ sf::FloatRect App::canvasArea() const {
 
 bool App::appKey(const sf::Event::KeyPressed& key) {
 	using Key = sf::Keyboard::Key;
-	if (key.control && key.code == Key::Q) {
-		window_.close();
+	if ((key.control || key.system) && key.code == Key::Q) {
+		quit();
+		return true;
+	}
+	if (key.code == Key::F1) {
+		openAbout_ = true;
 		return true;
 	}
 	if (key.code == Key::LBracket) {
@@ -196,9 +211,14 @@ void App::leftPanel(float height) {
 		if (fonts.small) {
 			ImGui::PopFont();
 		}
-		ImGui::SetCursorPosY(height - ImGui::GetFrameHeight() - ImGui::GetStyle().WindowPadding.y);
+		ImGui::SetCursorPosY(height - 2.f * ImGui::GetFrameHeight() - ImGui::GetStyle().ItemSpacing.y -
+		                     ImGui::GetStyle().WindowPadding.y);
+		if (ImGui::Button("?", ImVec2{width, 0.f})) {
+			openAbout_ = true;
+		}
+		ImGui::SetItemTooltip("About Algorithm Visualizer  (F1)");
 		if (exitButton("\u00D7", width)) {
-			window_.close();
+			quit();
 		}
 		ImGui::PopStyleVar();
 		ImGui::End();
@@ -238,8 +258,14 @@ void App::leftPanel(float height) {
 	ImGui::Dummy(ImVec2{0.f, 8.f});
 	ImGui::EndChild();
 	ImGui::Separator();
+	float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2.f;
+	if (ImGui::Button("About", ImVec2{half, 0.f})) {
+		openAbout_ = true;
+	}
+	ImGui::SetItemTooltip("Version, links and licences  (F1)");
+	ImGui::SameLine();
 	if (exitButton("\u00D7  Exit", -1.f)) {
-		window_.close();
+		quit();
 	}
 	ImGui::End();
 }
@@ -283,9 +309,135 @@ void App::layoutPanels() {
 	ImGui::Begin("Playback", nullptr, PANEL_FLAGS);
 	mode().playback();
 	ImGui::End();
+	aboutDialog();
 }
 
-int App::run(const std::optional<Screenshot>& screenshot) {
+namespace {
+
+// Where the mouse was for a mouse event (the current position for other events)
+sf::Vector2i mousePixel(const sf::Event& event, const sf::Window& window) {
+	if (const auto* moved = event.getIf<sf::Event::MouseMoved>()) {
+		return moved->position;
+	}
+	if (const auto* pressed = event.getIf<sf::Event::MouseButtonPressed>()) {
+		return pressed->position;
+	}
+	if (const auto* released = event.getIf<sf::Event::MouseButtonReleased>()) {
+		return released->position;
+	}
+	return sf::Mouse::getPosition(window);
+}
+
+} // namespace
+
+void App::applySettings(const Settings& settings) {
+	sf::Vector2u desktop = sf::VideoMode::getDesktopMode().size;
+	sf::Vector2u size = window_.getSize();
+	auto width =
+	    static_cast<unsigned>(settings.getInt("app.width", size.x, 1000, std::max(1000u, desktop.x)));
+	auto height =
+	    static_cast<unsigned>(settings.getInt("app.height", size.y, 650, std::max(650u, desktop.y)));
+	if (sf::Vector2u{width, height} != size) {
+		window_.setSize({width, height});
+		window_.setView(sf::View(sf::FloatRect({0.f, 0.f}, sf::Vector2f(sf::Vector2u{width, height}))));
+	}
+	leftOpen_ = settings.getBool("app.left_panel", leftOpen_);
+	rightOpen_ = settings.getBool("app.right_panel", rightOpen_);
+	for (auto& m : modes_) {
+		m->loadSettings(settings);
+	}
+	active_ =
+	    static_cast<int>(settings.getInt("app.tab", active_, 0, static_cast<long long>(modes_.size()) - 1));
+	forcedTab_ = active_;
+}
+
+void App::quit() {
+	if (!settingsFile_.empty() && window_.isOpen()) {
+		// Start from the file so keys of other versions survive
+		Settings settings = Settings::load(settingsFile_);
+		settings.setInt("app.width", window_.getSize().x);
+		settings.setInt("app.height", window_.getSize().y);
+		settings.setInt("app.tab", active_);
+		settings.setBool("app.left_panel", leftOpen_);
+		settings.setBool("app.right_panel", rightOpen_);
+		for (const auto& m : modes_) {
+			m->saveSettings(settings);
+		}
+		(void)settings.save(settingsFile_); // not being able to save is no reason to stay open
+	}
+	window_.close();
+}
+
+void App::aboutDialog() {
+	if (openAbout_) {
+		ImGui::OpenPopup("About");
+		openAbout_ = false;
+	}
+	ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2{0.5f, 0.5f});
+	ImGui::SetNextWindowSize(ImVec2{560.f, 0.f});
+	if (!ImGui::BeginPopupModal("About", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize)) {
+		return;
+	}
+	const ui::Fonts& fonts = ui::fonts();
+	if (fonts.heading) {
+		ImGui::PushFont(fonts.heading);
+	}
+	ImGui::TextColored(ui::ACCENT, "Algorithm Visualizer");
+	if (fonts.heading) {
+		ImGui::PopFont();
+	}
+	std::string versionText = std::format("Version {}", version::NUMBER);
+	ImGui::TextColored(ui::MUTED, "%s", versionText.c_str());
+	ImGui::Spacing();
+	ui::paragraph(std::format("{}: play, pause, step forward and back through every step, with the "
+	                          "pseudocode line and live counters.",
+	                          version::DESCRIPTION));
+	std::string homepage(version::HOMEPAGE);
+	ImGui::TextLinkOpenURL(homepage.c_str());
+
+	ui::section("Built with");
+	std::string sfml =
+	    std::format("SFML {}.{}.{}", SFML_VERSION_MAJOR, SFML_VERSION_MINOR, SFML_VERSION_PATCH);
+	std::string imgui = std::format("Dear ImGui {}", IMGUI_VERSION);
+	struct Library {
+		const char* name;
+		const char* licence;
+		const char* url;
+	};
+	const Library libraries[] = {
+	    {sfml.c_str(), "zlib licence", "https://www.sfml-dev.org"},
+	    {imgui.c_str(), "MIT licence", "https://github.com/ocornut/imgui"},
+	    {"ImGui-SFML", "MIT licence", "https://github.com/SFML/imgui-sfml"},
+	    {"FreeType (used by SFML)", "FreeType licence", "https://freetype.org"},
+	};
+	if (ImGui::BeginTable("libraries", 3, ImGuiTableFlags_SizingStretchProp)) {
+		for (const Library& library : libraries) {
+			ImGui::TableNextColumn();
+			ImGui::TextUnformatted(library.name);
+			ImGui::TableNextColumn();
+			ImGui::TextColored(ui::MUTED, "%s", library.licence);
+			ImGui::TableNextColumn();
+			ImGui::PushID(library.url);
+			ImGui::TextLinkOpenURL("website", library.url);
+			ImGui::PopID();
+		}
+		ImGui::EndTable();
+	}
+	ui::paragraph("The full licence texts are in the licenses folder of the downloads.");
+	if (!settingsFile_.empty()) {
+		ImGui::Spacing();
+		std::u8string path =
+		    settingsFile_.u8string(); // string() may throw for characters outside the code page
+		ui::paragraph(std::format("Settings are kept in {}", std::string(path.begin(), path.end())));
+	}
+	ImGui::Spacing();
+	if (ImGui::Button("Close", ImVec2{-1.f, 0.f}) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+		ImGui::CloseCurrentPopup();
+	}
+	ImGui::EndPopup();
+}
+
+int App::run(const std::optional<Screenshot>& screenshot, const std::filesystem::path& settingsFile) {
 	if (!imguiReady_) {
 		return 1;
 	}
@@ -301,6 +453,9 @@ int App::run(const std::optional<Screenshot>& screenshot) {
 			return 2;
 		}
 		mode().seek(screenshot->step);
+	} else if (!settingsFile.empty()) {
+		settingsFile_ = settingsFile;
+		applySettings(Settings::load(settingsFile_));
 	}
 	sf::Clock clock;
 	int frames = 0;
@@ -309,22 +464,32 @@ int App::run(const std::optional<Screenshot>& screenshot) {
 			ImGui::SFML::ProcessEvent(window_, *event);
 			const ImGuiIO& io = ImGui::GetIO();
 			if (event->is<sf::Event::Closed>()) {
-				window_.close();
+				quit();
 			} else if (const auto* resized = event->getIf<sf::Event::Resized>()) {
 				window_.setView(sf::View(sf::FloatRect({0.f, 0.f}, sf::Vector2f(resized->size))));
 			} else if (const auto* key = event->getIf<sf::Event::KeyPressed>()) {
 				if (!io.WantCaptureKeyboard && !appKey(*key)) {
 					mode().keyPressed(*key);
 				}
-			} else if (!io.WantCaptureMouse) {
-				sf::Vector2f mouse = window_.mapPixelToCoords(sf::Mouse::getPosition(window_));
+			} else if (!io.WantCaptureMouse || event->is<sf::Event::MouseButtonReleased>() ||
+			           event->is<sf::Event::FocusLost>()) {
+				// Releases always reach the mode, also over a panel, so a drag cannot get stuck
+				sf::Vector2f mouse = window_.mapPixelToCoords(mousePixel(*event, window_));
 				mode().mouseEvent(*event, mouse, canvasArea());
 			}
+		}
+		if (!window_.isOpen()) {
+			break;
 		}
 
 		sf::Time elapsed = clock.restart();
 		ImGui::SFML::Update(window_, elapsed);
+		int before = active_;
 		layoutPanels();
+		if (active_ != before) {
+			// The tab was switched: whatever the old tab was dragging ends
+			modes_[static_cast<size_t>(before)]->mouseEvent(sf::Event::FocusLost{}, {}, canvasArea());
+		}
 		mode().update(elapsed.asSeconds());
 
 		window_.clear(theme::BACKGROUND);

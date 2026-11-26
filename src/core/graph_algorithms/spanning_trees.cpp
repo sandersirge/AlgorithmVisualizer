@@ -87,7 +87,7 @@ Generator<Event> prim(GraphTracer& t, const Graph& g) {
 		                   for (int e = 0; e < g.edgeCount(); e++) {
 			                   total += t.edgeMarkOf(e) == EdgeMark::Tree
 			                                ? g.edges()[static_cast<size_t>(e)].weight
-											: 0;
+			                                : 0;
 		                   }
 		                   return total;
 	                   }()),
@@ -193,9 +193,9 @@ std::vector<GraphAlgorithm> spanningTreeAlgorithms() {
 	                       "priority queue of candidate edges) that connects the tree to a new node. Edges "
 	                       "whose ends are both in the tree by the time they come up are dropped.",
 	        .pseudocode = {"tree = {start}; queue = edges of start", "while the queue is not empty:",
-			               "  e = the cheapest edge in the queue", "  if both ends are in the tree: drop e",
-			               "  else: add e and its new node v to the tree",
-			               "    queue the edges from v to nodes outside"},
+	                       "  e = the cheapest edge in the queue", "  if both ends are in the tree: drop e",
+	                       "  else: add e and its new node v to the tree",
+	                       "    queue the edges from v to nodes outside"},
 	        .time = "O(E log V)",
 	        .space = "O(E)",
 	        .kind = GraphKind::Undirected,
@@ -210,9 +210,9 @@ std::vector<GraphAlgorithm> spanningTreeAlgorithms() {
 	                       "two different components (node colours), using union-find. An edge inside one "
 	                       "component would close a cycle and is dropped.",
 	        .pseudocode = {"sort the edges by weight", "every node is its own component",
-			               "for each edge (u, v):",
-			               "  if u and v are in different components: keep it, merge them",
-			               "  else: drop it (it would close a cycle)"},
+	                       "for each edge (u, v):",
+	                       "  if u and v are in different components: keep it, merge them",
+	                       "  else: drop it (it would close a cycle)"},
 	        .time = "O(E log E)",
 	        .space = "O(V)",
 	        .kind = GraphKind::Undirected,
@@ -227,8 +227,8 @@ std::vector<GraphAlgorithm> spanningTreeAlgorithms() {
 	            "same time, and all those edges are added. The number of components at least halves "
 	            "each round, which makes it easy to run in parallel.",
 	        .pseudocode = {"every node is its own component", "while there is more than one component:",
-			               "  for each component: find its cheapest outgoing edge", "  add all those edges",
-			               "  merge the components they connect"},
+	                       "  for each component: find its cheapest outgoing edge", "  add all those edges",
+	                       "  merge the components they connect"},
 	        .time = "O(E log V)",
 	        .space = "O(V)",
 	        .kind = GraphKind::Undirected,

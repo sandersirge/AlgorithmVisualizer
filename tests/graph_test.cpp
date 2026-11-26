@@ -174,7 +174,7 @@ std::pair<long long, int> referenceForest(const Graph& g) {
 	std::function<int(int)> find = [&](int x) {
 		return parent[static_cast<size_t>(x)] == x
 		           ? x
-				   : parent[static_cast<size_t>(x)] = find(parent[static_cast<size_t>(x)]);
+		           : parent[static_cast<size_t>(x)] = find(parent[static_cast<size_t>(x)]);
 	};
 	long long weight = 0;
 	int count = 0;
@@ -252,8 +252,8 @@ void testPathSearches() {
 			std::string name = std::format("{} graph round {}", algorithm.id, round);
 			SearchProblem problem{g, nullptr, g.start(), g.goal()};
 			auto tracer = runAndReplay(
-			    g, false, [&](GraphTracer& t) { return algorithm.run(t, problem); }, name,
-			    algorithm.pseudocode.size());
+			    g, false, [&] ALGOVIZ_CORO_WRAPPER(GraphTracer & t) { return algorithm.run(t, problem); },
+			    name, algorithm.pseudocode.size());
 			Distances ref = bellmanFord(g, g.start());
 			if (ref.negativeCycle) {
 				check(tracer->negativeCycle() && tracer->path().empty(),
@@ -297,7 +297,7 @@ void testAllPairs() {
 			Graph g = randomGraph(rng, nodes, density, minWeight, 15, directed);
 			std::string name = std::format("{} round {}", id, round);
 			auto tracer = runAndReplay(
-			    g, true, [&](GraphTracer& t) { return algorithm.run(t, g); }, name,
+			    g, true, [&] ALGOVIZ_CORO_WRAPPER(GraphTracer & t) { return algorithm.run(t, g); }, name,
 			    algorithm.pseudocode.size());
 			bool cycle = anyNegativeCycle(g);
 			cycles += cycle;
@@ -331,7 +331,7 @@ void testSpanningTrees() {
 			    randomGraph(rng, nodes, density, round % 3 == 0 ? -5 : 1, round % 2 == 0 ? 4 : 20, false);
 			std::string name = std::format("{} round {}", id, round);
 			auto tracer = runAndReplay(
-			    g, false, [&](GraphTracer& t) { return algorithm.run(t, g); }, name,
+			    g, false, [&] ALGOVIZ_CORO_WRAPPER(GraphTracer & t) { return algorithm.run(t, g); }, name,
 			    algorithm.pseudocode.size());
 			auto [refWeight, refCount] = referenceForest(g);
 			long long weight = 0;
@@ -382,7 +382,8 @@ void testDirected() {
 
 		std::string name = std::format("topological round {}", round);
 		auto t = runAndReplay(
-		    g, false, [&](GraphTracer& tr) { return topo.run(tr, g); }, name, topo.pseudocode.size());
+		    g, false, [&] ALGOVIZ_CORO_WRAPPER(GraphTracer & tr) { return topo.run(tr, g); }, name,
+		    topo.pseudocode.size());
 		const std::vector<int>& order = t->path();
 		check((static_cast<int>(order.size()) < g.nodeCount()) == cycle,
 		      name + ": incomplete exactly with a cycle");
@@ -394,14 +395,15 @@ void testDirected() {
 			check(std::ranges::all_of(g.edges(),
 			                          [&](const GraphEdge& e) {
 				                          return position[static_cast<size_t>(e.from)] <
-										         position[static_cast<size_t>(e.to)];
+				                                 position[static_cast<size_t>(e.to)];
 			                          }),
 			      name + ": every edge points forward");
 		}
 
 		name = std::format("tarjan round {}", round);
 		auto s = runAndReplay(
-		    g, false, [&](GraphTracer& tr) { return tarjan.run(tr, g); }, name, tarjan.pseudocode.size());
+		    g, false, [&] ALGOVIZ_CORO_WRAPPER(GraphTracer & tr) { return tarjan.run(tr, g); }, name,
+		    tarjan.pseudocode.size());
 		check(samePartition(s->state().group, ref), name + ": components = Kosaraju's");
 		check(std::ranges::all_of(s->state().group, [](int c) { return c >= 0; }),
 		      name + ": every node in one");
@@ -409,12 +411,12 @@ void testDirected() {
 	// Undirected graphs are refused by the topological sort, but Tarjan finds the connected parts
 	Graph g = randomGraph(rng, 6, 0.3, 1, 5, false);
 	auto t = runAndReplay(
-	    g, false, [&](GraphTracer& tr) { return topo.run(tr, g); }, "topological undirected",
-	    topo.pseudocode.size());
+	    g, false, [&] ALGOVIZ_CORO_WRAPPER(GraphTracer & tr) { return topo.run(tr, g); },
+	    "topological undirected", topo.pseudocode.size());
 	check(t->path().empty(), "topological sort refuses an undirected graph");
 	auto s = runAndReplay(
-	    g, false, [&](GraphTracer& tr) { return tarjan.run(tr, g); }, "tarjan undirected",
-	    tarjan.pseudocode.size());
+	    g, false, [&] ALGOVIZ_CORO_WRAPPER(GraphTracer & tr) { return tarjan.run(tr, g); },
+	    "tarjan undirected", tarjan.pseudocode.size());
 	check(samePartition(s->state().group, referenceComponents(g)), "tarjan on undirected = connected parts");
 }
 

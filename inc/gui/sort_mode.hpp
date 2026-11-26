@@ -26,6 +26,8 @@ public:
 	bool keyPressed(const sf::Event::KeyPressed& key) override;
 	void seek(std::size_t step) override { player_.seek(step); }
 	bool selectAlgorithm(std::string_view id) override;
+	void saveSettings(Settings& settings) const override;
+	void loadSettings(const Settings& settings) override;
 
 private:
 	const SortAlgorithm& algorithm() const { return sortAlgorithms()[static_cast<size_t>(algorithmIndex_)]; }

@@ -31,6 +31,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
+          (cd dist && sha256sum -- * > SHA256SUMS.txt)
           ls -l dist
+          cat dist/SHA256SUMS.txt
           gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --title "Algorithm Visualizer $TAG" \
             --generate-notes --verify-tag

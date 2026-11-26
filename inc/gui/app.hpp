@@ -30,21 +30,27 @@ public:
 	};
 
 	// Runs until the window is closed, or renders a few frames, saves a screenshot and returns.
+	// Settings are loaded from and saved to settingsFile (none when empty); screenshots ignore them.
 	// Returns the exit code.
-	int run(const std::optional<Screenshot>& screenshot = std::nullopt);
+	int run(const std::optional<Screenshot>& screenshot = std::nullopt,
+	        const std::filesystem::path& settingsFile = {});
 
 private:
 	void loadFonts();
 	void layoutPanels();
 	void leftPanel(float height);
 	void rightPanel(float x, float height);
+	void aboutDialog();
 	// Panel widths: full when open, a narrow strip with buttons when collapsed
 	float leftWidth() const;
 	float rightWidth() const;
 	sf::FloatRect canvasArea() const;
-	// Keys the app handles itself (quit, panels). Returns true when used.
+	// Keys the app handles itself (quit, panels, about). Returns true when used.
 	bool appKey(const sf::Event::KeyPressed& key);
 	Mode& mode() { return *modes_[static_cast<size_t>(active_)]; }
+	void applySettings(const Settings& settings);
+	// Saves the settings (unless taking a screenshot) and closes the window
+	void quit();
 
 	sf::RenderWindow window_;
 	std::vector<std::unique_ptr<Mode>> modes_;
@@ -53,4 +59,6 @@ private:
 	bool leftOpen_ = true;
 	bool rightOpen_ = true;
 	bool imguiReady_ = false;
+	bool openAbout_ = false;
+	std::filesystem::path settingsFile_; // empty: settings are not kept (screenshots)
 };

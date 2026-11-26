@@ -239,10 +239,10 @@ std::vector<PathAlgorithm> gridSearches() {
 	            "forces a turn. Same shortest path as A*, far fewer queue operations. Ignores "
 	            "weights.",
 	        .pseudocode = {"open = [start]", "while open is not empty:", "  u = pop lowest f = g + h",
-			               "  if u == goal: fill in the cells between the jump points",
-			               "  for each pruned neighbour direction d of u:",
-			               "    jp = jump(u, d): scan to a forced neighbour, goal or wall",
-			               "    if g[u] + dist(u, jp) < g[jp]: parent[jp] = u; push jp", "no path"},
+	                       "  if u == goal: fill in the cells between the jump points",
+	                       "  for each pruned neighbour direction d of u:",
+	                       "    jp = jump(u, d): scan to a forced neighbour, goal or wall",
+	                       "    if g[u] + dist(u, jp) < g[jp]: parent[jp] = u; push jp", "no path"},
 	        .time = "O(E log V)",
 	        .space = "O(V)",
 	        .optimality = Optimality::Cost, // when every weight is 1

@@ -82,8 +82,8 @@ std::vector<SortAlgorithm> insertionSorts() {
 	                       "it is not larger, like sorting playing cards in your hand. Very fast on nearly "
 	                       "sorted data.",
 	        .pseudocode = {"for i = 1 to n-1:", "  key = a[i]", "  j = i - 1",
-			               "  while j >= 0 and a[j] > key:", "    a[j+1] = a[j]", "    j = j - 1",
-			               "  a[j+1] = key"},
+	                       "  while j >= 0 and a[j] > key:", "    a[j+1] = a[j]", "    j = j - 1",
+	                       "  a[j+1] = key"},
 	        .complexity = {"O(n)", "O(n^2)", "O(n^2)", "O(1)"},
 	        .stable = true,
 	        .run = insertionSort,
@@ -97,8 +97,8 @@ std::vector<SortAlgorithm> insertionSorts() {
 	            "701, 301, 132, 57, 23, 10, 4, 1). Large gaps move values far in few steps, so the "
 	            "final gap-1 pass has little left to do.",
 	        .pseudocode = {"for gap in 701, 301, 132, 57, 23, 10, 4, 1 (gap < n):", "  for i = gap to n-1:",
-			               "    temp = a[i]; j = i", "    while j >= gap and a[j-gap] > temp:",
-			               "      a[j] = a[j-gap]; j -= gap", "    a[j] = temp"},
+	                       "    temp = a[i]; j = i", "    while j >= gap and a[j-gap] > temp:",
+	                       "      a[j] = a[j-gap]; j -= gap", "    a[j] = temp"},
 	        .complexity = {"O(n log n)", "~O(n^1.3)", "O(n^1.5)", "O(1)"},
 	        .maxSize = 2000,
 	        .run = shellSort,

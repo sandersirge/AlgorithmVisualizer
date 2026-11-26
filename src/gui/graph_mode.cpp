@@ -90,6 +90,67 @@ GraphMode::GraphMode() {
 	selectAlgorithm("dijkstra");
 	player_.setSpeed(3);
 	generate(false);
+	committed_ = graph_;
+}
+
+void GraphMode::saveSettings(Settings& settings) const {
+	settings.set("graph.algorithm", entry().id());
+	settings.setInt("graph.preset", presetIndex_);
+	settings.setInt("graph.nodes", nodeCount_);
+	settings.setInt("graph.seed", seed_);
+	settings.setBool("graph.directed", graph_.directed());
+	settings.setDouble("graph.speed", player_.speed());
+	settings.setBool("graph.show_weights", showWeights_);
+	settings.setBool("graph.show_values", showValues_);
+}
+
+void GraphMode::loadSettings(const Settings& settings) {
+	selectAlgorithm(settings.getString("graph.algorithm", ""));
+	presetIndex_ = static_cast<int>(
+	    settings.getInt("graph.preset", presetIndex_, 0, static_cast<long long>(std::size(ALL_PRESETS)) - 1));
+	nodeCount_ = static_cast<int>(settings.getInt("graph.nodes", nodeCount_, 2, Graph::MAX_NODES));
+	seed_ = static_cast<int>(settings.getInt("graph.seed", seed_, 1, 999'999));
+	showWeights_ = settings.getBool("graph.show_weights", showWeights_);
+	showValues_ = settings.getBool("graph.show_values", showValues_);
+	graph_.setDirected(settings.getBool("graph.directed", graph_.directed()));
+	generate(false);
+	player_.setSpeed(settings.getDouble("graph.speed", player_.speed(), Player<GraphState>::MIN_SPEED,
+	                                    Player<GraphState>::MAX_SPEED));
+	history_.clear();
+	committed_ = graph_;
+}
+
+void GraphMode::forgetPointers() {
+	hoverNode_ = hoverEdge_ = -1;
+	dragNode_ = edgeFrom_ = -1;
+	dragged_ = false;
+	popupNode_ = popupEdge_ = -1; // an open popup closes instead of editing another node or edge
+}
+
+void GraphMode::commitEdits(bool force) {
+	// A node drag, an edge being drawn, a popup or a slider counts as one edit, recorded when finished
+	// (or right away when forced, before an undo)
+	bool editing =
+	    dragNode_ != -1 || edgeFrom_ != -1 ||
+	    (!force && (ImGui::IsAnyItemActive() ||
+	                ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)));
+	if (editing || graph_ == committed_) {
+		return;
+	}
+	history_.record(committed_);
+	committed_ = graph_;
+}
+
+void GraphMode::undoEdit(bool redo) {
+	if (dragNode_ != -1 || edgeFrom_ != -1) {
+		return;
+	}
+	commitEdits(true);
+	if (redo ? history_.redo(graph_) : history_.undo(graph_)) {
+		committed_ = graph_;
+		forgetPointers();
+		restartRun();
+	}
 }
 
 bool GraphMode::selectAlgorithm(std::string_view id) {
@@ -138,7 +199,7 @@ void GraphMode::generate(bool newSeed) {
 	}
 	graph_ = makeGraph(ALL_PRESETS[presetIndex_], nodeCount_, graph_.directed(),
 	                   static_cast<std::uint64_t>(seed_));
-	hoverNode_ = hoverEdge_ = -1;
+	forgetPointers();
 	restartRun();
 }
 
@@ -192,6 +253,9 @@ void GraphMode::mouseEvent(const sf::Event& event, sf::Vector2f mouse, sf::Float
 	mouse_ = mouse;
 	lastArea_ = area;
 	if (const auto* pressed = event.getIf<sf::Event::MouseButtonPressed>()) {
+		if (dragNode_ != -1 || edgeFrom_ != -1) {
+			return; // one thing at a time
+		}
 		auto node = nodeAt(mouse, area);
 		if (pressed->button == sf::Mouse::Button::Left) {
 			if (node) {
@@ -243,24 +307,35 @@ void GraphMode::mouseEvent(const sf::Event& event, sf::Vector2f mouse, sf::Float
 			}
 			edgeFrom_ = -1;
 		}
+	} else if (event.is<sf::Event::FocusLost>()) {
+		// The release may never come: end what the mouse was doing
+		if (dragNode_ != -1 && dragged_) {
+			restartRun();
+		}
+		dragNode_ = edgeFrom_ = -1;
 	}
 }
 
 bool GraphMode::keyPressed(const sf::Event::KeyPressed& key) {
 	using Key = sf::Keyboard::Key;
-	if (key.code == Key::R) {
+	if (int action = ui::undoRedoKey(key)) {
+		undoEdit(action > 0);
+		return true;
+	}
+	bool busy = dragNode_ != -1 || edgeFrom_ != -1;
+	if (key.code == Key::R && !busy) {
 		generate(true);
 		return true;
 	}
-	if (key.code == Key::Delete || key.code == Key::Backspace) {
-		if (hoverNode_ != -1) {
+	if ((key.code == Key::Delete || key.code == Key::Backspace) && !busy) {
+		if (hoverNode_ >= 0 && hoverNode_ < graph_.nodeCount()) {
 			graph_.removeNode(hoverNode_);
-		} else if (hoverEdge_ != -1) {
+		} else if (hoverEdge_ >= 0 && hoverEdge_ < graph_.edgeCount()) {
 			graph_.removeEdge(hoverEdge_);
 		} else {
 			return false;
 		}
-		hoverNode_ = hoverEdge_ = -1;
+		forgetPointers();
 		restartRun();
 		return true;
 	}
@@ -290,8 +365,11 @@ void GraphMode::popups() {
 			if (ImGui::MenuItem("Delete node")) {
 				graph_.removeNode(popupNode_);
 				popupNode_ = -1;
+				forgetPointers();
 				restartRun();
 			}
+		} else {
+			ImGui::CloseCurrentPopup(); // the node is gone (undo, generate)
 		}
 		ImGui::EndPopup();
 	}
@@ -309,15 +387,19 @@ void GraphMode::popups() {
 			if (graph_.directed() && ImGui::MenuItem("Reverse direction")) {
 				GraphEdge reversed{e.to, e.from, e.weight};
 				graph_.removeEdge(popupEdge_);
+				forgetPointers(); // the edges after the removed one moved down
 				popupEdge_ = graph_.addEdge(reversed.from, reversed.to, reversed.weight);
 				restartRun();
 			}
 			if (ImGui::MenuItem("Delete edge")) {
 				graph_.removeEdge(popupEdge_);
 				popupEdge_ = -1;
+				forgetPointers();
 				ImGui::CloseCurrentPopup();
 				restartRun();
 			}
+		} else {
+			ImGui::CloseCurrentPopup(); // the edge is gone (undo, generate)
 		}
 		ImGui::EndPopup();
 	}
@@ -362,6 +444,7 @@ void GraphMode::controls() {
 	if (ImGui::Button("Clear", ImVec2{-1.f, 0.f})) {
 		graph_ = Graph{};
 		graph_.setDirected(false);
+		forgetPointers();
 		restartRun();
 	}
 	bool directed = graph_.directed();
@@ -378,6 +461,10 @@ void GraphMode::controls() {
 	ui::keys("Right-click", "node: start, goal, delete");
 	ui::keys("Click edge", "weight, direction, delete");
 	ui::keys("Delete", "remove what is under the mouse");
+	ui::keys("Ctrl+Z  Ctrl+Y", "undo / redo an edit");
+	if (int action = ui::undoRedoButtons(history_.canUndo() || !(graph_ == committed_), history_.canRedo())) {
+		undoEdit(action > 0);
+	}
 
 	ui::section("View");
 	ImGui::Checkbox("Weights", &showWeights_);
@@ -445,14 +532,14 @@ Caption GraphMode::captionFor(const Event* event) const {
 			    {"Path: ", theme::PATH},
 			    {route},
 			    {std::format("   cost {}", number(state.distance[static_cast<size_t>(runGraph_->goal())])),
-				 MUTED}};
+			     MUTED}};
 		}
 		if (entry().graph && entry().graph->family == "Minimum spanning tree") {
 			long long weight = 0;
 			for (int e = 0; e < runGraph_->edgeCount(); e++) {
 				weight += state.edgeMarks[static_cast<size_t>(e)] == EdgeMark::Tree
 				              ? runGraph_->edges()[static_cast<size_t>(e)].weight
-							  : 0;
+				              : 0;
 			}
 			return {{"Spanning tree: ", theme::SORTED},
 			        {std::format("{} edges, total weight {}", state.accepted, weight)}};
@@ -519,7 +606,7 @@ Caption GraphMode::captionFor(const Event* event) const {
 		return {{node(event->a), groupColor(static_cast<int>(event->value))},
 		        {entry().graph && entry().graph->id == "tarjan"
 		             ? std::format(" belongs to component {}", event->value + 1)
-					 : std::format(" joins the component of {}", node(static_cast<int>(event->value)))}};
+		             : std::format(" joins the component of {}", node(static_cast<int>(event->value)))}};
 	case EventType::Message:
 		return {{tracer_->messages()[static_cast<size_t>(event->a)]}};
 	default:
@@ -650,6 +737,7 @@ void GraphMode::playback() {
 }
 
 void GraphMode::update(double seconds) {
+	commitEdits();
 	player_.update(seconds);
 	player_.prefetch(playback::PREFETCH_PER_FRAME);
 }
@@ -701,8 +789,8 @@ void GraphMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 			bool onPath = mark == NodeMark::Path && state.marks[static_cast<size_t>(p)] == NodeMark::Path;
 			edgeColor[static_cast<size_t>(e)] =
 			    onPath ? theme::PATH
-				       : (mark == NodeMark::FrontierB || mark == NodeMark::VisitedB ? theme::FRONTIER_B
-				                                                                    : theme::VISITED);
+			           : (mark == NodeMark::FrontierB || mark == NodeMark::VisitedB ? theme::FRONTIER_B
+			                                                                        : theme::VISITED);
 			edgeWidth[static_cast<size_t>(e)] = onPath ? 6.f : 3.5f;
 		}
 	}

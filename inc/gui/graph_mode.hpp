@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/edit_history.hpp"
 #include "core/graph.hpp"
 #include "core/graph_algorithms.hpp"
 #include "core/graph_state.hpp"
@@ -31,6 +32,8 @@ public:
 	void seek(std::size_t step) override { player_.seek(step); }
 	bool selectAlgorithm(std::string_view id) override;
 	bool selectPreset(int index) override;
+	void saveSettings(Settings& settings) const override;
+	void loadSettings(const Settings& settings) override;
 
 private:
 	// One entry of the algorithm list: a path search or a graph algorithm
@@ -47,6 +50,13 @@ private:
 	const Entry& entry() const { return entries_[static_cast<size_t>(entryIndex_)]; }
 	void restartRun();
 	void generate(bool newSeed);
+	// Forgets the hovered, dragged and edge-drawing nodes and edges: after nodes or edges were removed
+	// or the whole graph was replaced, their indexes may point elsewhere or past the end
+	void forgetPointers();
+	// Records the edits made since the last call as one undo step, once no edit is in progress;
+	// orce records an unfinished popup or widget edit too (not a mouse drag)
+	void commitEdits(bool force = false);
+	void undoEdit(bool redo);
 	// Where the graph is drawn: the drawing area below the caption, with a margin
 	static sf::FloatRect graphArea(sf::FloatRect area);
 	sf::Vector2f positionOf(int node, sf::FloatRect area) const;
@@ -82,6 +92,8 @@ private:
 	bool openNodePopup_ = false;
 	bool openEdgePopup_ = false;
 	sf::FloatRect lastArea_;
+	Graph committed_; // graph_ as of the last undo step
+	EditHistory<Graph> history_;
 
 	// The run reads these, so they are replaced only after the player dropped its generator
 	std::unique_ptr<Graph> runGraph_;

@@ -150,7 +150,7 @@ void testSearches() {
 			Grid grid = randomGrid(width, height, walls, weights, diagonal, rng);
 			std::string name =
 			    std::format("{} round {} ({}x{}, walls {:.1f}, {}, {})", algorithm.id, round, width, height,
-				            walls, weights ? "weights" : "uniform", diagonal ? "diagonal" : "4-way");
+			                walls, weights ? "weights" : "uniform", diagonal ? "diagonal" : "4-way");
 			testSearch(algorithm, grid, name);
 		}
 	}

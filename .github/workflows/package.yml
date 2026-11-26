@@ -117,6 +117,17 @@ jobs:
           mkdir -p "dist/$PACKAGE"
           cp build/bin/algoviz* README.md "dist/$PACKAGE/"
           rm -f "dist/$PACKAGE"/*.dll
+          # Licence texts of everything CMake downloaded and linked in (SFML, its FreeType, ImGui, ...)
+          for dir in build/_deps/*-src; do
+            name=$(basename "$dir" -src)
+            for file in "$dir"/LICENSE* "$dir"/LICENCE* "$dir"/COPYING* "$dir"/license* "$dir"/docs/FTL.TXT; do
+              if [ -f "$file" ]; then
+                mkdir -p "dist/$PACKAGE/licenses/$name"
+                cp "$file" "dist/$PACKAGE/licenses/$name/"
+              fi
+            done
+          done
+          ls -R "dist/$PACKAGE/licenses"
           cd dist
           if [ "${{ runner.os }}" = Linux ]; then
             tar -czf "$PACKAGE.tar.gz" "$PACKAGE"

@@ -1,0 +1,89 @@
+# Development plan
+
+What could make Algorithm Visualizer better after v1.0.0, grouped into release-sized phases. Each
+item says what to do, why, roughly how big it is (**S** = an evening, **M** = a few days,
+**L** = a week or more) and where in the code it starts.
+
+## Phase 1 (v1.1): robustness and polish
+
+Things that make the existing app more solid before adding features.
+
+| # | Item | Why | Size | Where |
+|---|---|---|---|---|
+| 1.1 | **Sanitizer CI job** (`-fsanitize=address,undefined`) running all tests on Linux | The dangling reference in the distribution sorts' coroutine (fixed in 896b322) only showed up by luck on GCC 13; ASan reports such bugs on every compiler | S | `.github/workflows/ci.yml`, a `ALGOVIZ_SANITIZE` CMake option |
+| 1.2 | **clang-tidy** with `bugprone-*`, `cppcoreguidelines-avoid-reference-coroutine-parameters`, `performance-*` | The second check above flags reference parameters of coroutines at compile time | S | `.clang-tidy`, CI job |
+| 1.3 | **Pin clang-format** (e.g. `pip install clang-format==21.*`), reformat once with it, make the CI check blocking | Today the CI formatting job always reports ~115 differences because CLion's clang-format and Ubuntu's disagree | S | `ci.yml`, `Makefile format` |
+| 1.4 | **High-DPI scaling**: read the monitor's content scale and scale fonts, panel widths and node sizes | Font and panel sizes are fixed pixels; on a 4K laptop everything is tiny | M | `App::loadFonts`, `theme.hpp`, `graph_mode.cpp` (`NODE_RADIUS`) |
+| 1.5 | **Remember settings** between runs: speed, open/closed panels, last tab and algorithm, view toggles, window size | Every start begins from defaults (`IniFilename = nullptr`) | S | a small `settings.ini` next to the user config dir, `App` |
+| 1.6 | **About dialog** with the version (from CMake `PROJECT_VERSION`), links and licences (SFML zlib, ImGui MIT) | Users cannot see which version they run; third-party licences should ship with the binaries | S | `configure_file` for a `version.hpp`, `App` |
+| 1.7 | **Smoke test of the GUI in CI**: run `algoviz --screenshot` for each tab under `xvfb-run` and check the image is not blank | The GUI code is only built in CI, never run | S | `ci.yml` (Linux), maybe compare against reference images later |
+| 1.8 | **Throttle restarts while painting** on the grid: restart the run once when the mouse is released (or at most every 100 ms) instead of after every painted cell | Dragging across a large grid with IDA* or Bellman-Ford selected restarts an expensive run dozens of times per second | S | `GridMode::editCell`, `mouseEvent` |
+| 1.9 | **Undo / redo for edits** (grid cells, graph nodes and edges) | A misplaced right-drag or Delete cannot be taken back | M | copy of `Grid`/`Graph` on a stack in `GridMode`/`GraphMode` |
+| 1.10 | **Release packaging extras**: icon for the window and the `.exe`, a macOS `.app` bundle, a Linux AppImage, checksums in the release | The downloads are bare executables; macOS users have to allow an unsigned binary | M | `package.yml`, `res/` |
+| 1.11 | **Update ImGui** to 1.92+ once ImGui-SFML supports it, and drop `-Wno-deprecated-declarations` | Pinned to ImGui 1.91.9b / ImGui-SFML 3.0; 1.92 brings dynamic font sizes, which helps 1.4 | S | `CMakeLists.txt` |
+
+## Phase 2 (v1.2): understanding the algorithms better
+
+Features that help a learner follow what happens, not just watch it.
+
+| # | Item | Why | Size | Where |
+|---|---|---|---|---|
+| 2.1 | **Breakpoints on pseudocode lines**: click a line to stop playback there ("run until the next swap" / "until the next merge") | Long runs (merge sort on 500 values) are hard to stop at the interesting moment | M | `Player` (stop predicate), `ui::pseudocode` clickable |
+| 2.2 | **Coarse steps**: step by pass / partition / merge / node expansion instead of by single event | Single events are great for detail but slow for the big picture; both levels are useful | M | events get a `group` id (or a "macro step" marker event); `Player::stepGroup` |
+| 2.3 | **Call stack panel** for recursive algorithms (merge, quick, stooge, Tarjan, IDA*): show the active `mergeSort(lo, hi)` frames | The range bracket shows only the innermost call | M | a new `Frame` event (push/pop) applied to a stack in the state |
+| 2.4 | **Side-by-side / race mode**: the same input run by two or more algorithms in split canvases, played in sync | Comparing bubble vs insertion vs merge sort on the same data is the classic lesson | L | `SortMode` with several players; same for grid searches |
+| 2.5 | **Benchmark chart**: comparisons/swaps/visited for n = 8…2000 per algorithm, plotted on log axes next to n, n log n, n² | Turns the counters into the complexity classes from the info panel | M | runs the generators without a GUI (they are already headless), ImGui plot or ImPlot |
+| 2.6 | **Sound** (optional): a tone per compare/write, pitch = value | A well-loved feature of sorting visualizers; makes patterns audible | M | SFML Audio (`SFML_BUILD_AUDIO ON`), a synthesizer of short sine buffers |
+| 2.7 | **Quiz mode**: pause before a step and ask "which two indices are compared next?" / "which cell is visited next?" | Active recall instead of passive watching | M | uses the recorded history: the next event is the answer |
+| 2.8 | **Real code view**: show the C++ (or Python) implementation next to the pseudocode, with the same line highlighted | Bridges pseudocode and code students write | M | per-algorithm source snippets with a line map in the registries |
+| 2.9 | **Floyd-Warshall next-hop matrix and path query**: click a matrix cell to show its shortest path on the graph | The matrix gives distances but not the routes | S | a second matrix in `GraphState`, click handling in `matrixTable()` |
+| 2.10 | **Export**: GIF/MP4 of a run (frames via the existing screenshot path) and a text log of all steps | Useful for slides, reports and sharing | M | `--record` option, `sf::Texture::copyToImage` per frame, an encoder (gif.h) |
+
+## Phase 3 (v1.3): more algorithms
+
+| # | Item | Size | Notes |
+|---|---|---|---|
+| 3.1 | Sorting: **introsort / pdqsort** (what `std::sort` really does), **block merge sort** (in-place stable), **bead sort**, **sleep sort**, **radix with a selectable base** (2, 10, 16, 256) | M | `src/core/sorts/`; the tracer already covers everything these need |
+| 3.2 | Path search: **weighted A\*** (h × w, w slider), **selectable heuristics** (Manhattan, Euclidean, Chebyshev, octile, 0), **bidirectional Dijkstra / A\***, **Theta\*** (any-angle paths), **beam search** | M | `src/core/paths/`; heuristics through `SearchProblem` |
+| 3.3 | Dynamic pathfinding: **D\* Lite / LPA\***, where walls can be painted *while* the search runs and the path repairs itself | L | needs events that change the grid during a run; impressive demo |
+| 3.4 | Mazes: **Wilson's**, **Aldous-Broder**, **Eller's**, **growing tree**, **sidewinder**, **binary tree**; maze solvers **wall follower** and **dead-end filling**; animate generation as its own run | M | `grid.cpp`; generation as a generator gives step playback for free |
+| 3.5 | Graphs: **max flow** (Edmonds-Karp, Dinic) with residual edges, **bipartite matching** (Hopcroft-Karp), **articulation points and bridges**, **Kosaraju** next to Tarjan, **Euler path** (Hierholzer), **greedy / DSatur colouring**, **bipartiteness check**, **TSP heuristics** (nearest neighbour, 2-opt) | L | `src/core/graph_algorithms/`; flow needs edge capacities and a flow label per edge |
+| 3.6 | **Grid as a graph source**: run the graph algorithms (MST, SCC) on the grid's cells | S | `Grid` already implements `SearchSpace`; needs edge ids |
+
+## Phase 4 (v2.0): bigger steps
+
+| # | Item | Size | Notes |
+|---|---|---|---|
+| 4.1 | **Data structures tab**: binary heap, BST / AVL / red-black tree insert and delete with rotations, hash table with chaining and probing, union-find | L | a tree layout view; the event/player core is reused unchanged |
+| 4.2 | **Save and load** inputs: arrays, grids and graphs as JSON; share a scenario as a file or a short code | M | a tiny JSON writer/reader; also used for presets and tests |
+| 4.3 | **Larger graphs** than 26 nodes: names beyond A–Z, zoom and pan, force-directed layout, import of edge lists | M | `Graph::nodeName`, a view transform in `GraphMode` |
+| 4.4 | **Web version** (WebAssembly) so it runs in a browser without installing | L | SFML has no web backend: the core compiles as is, the GUI would move to ImGui + SDL3/GLFW with WebGL via Emscripten |
+| 4.5 | **Estonian translation** (and a language switch) | M | all UI strings and descriptions through one table; the algorithm texts are the bulk |
+| 4.6 | **Accessibility**: a colour-blind-safe palette, a light theme, larger-text option, patterns as well as colours for marks | M | `theme.hpp`, `ui::applyTheme` |
+
+## Internal improvements (any time)
+
+- **Keyframes for seeking**: seeking now applies or undoes events one by one (fine up to the
+  2 000 000-step limit, which is about 80 MB of history). Snapshots every few thousand steps would
+  make seeking O(1)-ish and allow raising the limit for O(n²) sorts on big inputs. (`Player`)
+- **Smaller events**: `Event` is 40 bytes; most events need 16–24. A tagged, packed layout would
+  halve the history's memory. (`event.hpp`)
+- **Animate copies**, not only swaps: in merge sort a value written from `aux` could fly from its
+  `aux` bar to its target bar (the source index is already recorded in the event). (`SortMode::animate`)
+- **Shared mode base**: `SortMode`, `GridMode` and `GraphMode` repeat restart/player/caption/info
+  code; a `ModeBase<State>` template would remove ~150 lines each and keep their panels consistent.
+- **Split `graph_mode.cpp`** (830 lines) into editor, drawing and panels.
+- **Tests for the GUI logic** that does not need a window: captions (`captionFor`), custom-number
+  parsing (`applyCustomInput`), grid/graph edit operations.
+- **Fuzz the core**: random inputs of random sizes through every algorithm with the replay/undo
+  checks, run nightly with sanitizers (builds on 1.1).
+- **Documentation**: an animated GIF per tab in the README, and a short "how to add an algorithm"
+  guide (tracer → generator → registry entry → test) for contributors.
+
+## Suggested order
+
+1. Phase 1 items 1.1–1.3 and 1.8 first: cheap, and they protect everything that follows.
+2. Then 1.4–1.6 and 1.9 for everyday use, and release **v1.1**.
+3. From phase 2, 2.1 + 2.2 (breakpoints, coarse steps) and 2.4 (race mode) give the most teaching
+   value; 2.5 (benchmark chart) is a quick win since the generators already run headless.
+4. Phase 3 can be done algorithm by algorithm, each with its tests, whenever there is time.

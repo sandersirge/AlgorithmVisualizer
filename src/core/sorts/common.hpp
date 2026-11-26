@@ -18,8 +18,9 @@ std::vector<SortAlgorithm> noveltySorts();      // stooge, bogo
 
 // Shared pieces
 // Sorts [lo, hi] by inserting each value into the sorted part on its left (stable)
-Generator<Event> insertionRange(SortTracer& t, int lo, int hi, int lineCompare, int lineShift,
-                                int lineInsert);
+// stepEach: every inserted value starts a coarse step (Event::begins)
+Generator<Event> insertionRange(SortTracer& t, int lo, int hi, int lineCompare, int lineShift, int lineInsert,
+                                bool stepEach = false);
 // Merges the sorted runs [lo, mid] and [mid+1, hi] through aux (stable)
 Generator<Event> mergeRuns(SortTracer& t, int lo, int mid, int hi, int lineCopy, int lineMerge);
 } // namespace sorts

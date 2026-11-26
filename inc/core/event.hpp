@@ -37,6 +37,9 @@ inline constexpr std::uint8_t CONST_B = 4; // b is not an index: the compared va
 struct Event {
 	EventType type = EventType::Message;
 	std::uint8_t flags = 0;
+	// The first event of a larger step (a pass, a merge, a partition, a node expansion): the player's
+	// coarse steps go from one of these to the next. Set by the tracers' beginStep().
+	bool begins = false;
 	int a = -1;
 	int b = -1;
 	int line = -1; // pseudocode line to highlight (0-based), -1 = none

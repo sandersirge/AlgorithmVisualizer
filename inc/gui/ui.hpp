@@ -47,8 +47,10 @@ void stats(const std::vector<std::pair<std::string, std::string>>& items);
 void richText(const Caption& parts);
 // The caption of the current step in a card
 void stepCard(const Caption& parts);
-// Pseudocode with line numbers; the current line is highlighted
-void pseudocode(const std::vector<std::string_view>& lines, int current);
+// Pseudocode with line numbers; the current line is highlighted. With breakpoints, clicking a line
+// toggles its entry (a red dot on the number). Returns true when a breakpoint changed.
+bool pseudocode(const std::vector<std::string_view>& lines, int current,
+                std::vector<bool>* breakpoints = nullptr);
 // A colour square and a label; two per row when `sameLine` is set for the second
 void legend(sf::Color color, const char* label);
 // Key caps followed by an explanation, e.g. keys("Space", "play / pause")

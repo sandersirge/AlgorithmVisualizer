@@ -62,6 +62,7 @@ Generator<Event> prim(GraphTracer& t, const Graph& g) {
 		while (!queue.empty()) {
 			auto [w, e] = queue.top();
 			queue.pop();
+			t.beginStep();
 			const GraphEdge& edge = g.edges()[static_cast<size_t>(e)];
 			bool fromIn = inTree[static_cast<size_t>(edge.from)];
 			bool toIn = inTree[static_cast<size_t>(edge.to)];
@@ -117,6 +118,7 @@ Generator<Event> kruskal(GraphTracer& t, const Graph& g) {
 			break; // a spanning tree has V - 1 edges
 		}
 		const GraphEdge& edge = g.edges()[static_cast<size_t>(e)];
+		t.beginStep();
 		co_yield t.markEdge(e, EdgeMark::Candidate, 2);
 		if (components.find(edge.from) != components.find(edge.to)) {
 			co_yield t.markEdge(e, EdgeMark::Tree, 3);
@@ -136,6 +138,7 @@ Generator<Event> boruvka(GraphTracer& t, const Graph& g) {
 		co_yield t.group(v, v, 0);
 	}
 	for (int round = 1; components.count() > 1; round++) {
+		t.beginStep();
 		co_yield t.message(
 		    "Round " + std::to_string(round) + ": " + std::to_string(components.count()) + " components", 1);
 		// The cheapest edge leaving each component
@@ -200,6 +203,7 @@ std::vector<GraphAlgorithm> spanningTreeAlgorithms() {
 	        .space = "O(E)",
 	        .kind = GraphKind::Undirected,
 	        .distanceName = "key",
+	        .stepUnit = "edge",
 	        .run = prim,
 	    },
 	    {
@@ -216,6 +220,7 @@ std::vector<GraphAlgorithm> spanningTreeAlgorithms() {
 	        .time = "O(E log E)",
 	        .space = "O(V)",
 	        .kind = GraphKind::Undirected,
+	        .stepUnit = "edge",
 	        .run = kruskal,
 	    },
 	    {
@@ -232,6 +237,7 @@ std::vector<GraphAlgorithm> spanningTreeAlgorithms() {
 	        .time = "O(E log V)",
 	        .space = "O(V)",
 	        .kind = GraphKind::Undirected,
+	        .stepUnit = "round",
 	        .run = boruvka,
 	    },
 	};

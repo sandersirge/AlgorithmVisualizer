@@ -28,6 +28,9 @@ struct SortAlgorithm {
 	bool usesAux = false;    // shows the helper array under the bars
 	bool usesCounts = false; // shows the counts array under the bars
 	int maxSize = 300;       // largest input the app offers (keeps slow algorithms watchable)
+	// What one coarse step is ("pass", "merge", ...): the run marks where each starts (Event::begins).
+	// Empty = no coarse steps.
+	std::string_view stepUnit = {};
 	Generator<Event> (*run)(SortTracer&) = nullptr;
 };
 

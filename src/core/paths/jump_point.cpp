@@ -198,6 +198,7 @@ Generator<Event> jumpPointSearch(GraphTracer& t, const SearchProblem& p) {
 		if (t.markOf(u) == NodeMark::Visited) {
 			continue;
 		}
+		t.beginStep();
 		co_yield t.mark(u, NodeMark::Visited, 2);
 		if (u == p.goal) {
 			YIELD_FROM(markPath(t, fillIn(g, chainTo(t, u)), 3));
@@ -249,6 +250,7 @@ std::vector<PathAlgorithm> gridSearches() {
 	        .usesHeuristic = true,
 	        .gridOnly = true,
 	        .ignoresWeights = true,
+	        .stepUnit = "expansion",
 	        .run = jumpPointSearch,
 	    },
 	};

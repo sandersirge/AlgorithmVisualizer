@@ -32,6 +32,7 @@ public:
 		limitReached_ = false;
 		playing_ = false;
 		accumulator_ = 0;
+		breakCursor_ = static_cast<std::size_t>(-1);
 	}
 
 	// Drops the generator (do this before destroying the data it reads)
@@ -55,6 +56,38 @@ public:
 		cursor_--;
 		undo(state_, history_[cursor_]);
 		return true;
+	}
+
+	// Coarse steps: from the start of one larger step (a pass, a merge, a node expansion: an event with
+	// Event::begins) to the start of the next, so the state shows a whole step done. Breakpoints are
+	// ignored. Returns false when there was nothing to do.
+	bool stepUnitForward() {
+		if (!stepForward()) {
+			return false;
+		}
+		while (hasNext() && !history_[cursor_].begins) {
+			stepForward();
+		}
+		return true;
+	}
+
+	// Back to the start of the current larger step, or of the previous one when already at a start
+	bool stepUnitBack() {
+		if (!stepBack()) {
+			return false;
+		}
+		while (cursor_ > 0 && !history_[cursor_].begins) {
+			stepBack();
+		}
+		return true;
+	}
+
+	// Breakpoints: playing pauses right after an event on one of these pseudocode lines
+	void setBreakpoints(std::vector<bool> lines) { breakpoints_ = std::move(lines); }
+	const std::vector<bool>& breakpoints() const { return breakpoints_; }
+	// True while paused on the event where playback hit a breakpoint (still set on that line)
+	bool atBreakpoint() const {
+		return !playing_ && breakCursor_ == cursor_ && cursor_ > 0 && onBreakpoint(history_[cursor_ - 1]);
 	}
 
 	// Goes to the state after `step` events (pulls more events if needed; stops at the end)
@@ -103,7 +136,7 @@ public:
 	void setSpeed(double stepsPerSecond) { speed_ = std::clamp(stepsPerSecond, MIN_SPEED, MAX_SPEED); }
 	double speed() const { return speed_; }
 
-	// Advances by speed * seconds steps while playing; pauses at the end
+	// Advances by speed * seconds steps while playing; pauses at the end or at a breakpoint
 	void update(double seconds) {
 		if (!playing_) {
 			return;
@@ -115,6 +148,11 @@ public:
 			accumulator_ -= 1.0;
 			if (!stepForward()) {
 				pause();
+				return;
+			}
+			if (onBreakpoint(history_[cursor_ - 1])) {
+				pause();
+				breakCursor_ = cursor_;
 				return;
 			}
 		}
@@ -132,6 +170,14 @@ public:
 	bool atEnd() const { return finished_ && cursor_ == history_.size(); }
 
 private:
+	// True when another event can be applied (pulls it from the generator if needed)
+	bool hasNext() { return cursor_ < history_.size() || pull(); }
+
+	bool onBreakpoint(const Event& event) const {
+		return event.line >= 0 && static_cast<std::size_t>(event.line) < breakpoints_.size() &&
+		       breakpoints_[static_cast<std::size_t>(event.line)];
+	}
+
 	bool pull() {
 		if (finished_) {
 			return false;
@@ -160,4 +206,6 @@ private:
 	bool playing_ = false;
 	double speed_ = 20.0;
 	double accumulator_ = 0;
+	std::vector<bool> breakpoints_;                          // by pseudocode line
+	std::size_t breakCursor_ = static_cast<std::size_t>(-1); // where playing last stopped at a breakpoint
 };

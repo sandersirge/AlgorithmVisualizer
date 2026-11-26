@@ -25,6 +25,7 @@ Generator<Event> floydWarshall(GraphTracer& t, const Graph& g) {
 		}
 	}
 	for (int k = 0; k < n; k++) {
+		t.beginStep();
 		co_yield t.mark(k, NodeMark::Frontier, 1);
 		co_yield t.message("Allow paths through " + Graph::nodeName(k), 1);
 		for (int i = 0; i < n; i++) {
@@ -80,10 +81,12 @@ Generator<Event> johnson(GraphTracer& t, const Graph& g) {
 		co_yield t.message("Negative cycle: Bellman-Ford never settles, so there are no shortest paths", 1);
 		co_return;
 	}
+	t.beginStep();
 	co_yield t.message("Reweight: w'(u, v) = w + h(u) - h(v) is never negative", 2);
 
 	// Dijkstra from every node with the new weights, then undo the reweighting
 	for (int s = 0; s < n; s++) {
+		t.beginStep();
 		co_yield t.mark(s, NodeMark::Frontier, 3);
 		std::vector<long long> dist(static_cast<size_t>(n), INF_DISTANCE);
 		using Entry = std::pair<long long, int>;
@@ -134,6 +137,7 @@ std::vector<GraphAlgorithm> allPairsAlgorithms() {
 	        .time = "O(V^3)",
 	        .space = "O(V^2)",
 	        .usesMatrix = true,
+	        .stepUnit = "round",
 	        .run = floydWarshall,
 	    },
 	    {
@@ -153,6 +157,7 @@ std::vector<GraphAlgorithm> allPairsAlgorithms() {
 	        .space = "O(V^2)",
 	        .usesMatrix = true,
 	        .labelName = "h",
+	        .stepUnit = "source",
 	        .run = johnson,
 	    },
 	};

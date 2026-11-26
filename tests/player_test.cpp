@@ -1,10 +1,17 @@
 // The player: lazy pulling, stepping both ways, seeking, speed and the step limit.
 #include "check.hpp"
+#include "core/graph.hpp"
+#include "core/graph_algorithms.hpp"
+#include "core/graph_tracer.hpp"
+#include "core/grid.hpp"
+#include "core/paths.hpp"
 #include "core/player.hpp"
 #include "core/random.hpp"
 #include "core/sort_state.hpp"
 #include "core/sorts.hpp"
 
+#include <algorithm>
+#include <format>
 #include <memory>
 #include <vector>
 
@@ -134,6 +141,149 @@ void testLimit() {
 	check(small.player.finished() && !small.player.limitReached(), "short runs do not hit the limit");
 }
 
+// Where the coarse steps start: 0, every event with Event::begins, and the end
+std::vector<std::size_t> unitStarts(const std::vector<Event>& history) {
+	std::vector<std::size_t> starts{0};
+	for (std::size_t i = 1; i < history.size(); i++) {
+		if (history[i].begins) {
+			starts.push_back(i);
+		}
+	}
+	starts.push_back(history.size());
+	return starts;
+}
+
+void testCoarseSteps() {
+	for (std::string_view id : {"bubble", "insertion", "merge", "quick", "counting"}) {
+		std::vector<int> input = makeData(20, Distribution::Random, 21);
+		std::vector<SortState> expected = allStates(id, input);
+		Run run(id, input);
+		Player<SortState>& player = run.player;
+		player.toEnd();
+		std::vector<std::size_t> starts = unitStarts(player.history());
+		check(starts.size() > 3, std::string(id) + ": the run has several coarse steps");
+		player.restart();
+
+		std::vector<std::size_t> forward{player.cursor()};
+		while (player.stepUnitForward()) {
+			forward.push_back(player.cursor());
+		}
+		check(forward == starts, std::string(id) + ": forward coarse steps stop at every step start");
+		check(player.atEnd() && player.state() == expected.back(), std::string(id) + ": and end at the end");
+
+		std::vector<std::size_t> backward{player.cursor()};
+		while (player.stepUnitBack()) {
+			backward.push_back(player.cursor());
+			if (player.state() != expected[player.cursor()]) {
+				backward.push_back(static_cast<std::size_t>(-1)); // makes the check fail
+			}
+		}
+		std::ranges::reverse(backward);
+		check(backward == starts, std::string(id) + ": backward coarse steps retrace them");
+
+		// From the middle of a step: back goes to its start, forward to the next start
+		player.seek(starts[2] + 1);
+		player.stepUnitBack();
+		check(player.cursor() == starts[2], std::string(id) + ": back from inside a step goes to its start");
+		player.seek(starts[2] + 1);
+		player.stepUnitForward();
+		check(player.cursor() == starts[3], std::string(id) + ": forward from inside goes to the next start");
+	}
+
+	// A fresh player pulls what a coarse step needs
+	Run fresh("bubble", makeData(15, Distribution::Random, 2));
+	check(fresh.player.stepUnitForward() && fresh.player.cursor() > 1 &&
+	          fresh.player.history()[fresh.player.cursor()].begins,
+	      "a coarse step on a fresh player stops before the next step start");
+}
+
+void testBreakpoints() {
+	std::vector<int> input = makeData(25, Distribution::Random, 8);
+	Run run("bubble", input);
+	Player<SortState>& player = run.player;
+	std::vector<bool> lines(7, false);
+	lines[4] = true; // "swap a[j], a[j+1]"
+	player.setBreakpoints(lines);
+	player.setSpeed(Player<SortState>::MAX_SPEED);
+
+	int stops = 0;
+	bool allSwaps = true;
+	player.play();
+	for (int frame = 0; frame < 100'000 && !player.atEnd(); frame++) {
+		player.update(1.0);
+		if (!player.playing() && !player.atEnd()) {
+			stops++;
+			allSwaps = allSwaps && player.atBreakpoint() && player.current()->type == EventType::Swap &&
+			           player.current()->line == 4;
+			player.play();
+		}
+	}
+	SortTracer reference(input);
+	int swaps = 0;
+	for (const Event& event : findSort("bubble")->run(reference)) {
+		swaps += event.type == EventType::Swap;
+	}
+	check(allSwaps, "playing stops right after each event on the breakpoint line");
+	check(stops == swaps, std::format("one stop per swap ({} stops, {} swaps)", stops, swaps));
+	check(player.atEnd() && !player.atBreakpoint(), "playing still reaches the end");
+
+	player.restart();
+	player.setBreakpoints({});
+	player.play();
+	player.update(1.0);
+	check(player.cursor() > 1000 || player.atEnd(), "without breakpoints playing does not stop");
+
+	player.restart();
+	player.setBreakpoints(lines);
+	check(player.stepUnitForward() && !player.atBreakpoint(), "coarse steps ignore breakpoints");
+
+	player.restart();
+	player.play();
+	for (int frame = 0; frame < 1000 && player.playing(); frame++) {
+		player.update(1.0);
+	}
+	check(player.atBreakpoint(), "paused at a breakpoint");
+	player.setBreakpoints({});
+	check(!player.atBreakpoint(), "removing the breakpoint ends the breakpoint status");
+}
+
+// An algorithm has a step unit exactly when its runs mark step starts, and then it has several
+template <typename Events>
+void checkUnits(std::string_view id, std::string_view unit, Events&& events) {
+	int begins = 0;
+	int total = 0;
+	for (const Event& event : events) {
+		begins += event.begins;
+		total++;
+	}
+	if (unit.empty()) {
+		check(begins == 0, std::format("{}: no step unit, so no step starts ({} found)", id, begins));
+	} else {
+		check(begins >= 2 && begins < total,
+		      std::format("{}: {} step starts ({}) in {} events", id, unit, begins, total));
+	}
+}
+
+void testStepUnitsDeclared() {
+	for (const SortAlgorithm& algorithm : sortAlgorithms()) {
+		SortTracer t(makeData(algorithm.id == "bogo" ? 5 : 20, Distribution::Random, 4));
+		checkUnits(algorithm.id, algorithm.stepUnit, algorithm.run(t));
+	}
+	Grid grid(15, 11);
+	generateMaze(grid, MazeKind::RandomWalls, 6);
+	for (const PathAlgorithm& algorithm : pathAlgorithms()) {
+		GraphTracer t(grid.nodeCount());
+		SearchProblem problem{grid, &grid, grid.start(), grid.goal()};
+		checkUnits(algorithm.id, algorithm.stepUnit, algorithm.run(t, problem));
+	}
+	for (const GraphAlgorithm& algorithm : graphAlgorithms()) {
+		bool directed = algorithm.kind == GraphKind::Directed;
+		Graph g = makeGraph(directed ? GraphPreset::Dag : GraphPreset::Random, 9, directed, 3);
+		GraphTracer t(g.nodeCount(), g.edgeCount(), algorithm.usesMatrix);
+		checkUnits(algorithm.id, algorithm.stepUnit, algorithm.run(t, g));
+	}
+}
+
 } // namespace
 
 int main() {
@@ -142,5 +292,8 @@ int main() {
 	testFreshPlayerSeek();
 	testSpeed();
 	testLimit();
+	testCoarseSteps();
+	testBreakpoints();
+	testStepUnitsDeclared();
 	return test::report("player_test");
 }

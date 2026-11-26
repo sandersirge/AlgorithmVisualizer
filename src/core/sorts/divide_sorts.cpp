@@ -9,6 +9,7 @@
 namespace sorts {
 
 Generator<Event> mergeRuns(SortTracer& t, int lo, int mid, int hi, int lineCopy, int lineMerge) {
+	t.beginStep();
 	co_yield t.range(lo, hi, lineCopy);
 	for (int k = lo; k <= hi; k++) {
 		co_yield t.setAux(k, t.at(k), lineCopy, k);
@@ -75,6 +76,7 @@ Generator<Event> timMergeAt(SortTracer& t, std::vector<Run>& runs, size_t k) {
 	Run b = runs[k + 1];
 	runs[k].length += b.length;
 	runs.erase(runs.begin() + static_cast<std::ptrdiff_t>(k) + 1);
+	t.beginStep();
 	co_yield t.range(a.start, b.start + b.length - 1, 4);
 	for (int i = a.start; i < b.start + b.length; i++) {
 		co_yield t.setAux(i, t.at(i), 4, i);
@@ -106,6 +108,7 @@ Generator<Event> timSort(SortTracer& t) {
 	int lo = 0;
 	while (lo < n) {
 		// Find the natural run starting at lo
+		t.beginStep();
 		int end = lo + 1;
 		if (end < n) {
 			co_yield t.compare(end, lo, 1);
@@ -176,6 +179,7 @@ Generator<Event> quickSort(SortTracer& t) {
 			}
 			continue;
 		}
+		t.beginStep();
 		co_yield t.range(lo, hi, 0);
 		co_yield t.pivot(hi, 2);
 		int i = lo;
@@ -210,6 +214,7 @@ Generator<Event> quickSort3Way(SortTracer& t) {
 			}
 			continue;
 		}
+		t.beginStep();
 		co_yield t.range(lo, hi, 0);
 		int pivot = t.at(lo);
 		int lt = lo;
@@ -270,6 +275,7 @@ Generator<Event> bitonicSortRange(SortTracer& t, int lo, int n, bool up) {
 	int m = n / 2;
 	YIELD_FROM(bitonicSortRange(t, lo, m, !up));
 	YIELD_FROM(bitonicSortRange(t, lo + m, n - m, up));
+	t.beginStep();
 	co_yield t.range(lo, lo + n - 1, 4);
 	YIELD_FROM(bitonicMerge(t, lo, n, up));
 }
@@ -300,6 +306,7 @@ std::vector<SortAlgorithm> divideSorts() {
 	        .inPlace = false,
 	        .usesAux = true,
 	        .maxSize = 2000,
+	        .stepUnit = "merge",
 	        .run = mergeSort,
 	    },
 	    {
@@ -320,6 +327,7 @@ std::vector<SortAlgorithm> divideSorts() {
 	        .inPlace = false,
 	        .usesAux = true,
 	        .maxSize = 2000,
+	        .stepUnit = "run or merge",
 	        .run = timSort,
 	    },
 	    {
@@ -335,6 +343,7 @@ std::vector<SortAlgorithm> divideSorts() {
 	                       "  quickSort(lo, i-1); quickSort(i+1, hi)"},
 	        .complexity = {"O(n log n)", "O(n log n)", "O(n^2)", "O(log n)"},
 	        .maxSize = 1000,
+	        .stepUnit = "partition",
 	        .run = quickSort,
 	    },
 	    {
@@ -352,6 +361,7 @@ std::vector<SortAlgorithm> divideSorts() {
 	                       "  a[lt..gt] == pivot: in place", "  quick3(lo, lt-1); quick3(gt+1, hi)"},
 	        .complexity = {"O(n)", "O(n log n)", "O(n^2)", "O(log n)"},
 	        .maxSize = 1000,
+	        .stepUnit = "partition",
 	        .run = quickSort3Way,
 	    },
 	    {
@@ -368,6 +378,7 @@ std::vector<SortAlgorithm> divideSorts() {
 	                       "  for i in lo..lo+n-m-1: order a[i], a[i+m]; merge both parts"},
 	        .complexity = {"O(n log^2 n)", "O(n log^2 n)", "O(n log^2 n)", "O(1)"},
 	        .maxSize = 1024,
+	        .stepUnit = "merge",
 	        .run = bitonicSort,
 	    },
 	};

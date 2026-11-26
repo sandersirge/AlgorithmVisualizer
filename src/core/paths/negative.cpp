@@ -12,6 +12,7 @@ Generator<Event> bellmanFord(GraphTracer& t, const SearchProblem& p) {
 	co_yield t.reach(p.start, -1, 0, 0);
 	std::vector<Arc> arcs;
 	for (int pass = 1; pass < n; pass++) {
+		t.beginStep();
 		co_yield t.message("Pass " + std::to_string(pass) + " of at most " + std::to_string(n - 1), 1);
 		bool changed = false;
 		for (int u = 0; u < n; u++) {
@@ -78,6 +79,7 @@ std::vector<PathAlgorithm> negativeWeightSearches() {
 	        .space = "O(V)",
 	        .optimality = Optimality::Cost,
 	        .negativeWeights = true,
+	        .stepUnit = "round",
 	        .run = bellmanFord,
 	    },
 	};

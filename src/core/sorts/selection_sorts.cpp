@@ -7,6 +7,7 @@ namespace {
 Generator<Event> selectionSort(SortTracer& t) {
 	int n = t.size();
 	for (int i = 0; i < n - 1; i++) {
+		t.beginStep();
 		co_yield t.range(i, n - 1, 0);
 		int min = i;
 		co_yield t.pivot(min, 1);
@@ -50,6 +51,7 @@ Generator<Event> cyclePosition(SortTracer& t, int start, int item, int& pos, int
 Generator<Event> cycleSort(SortTracer& t) {
 	int n = t.size();
 	for (int start = 0; start < n - 1; start++) {
+		t.beginStep();
 		co_yield t.range(start, n - 1, 0);
 		co_yield t.pivot(start, 1);
 		int item = t.at(start);
@@ -88,6 +90,7 @@ Generator<Event> flip(SortTracer& t, int k, int line) {
 
 Generator<Event> pancakeSort(SortTracer& t) {
 	for (int size = t.size(); size > 1; size--) {
+		t.beginStep();
 		co_yield t.range(0, size - 1, 0);
 		int max = 0;
 		co_yield t.pivot(max, 1);
@@ -132,11 +135,13 @@ Generator<Event> siftDown(SortTracer& t, int i, int size) {
 Generator<Event> heapSort(SortTracer& t) {
 	int n = t.size();
 	for (int i = n / 2 - 1; i >= 0; i--) {
+		t.beginStep();
 		co_yield t.pivot(i, 0);
 		YIELD_FROM(siftDown(t, i, n));
 	}
 	co_yield t.pivot(-1, 1);
 	for (int end = n - 1; end > 0; end--) {
+		t.beginStep();
 		co_yield t.range(0, end, 1);
 		co_yield t.swap(0, end, 2);
 		co_yield t.markSorted(end, 3);
@@ -159,6 +164,7 @@ std::vector<SortAlgorithm> selectionSorts() {
 	        .pseudocode = {"for i = 0 to n-2:", "  min = i", "  for j = i+1 to n-1:",
 	                       "    if a[j] < a[min]: min = j", "  swap a[i], a[min]", "  a[i] is in place"},
 	        .complexity = {"O(n^2)", "O(n^2)", "O(n^2)", "O(1)"},
+	        .stepUnit = "pass",
 	        .run = selectionSort,
 	    },
 	    {
@@ -175,6 +181,7 @@ std::vector<SortAlgorithm> selectionSorts() {
 	                       "  while pos != start:", "    pos = start + count of a[i] < item",
 	                       "    skip equal values; put item at a[pos], pick up the old value"},
 	        .complexity = {"O(n^2)", "O(n^2)", "O(n^2)", "O(1)"},
+	        .stepUnit = "cycle",
 	        .run = cycleSort,
 	    },
 	    {
@@ -188,6 +195,7 @@ std::vector<SortAlgorithm> selectionSorts() {
 	        .pseudocode = {"for size = n down to 2:", "  m = index of the max of a[0..size-1]",
 	                       "  flip a[0..m]", "  flip a[0..size-1]", "  a[size-1] is in place"},
 	        .complexity = {"O(n^2)", "O(n^2)", "O(n^2)", "O(1)"},
+	        .stepUnit = "round",
 	        .run = pancakeSort,
 	    },
 	    {
@@ -203,6 +211,7 @@ std::vector<SortAlgorithm> selectionSorts() {
 	                       "  if a[child] > a[i]: swap; i = child; repeat"},
 	        .complexity = {"O(n log n)", "O(n log n)", "O(n log n)", "O(1)"},
 	        .maxSize = 2000,
+	        .stepUnit = "sift",
 	        .run = heapSort,
 	    },
 	};

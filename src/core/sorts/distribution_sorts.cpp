@@ -17,7 +17,14 @@ namespace {
 // count, prefix sums, place from the right into aux, copy back. Leaves counts[b] = start of bucket b.
 template <typename Bucket>
 Generator<Event> distribute(SortTracer& t, int lo, int hi, int buckets, Bucket bucket,
-                            std::array<int, 5> lines) {
+                            std::array<int, 5> lines, bool phases) {
+	// With phases, each of count / prefix sums / place / copy back starts a coarse step
+	auto phase = [&t, phases] {
+		if (phases) {
+			t.beginStep();
+		}
+	};
+	phase();
 	for (int b = 0; b < buckets; b++) {
 		if (t.countAt(b) != 0) {
 			co_yield t.setCount(b, 0, lines[0]);
@@ -28,17 +35,20 @@ Generator<Event> distribute(SortTracer& t, int lo, int hi, int buckets, Bucket b
 		co_yield t.setCount(b, t.countAt(b) + 1, lines[1], i);
 	}
 	// counts[b] = index just after bucket b
+	phase();
 	int end = lo;
 	for (int b = 0; b < buckets; b++) {
 		end += t.countAt(b);
 		co_yield t.setCount(b, end, lines[2]);
 	}
+	phase();
 	for (int i = hi; i >= lo; i--) {
 		int b = bucket(t.at(i));
 		int position = t.countAt(b) - 1;
 		co_yield t.setCount(b, position, lines[3], i);
 		co_yield t.setAux(position, t.at(i), lines[3], i);
 	}
+	phase();
 	for (int i = lo; i <= hi; i++) {
 		co_yield t.set(i, t.auxAt(i), lines[4], i);
 	}
@@ -46,8 +56,8 @@ Generator<Event> distribute(SortTracer& t, int lo, int hi, int buckets, Bucket b
 
 Generator<Event> countingSort(SortTracer& t) {
 	int keys = t.maxKey() + 1;
-	YIELD_FROM(
-	    distribute(t, 0, t.size() - 1, keys, [&t](int value) { return t.key(value); }, {0, 0, 1, 2, 3}));
+	YIELD_FROM(distribute(
+	    t, 0, t.size() - 1, keys, [&t](int value) { return t.key(value); }, {0, 0, 1, 2, 3}, true));
 	YIELD_FROM(finish(t));
 }
 
@@ -57,9 +67,11 @@ int digitOf(int key, int exp) {
 
 Generator<Event> radixLsdSort(SortTracer& t) {
 	for (int exp = 1; t.maxKey() / exp > 0; exp *= 10) {
+		t.beginStep();
 		co_yield t.message("sorting by the digit worth " + std::to_string(exp), 0);
-		YIELD_FROM(distribute(t, 0, t.size() - 1, 10,
-		                      [&t, exp](int value) { return digitOf(t.key(value), exp); }, {1, 2, 3, 4, 5}));
+		YIELD_FROM(distribute(
+		    t, 0, t.size() - 1, 10, [&t, exp](int value) { return digitOf(t.key(value), exp); },
+		    {1, 2, 3, 4, 5}, false));
 		if (exp > t.maxKey() / 10) {
 			break; // the next exp would overflow for very large keys
 		}
@@ -71,9 +83,10 @@ Generator<Event> radixMsd(SortTracer& t, int lo, int hi, int exp) {
 	if (hi <= lo || exp == 0) {
 		co_return;
 	}
+	t.beginStep();
 	co_yield t.range(lo, hi, 0);
-	YIELD_FROM(distribute(t, lo, hi, 10, [&t, exp](int value) { return digitOf(t.key(value), exp); },
-	                      {2, 2, 3, 4, 4}));
+	YIELD_FROM(distribute(
+	    t, lo, hi, 10, [&t, exp](int value) { return digitOf(t.key(value), exp); }, {2, 2, 3, 4, 4}, false));
 	// counts[d] is now the start of digit d's bucket; the recursion overwrites counts, so copy them
 	std::vector<int> starts(10);
 	for (int d = 0; d < 10; d++) {
@@ -103,7 +116,7 @@ Generator<Event> bucketSort(SortTracer& t) {
 		return static_cast<int>(static_cast<long long>(t.key(value)) * buckets / range);
 	};
 	co_yield t.message(std::to_string(buckets) + " buckets", 0);
-	YIELD_FROM(distribute(t, 0, n - 1, buckets, bucketOf, {1, 1, 2, 3, 4}));
+	YIELD_FROM(distribute(t, 0, n - 1, buckets, bucketOf, {1, 1, 2, 3, 4}, true));
 	std::vector<int> starts(static_cast<size_t>(buckets));
 	for (int b = 0; b < buckets; b++) {
 		starts[static_cast<size_t>(b)] = t.countAt(b);
@@ -112,6 +125,7 @@ Generator<Event> bucketSort(SortTracer& t) {
 		int start = starts[static_cast<size_t>(b)];
 		int end = b == buckets - 1 ? n - 1 : starts[static_cast<size_t>(b) + 1] - 1;
 		if (end > start) {
+			t.beginStep();
 			co_yield t.range(start, end, 5);
 			YIELD_FROM(insertionRange(t, start, end, 5, 5, 5));
 		}
@@ -139,6 +153,7 @@ std::vector<SortAlgorithm> distributionSorts() {
 	        .usesAux = true,
 	        .usesCounts = true,
 	        .maxSize = 2000,
+	        .stepUnit = "phase",
 	        .run = countingSort,
 	    },
 	    {
@@ -157,6 +172,7 @@ std::vector<SortAlgorithm> distributionSorts() {
 	        .usesAux = true,
 	        .usesCounts = true,
 	        .maxSize = 2000,
+	        .stepUnit = "digit",
 	        .run = radixLsdSort,
 	    },
 	    {
@@ -177,6 +193,7 @@ std::vector<SortAlgorithm> distributionSorts() {
 	        .usesAux = true,
 	        .usesCounts = true,
 	        .maxSize = 2000,
+	        .stepUnit = "bucket",
 	        .run = radixMsdSort,
 	    },
 	    {
@@ -197,6 +214,7 @@ std::vector<SortAlgorithm> distributionSorts() {
 	        .usesAux = true,
 	        .usesCounts = true,
 	        .maxSize = 2000,
+	        .stepUnit = "phase",
 	        .run = bucketSort,
 	    },
 	};

@@ -34,6 +34,10 @@ for the panels.
   Type your own numbers (0..999) to sort those instead of random data.
 - **Grid:** lines from each reached cell to the cell it was reached from (the search tree), the path
   as a line, and a fading glow on the cells changed by the last steps.
+- **Breakpoints:** click a pseudocode line (a red dot appears) and playing pauses each time that line
+  runs, e.g. on every swap or every merge. Click it again to remove it.
+- **Whole steps:** `<<` and `>>` (or Shift+arrows) jump a whole pass, merge, partition or node
+  expansion at a time; the tooltip says what one step is for the selected algorithm.
 - Everything can be switched off under **View**; the info panel keeps the pseudocode and counters.
 
 ## Sorting algorithms
@@ -109,6 +113,7 @@ otherwise. Configure with `-DALGOVIZ_BUILD_GUI=OFF` to build only the algorithms
 |---|---|
 | Space | play / pause |
 | Left / Right | step back / forward |
+| Shift+Left / Shift+Right | a whole step back / forward: a pass, merge, partition, node expansion, ... |
 | Home / End | restart / jump to the end |
 | + / - | faster / slower |
 | R | new random input / maze / graph |

@@ -9,6 +9,7 @@ namespace {
 Generator<Event> bubbleSort(SortTracer& t) {
 	int n = t.size();
 	for (int i = 0; i < n - 1; i++) {
+		t.beginStep();
 		co_yield t.range(0, n - 1 - i, 0);
 		bool swapped = false;
 		for (int j = 0; j < n - 1 - i; j++) {
@@ -31,6 +32,7 @@ Generator<Event> cocktailSort(SortTracer& t) {
 	int hi = t.size() - 1;
 	while (lo < hi) {
 		bool swapped = false;
+		t.beginStep();
 		co_yield t.range(lo, hi, 1);
 		for (int j = lo; j < hi; j++) {
 			co_yield t.compare(j, j + 1, 3);
@@ -45,6 +47,7 @@ Generator<Event> cocktailSort(SortTracer& t) {
 			break;
 		}
 		swapped = false;
+		t.beginStep();
 		for (int j = hi - 1; j >= lo; j--) {
 			co_yield t.compare(j, j + 1, 6);
 			if (t.greater()) {
@@ -67,6 +70,7 @@ Generator<Event> oddEvenSort(SortTracer& t) {
 	while (!sorted) {
 		sorted = true;
 		for (int start : {1, 0}) {
+			t.beginStep();
 			int line = start == 1 ? 3 : 4;
 			for (int i = start; i + 1 < n; i += 2) {
 				co_yield t.compare(i, i + 1, line);
@@ -106,6 +110,7 @@ Generator<Event> combSort(SortTracer& t) {
 	while (gap > 1 || swapped) {
 		gap = std::max(1, gap * 10 / 13);
 		swapped = false;
+		t.beginStep();
 		for (int i = 0; i + gap < n; i++) {
 			co_yield t.compare(i, i + gap, 5);
 			if (t.greater()) {
@@ -133,6 +138,7 @@ std::vector<SortAlgorithm> exchangeSorts() {
 	                       "  a[n-1-i] is in place", "  if not swapped: stop"},
 	        .complexity = {"O(n)", "O(n^2)", "O(n^2)", "O(1)"},
 	        .stable = true,
+	        .stepUnit = "pass",
 	        .run = bubbleSort,
 	    },
 	    {
@@ -148,6 +154,7 @@ std::vector<SortAlgorithm> exchangeSorts() {
 	                       "  a[lo] is in place; lo++", "  stop when a pass made no swaps"},
 	        .complexity = {"O(n)", "O(n^2)", "O(n^2)", "O(1)"},
 	        .stable = true,
+	        .stepUnit = "sweep",
 	        .run = cocktailSort,
 	    },
 	    {
@@ -162,6 +169,7 @@ std::vector<SortAlgorithm> exchangeSorts() {
 	                       "  for even i: if a[i] > a[i+1]: swap; sorted = false"},
 	        .complexity = {"O(n)", "O(n^2)", "O(n^2)", "O(1)"},
 	        .stable = true,
+	        .stepUnit = "phase",
 	        .run = oddEvenSort,
 	    },
 	    {
@@ -190,6 +198,7 @@ std::vector<SortAlgorithm> exchangeSorts() {
 	                       "  for i = 0 to n-1-gap:", "    if a[i] > a[i+gap]: swap; swapped = true"},
 	        .complexity = {"O(n log n)", "O(n^2 / 2^p)", "O(n^2)", "O(1)"},
 	        .maxSize = 1000,
+	        .stepUnit = "pass",
 	        .run = combSort,
 	    },
 	};

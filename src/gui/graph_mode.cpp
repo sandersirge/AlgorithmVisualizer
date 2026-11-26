@@ -86,7 +86,7 @@ float distanceToSegment(sf::Vector2f p, sf::Vector2f a, sf::Vector2f b) {
 
 } // namespace
 
-GraphMode::GraphMode() {
+GraphMode::GraphMode() : PlayerMode("graph", 3) {
 	for (const PathAlgorithm& algorithm : pathAlgorithms()) {
 		if (!algorithm.gridOnly) {
 			entries_.push_back({&algorithm, nullptr});
@@ -96,7 +96,6 @@ GraphMode::GraphMode() {
 		entries_.push_back({nullptr, &algorithm});
 	}
 	selectAlgorithm("dijkstra");
-	player_.setSpeed(3);
 	generate(false);
 	committed_ = graph_;
 }
@@ -107,7 +106,7 @@ void GraphMode::saveSettings(Settings& settings) const {
 	settings.setInt("graph.nodes", nodeCount_);
 	settings.setInt("graph.seed", seed_);
 	settings.setBool("graph.directed", graph_.directed());
-	settings.setDouble("graph.speed", player_.speed());
+	saveSpeed(settings);
 	settings.setBool("graph.show_weights", showWeights_);
 	settings.setBool("graph.show_values", showValues_);
 }
@@ -122,8 +121,7 @@ void GraphMode::loadSettings(const Settings& settings) {
 	showValues_ = settings.getBool("graph.show_values", showValues_);
 	graph_.setDirected(settings.getBool("graph.directed", graph_.directed()));
 	generate(false);
-	player_.setSpeed(settings.getDouble("graph.speed", player_.speed(), Player<GraphState>::MIN_SPEED,
-	                                    Player<GraphState>::MAX_SPEED));
+	loadSpeed(settings);
 	history_.clear();
 	committed_ = graph_;
 }
@@ -184,21 +182,19 @@ bool GraphMode::selectPreset(int index) {
 }
 
 void GraphMode::restartRun() {
-	double speed = player_.speed();
-	player_.clear(); // the old generator reads the old graph, problem and tracer: drop it first
+	stopRun(); // the old generator reads the old graph, problem and tracer: drop it first
 	runGraph_ = std::make_unique<Graph>(graph_);
 	problem_ = std::make_unique<SearchProblem>(*runGraph_, nullptr, runGraph_->start(), runGraph_->goal());
 	bool matrix = entry().graph && entry().graph->usesMatrix;
 	tracer_ = std::make_unique<GraphTracer>(runGraph_->nodeCount(), runGraph_->edgeCount(), matrix);
 	GraphState initial = GraphState::initial(runGraph_->nodeCount(), runGraph_->edgeCount(), matrix);
 	if (runGraph_->nodeCount() == 0) {
-		player_.load(std::move(initial), Generator<Event>{});
+		startRun(std::move(initial), Generator<Event>{});
 	} else if (entry().path) {
-		player_.load(std::move(initial), entry().path->run(*tracer_, *problem_));
+		startRun(std::move(initial), entry().path->run(*tracer_, *problem_));
 	} else {
-		player_.load(std::move(initial), entry().graph->run(*tracer_, *runGraph_));
+		startRun(std::move(initial), entry().graph->run(*tracer_, *runGraph_));
 	}
-	player_.setSpeed(speed);
 }
 
 void GraphMode::generate(bool newSeed) {
@@ -348,7 +344,7 @@ bool GraphMode::keyPressed(const sf::Event::KeyPressed& key) {
 		restartRun();
 		return true;
 	}
-	return playback::shortcut(player_, key);
+	return playbackKey(key);
 }
 
 void GraphMode::popups() {
@@ -471,6 +467,7 @@ void GraphMode::controls() {
 	ui::keys("Click edge", "weight, direction, delete");
 	ui::keys("Delete", "remove what is under the mouse");
 	ui::keys("Ctrl+Z  Ctrl+Y", "undo / redo an edit");
+	ui::keys("Shift+\u2190 \u2192", "a whole step (edge, round, ...)");
 	if (int action = ui::undoRedoButtons(history_.canUndo() || !(graph_ == committed_), history_.canRedo())) {
 		undoEdit(action > 0);
 	}
@@ -508,14 +505,6 @@ void GraphMode::controls() {
 	if (entry().path) {
 		legend(theme::GOAL, "goal");
 	}
-}
-
-std::string GraphMode::describe(const Event& event) const {
-	std::string text;
-	for (const CaptionPart& part : captionFor(&event)) {
-		text += part.text;
-	}
-	return text;
 }
 
 Caption GraphMode::captionFor(const Event* event) const {
@@ -715,7 +704,6 @@ void GraphMode::info() {
 		    "overestimates (0 with negative weights).");
 	}
 
-	ui::section("Counters");
 	const GraphState& state = player_.state();
 	std::vector<std::pair<std::string, std::string>> counters;
 	if (e.path) {
@@ -728,27 +716,13 @@ void GraphMode::info() {
 	} else {
 		counters = {{"nodes done", std::to_string(state.visited)}};
 	}
-	counters.push_back({"step", std::format("{} / {}{}", player_.cursor(), player_.recorded(),
-	                                        player_.finished() ? "" : "+")});
-	ui::stats(counters);
-
-	ui::section("Current step");
-	ui::stepCard(captionFor(player_.current()));
-
-	ui::section("Pseudocode");
-	ui::pseudocode(e.path ? e.path->pseudocode : e.graph->pseudocode,
-	               player_.current() ? player_.current()->line : -1);
+	progressSections(std::move(counters));
 	matrixTable();
-}
-
-void GraphMode::playback() {
-	playback::bar(player_);
 }
 
 void GraphMode::update(double seconds) {
 	commitEdits();
-	player_.update(seconds);
-	player_.prefetch(playback::PREFETCH_PER_FRAME);
+	updatePlayer(seconds);
 }
 
 void GraphMode::draw(sf::RenderTarget& target, sf::FloatRect area) {

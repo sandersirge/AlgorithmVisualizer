@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <format>
 #include <string>
+#include <string_view>
 
 // The playback bar and keyboard shortcuts, shared by every mode
 namespace playback {
@@ -17,14 +18,28 @@ namespace playback {
 // How many not yet needed steps are recorded per frame, so the step slider knows the total soon
 inline constexpr std::size_t PREFETCH_PER_FRAME = 20'000;
 
+// unit: what one coarse step is ("pass", "merge", ...); empty disables the coarse step buttons
 template <typename State>
-void bar(Player<State>& player) {
+void bar(Player<State>& player, std::string_view unit = {}) {
 	using scale::px;
-	const ImVec2 button{px(56.f), 0.f};
+	const ImVec2 button{px(48.f), 0.f};
 	if (ImGui::Button("|<", button)) {
 		player.restart();
 	}
 	ImGui::SetItemTooltip("Restart (Home)");
+	ImGui::SameLine();
+	ImGui::BeginDisabled(unit.empty());
+	if (ImGui::Button("<<", button)) {
+		player.pause();
+		player.stepUnitBack();
+	}
+	ImGui::EndDisabled();
+	if (unit.empty()) {
+		ImGui::SetItemTooltip("No larger steps for this algorithm");
+	} else {
+		ImGui::SetItemTooltip("Back to the start of this %.*s (Shift+Left)", static_cast<int>(unit.size()),
+		                      unit.data());
+	}
 	ImGui::SameLine();
 	if (ImGui::Button("<", button)) {
 		player.pause();
@@ -32,16 +47,29 @@ void bar(Player<State>& player) {
 	}
 	ImGui::SetItemTooltip("Step back (Left)");
 	ImGui::SameLine();
-	if (ImGui::Button(player.playing() ? "Pause" : "Play", ImVec2{px(80.f), 0.f})) {
+	if (ImGui::Button(player.playing() ? "Pause" : "Play", ImVec2{px(72.f), 0.f})) {
 		player.togglePlay();
 	}
-	ImGui::SetItemTooltip("Play / pause (Space)");
+	ImGui::SetItemTooltip("Play / pause (Space); stops at breakpoints");
 	ImGui::SameLine();
 	if (ImGui::Button(">", button)) {
 		player.pause();
 		player.stepForward();
 	}
 	ImGui::SetItemTooltip("Step forward (Right)");
+	ImGui::SameLine();
+	ImGui::BeginDisabled(unit.empty());
+	if (ImGui::Button(">>", button)) {
+		player.pause();
+		player.stepUnitForward();
+	}
+	ImGui::EndDisabled();
+	if (unit.empty()) {
+		ImGui::SetItemTooltip("No larger steps for this algorithm");
+	} else {
+		ImGui::SetItemTooltip("Run to the start of the next %.*s (Shift+Right)",
+		                      static_cast<int>(unit.size()), unit.data());
+	}
 	ImGui::SameLine();
 	if (ImGui::Button(">|", button)) {
 		player.toEnd();
@@ -68,6 +96,9 @@ void bar(Player<State>& player) {
 	if (player.limitReached()) {
 		format += " (step limit)";
 	}
+	if (player.atBreakpoint()) {
+		format += std::format("   breakpoint, line {}", player.current()->line + 1);
+	}
 	ImGui::SetNextItemWidth(-1.f);
 	std::uint64_t first = 0;
 	if (ImGui::SliderScalar("##step", ImGuiDataType_U64, &step, &first, &last, format.c_str())) {
@@ -76,9 +107,10 @@ void bar(Player<State>& player) {
 	}
 }
 
-// Space, arrows, Home, End, + and -. Returns true when the key was used.
+// Space, arrows (with Shift: coarse steps, when the algorithm has them), Home, End, + and -.
+// Returns true when the key was used.
 template <typename State>
-bool shortcut(Player<State>& player, const sf::Event::KeyPressed& key) {
+bool shortcut(Player<State>& player, const sf::Event::KeyPressed& key, bool coarse = false) {
 	using Key = sf::Keyboard::Key;
 	switch (key.code) {
 	case Key::Space:
@@ -86,11 +118,19 @@ bool shortcut(Player<State>& player, const sf::Event::KeyPressed& key) {
 		return true;
 	case Key::Right:
 		player.pause();
-		player.stepForward();
+		if (key.shift && coarse) {
+			player.stepUnitForward();
+		} else {
+			player.stepForward();
+		}
 		return true;
 	case Key::Left:
 		player.pause();
-		player.stepBack();
+		if (key.shift && coarse) {
+			player.stepUnitBack();
+		} else {
+			player.stepBack();
+		}
 		return true;
 	case Key::Home:
 		player.restart();

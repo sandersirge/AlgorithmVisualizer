@@ -66,8 +66,7 @@ std::string_view optimalityText(const PathAlgorithm& algorithm) {
 
 } // namespace
 
-GridMode::GridMode() {
-	player_.setSpeed(25);
+GridMode::GridMode() : PlayerMode("grid", 25) {
 	algorithmIndex_ = static_cast<int>(findPath("astar") - pathAlgorithms().data());
 	mazeIndex_ =
 	    static_cast<int>(std::ranges::find(ALL_MAZES, MazeKind::RandomWalls) - std::begin(ALL_MAZES));
@@ -102,7 +101,7 @@ void GridMode::saveSettings(Settings& settings) const {
 	settings.setBool("grid.diagonal", grid_.diagonal());
 	settings.setInt("grid.maze", mazeIndex_);
 	settings.setInt("grid.seed", seed_);
-	settings.setDouble("grid.speed", player_.speed());
+	saveSpeed(settings);
 	settings.setInt("grid.brush_weight", brushWeight_);
 	settings.setBool("grid.show_numbers", showNumbers_);
 	settings.setBool("grid.show_parents", showTree_);
@@ -126,21 +125,18 @@ void GridMode::loadSettings(const Settings& settings) {
 	grid_ = Grid(columns_, rows_);
 	grid_.setDiagonal(diagonal);
 	generate(false);
-	player_.setSpeed(settings.getDouble("grid.speed", player_.speed(), Player<GraphState>::MIN_SPEED,
-	                                    Player<GraphState>::MAX_SPEED));
+	loadSpeed(settings);
 	history_.clear();
 	committed_ = grid_;
 }
 
 void GridMode::restartRun() {
-	double speed = player_.speed();
-	player_.clear(); // the old generator reads the old grid, problem and tracer: drop it first
+	stopRun(); // the old generator reads the old grid, problem and tracer: drop it first
 	runGrid_ = std::make_unique<Grid>(grid_);
 	problem_ =
 	    std::make_unique<SearchProblem>(*runGrid_, runGrid_.get(), runGrid_->start(), runGrid_->goal());
 	tracer_ = std::make_unique<GraphTracer>(runGrid_->nodeCount());
-	player_.load(GraphState::initial(runGrid_->nodeCount()), algorithm().run(*tracer_, *problem_));
-	player_.setSpeed(speed);
+	startRun(GraphState::initial(runGrid_->nodeCount()), algorithm().run(*tracer_, *problem_));
 	runOutdated_ = false;
 	sinceRestart_ = 0.0;
 }
@@ -390,6 +386,7 @@ void GridMode::controls() {
 	ui::section("Keys");
 	ui::keys("Space", "play / pause");
 	ui::keys("\u2190 \u2192", "step back / forward");
+	ui::keys("Shift+\u2190 \u2192", "a whole step (pass, merge, ...)");
 	ui::keys("R", "generate again");
 	ui::keys("Ctrl+Z  Ctrl+Y", "undo / redo an edit");
 	ui::keys("[  ]", "hide / show the side panels");
@@ -407,14 +404,6 @@ std::string GridMode::formatDistance(long long distance) const {
 
 std::string GridMode::cellName(int cell) const {
 	return std::format("({}, {})", runGrid_->xOf(cell), runGrid_->yOf(cell));
-}
-
-std::string GridMode::describe(const Event& event) const {
-	std::string text;
-	for (const CaptionPart& part : captionFor(&event)) {
-		text += part.text;
-	}
-	return text;
 }
 
 std::string GridMode::numbersFor(int cell, long long distance) const {
@@ -515,7 +504,6 @@ void GridMode::info() {
 		ui::note("This grid has weights; this algorithm ignores them.");
 	}
 
-	ui::section("Counters");
 	const GraphState& state = player_.state();
 	std::vector<std::pair<std::string, std::string>> counters{
 	    {"cells visited", std::to_string(state.visited)},
@@ -526,19 +514,7 @@ void GridMode::info() {
 		counters.push_back({"path steps", std::to_string(path.size() - 1)});
 		counters.push_back({"path cost", std::format("{:.1f}", static_cast<double>(pathCost()) / 10.0)});
 	}
-	counters.push_back({"step", std::format("{} / {}{}", player_.cursor(), player_.recorded(),
-	                                        player_.finished() ? "" : "+")});
-	ui::stats(counters);
-
-	ui::section("Current step");
-	ui::stepCard(captionFor(player_.current()));
-
-	ui::section("Pseudocode");
-	ui::pseudocode(algo.pseudocode, player_.current() ? player_.current()->line : -1);
-}
-
-void GridMode::playback() {
-	playback::bar(player_);
+	progressSections(std::move(counters));
 }
 
 void GridMode::update(double seconds) {
@@ -547,8 +523,7 @@ void GridMode::update(double seconds) {
 		restartRun();
 	}
 	commitEdits();
-	player_.update(seconds);
-	player_.prefetch(playback::PREFETCH_PER_FRAME);
+	updatePlayer(seconds);
 }
 
 bool GridMode::keyPressed(const sf::Event::KeyPressed& key) {
@@ -560,7 +535,7 @@ bool GridMode::keyPressed(const sf::Event::KeyPressed& key) {
 		generate(true);
 		return true;
 	}
-	return playback::shortcut(player_, key);
+	return playbackKey(key);
 }
 
 void GridMode::draw(sf::RenderTarget& target, sf::FloatRect area) {

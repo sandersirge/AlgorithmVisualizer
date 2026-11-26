@@ -267,27 +267,50 @@ void stepCard(const Caption& parts) {
 	endCard();
 }
 
-void pseudocode(const std::vector<std::string_view>& lines, int current) {
+bool pseudocode(const std::vector<std::string_view>& lines, int current, std::vector<bool>* breakpoints) {
+	bool changed = false;
 	if (beginCard("pseudocode", ImVec4{0.5f, 0.55f, 0.7f, 1.f})) {
 		FontScope font(currentFonts.mono);
 		ImDrawList* draw = ImGui::GetWindowDrawList();
 		float width = ImGui::GetContentRegionAvail().x;
 		float numberWidth = ImGui::CalcTextSize("00").x + px(10.f);
+		const ImU32 breakColour = IM_COL32(220, 70, 80, 255);
 		for (int i = 0; i < static_cast<int>(lines.size()); i++) {
 			std::string line(lines[static_cast<size_t>(i)]);
 			ImVec2 p = ImGui::GetCursorScreenPos();
 			float startX = ImGui::GetCursorPosX();
 			bool active = i == current;
+			// Long lines wrap: highlights cover all their rows
+			float height = ImGui::CalcTextSize(line.c_str(), nullptr, false, width - numberWidth).y;
+			ImVec2 rowMin{p.x - px(6.f), p.y - px(2.f)};
+			ImVec2 rowMax{p.x + width + px(6.f), p.y + height + px(2.f)};
+			bool marked = breakpoints && static_cast<size_t>(i) < breakpoints->size() &&
+			              (*breakpoints)[static_cast<size_t>(i)];
 			if (active) {
-				// Long lines wrap: the highlight covers all their rows
-				float height = ImGui::CalcTextSize(line.c_str(), nullptr, false, width - numberWidth).y;
-				draw->AddRectFilled({p.x - px(6.f), p.y - px(2.f)},
-				                    {p.x + width + px(6.f), p.y + height + px(2.f)}, u32(ACCENT, 0.22f),
-				                    px(4.f));
-				draw->AddRectFilled({p.x - px(6.f), p.y - px(2.f)}, {p.x - px(3.f), p.y + height + px(2.f)},
-				                    u32(ACCENT), px(2.f));
+				draw->AddRectFilled(rowMin, rowMax, u32(ACCENT, 0.22f), px(4.f));
+				draw->AddRectFilled(rowMin, {p.x - px(3.f), rowMax.y}, u32(ACCENT), px(2.f));
 			}
-			ImGui::TextColored(active ? ACCENT : ImVec4{0.42f, 0.45f, 0.53f, 1.f}, "%2d", i + 1);
+			if (breakpoints && ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(rowMin, rowMax)) {
+				if (!active) {
+					draw->AddRectFilled(rowMin, rowMax, u32(MUTED, 0.10f), px(4.f));
+				}
+				ImGui::SetTooltip(marked ? "Remove the breakpoint" : "Breakpoint: pause here while playing");
+				if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+					breakpoints->resize(std::max(breakpoints->size(), lines.size()), false);
+					(*breakpoints)[static_cast<size_t>(i)] = !marked;
+					marked = !marked;
+					changed = true;
+				}
+			}
+			if (marked) {
+				// A red dot behind the line number, like a debugger's breakpoint
+				float r = ImGui::GetTextLineHeight() * 0.5f;
+				draw->AddCircleFilled({p.x + numberWidth / 2.f - px(4.f), p.y + r}, r, breakColour);
+			}
+			ImVec4 numberColour = marked   ? ImVec4{1.f, 1.f, 1.f, 1.f}
+			                      : active ? ACCENT
+			                               : ImVec4{0.42f, 0.45f, 0.53f, 1.f};
+			ImGui::TextColored(numberColour, "%2d", i + 1);
 			ImGui::SameLine(startX + numberWidth);
 			ImGui::PushStyleColor(ImGuiCol_Text,
 			                      active ? ImVec4{1.f, 1.f, 1.f, 1.f} : ImVec4{0.80f, 0.82f, 0.88f, 1.f});
@@ -298,6 +321,7 @@ void pseudocode(const std::vector<std::string_view>& lines, int current) {
 		}
 	}
 	endCard();
+	return changed;
 }
 
 void legend(sf::Color color, const char* label) {

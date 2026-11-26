@@ -28,6 +28,7 @@ Generator<Event> greedyBestFirst(GraphTracer& t, const SearchProblem& p) {
 		if (t.markOf(u) == NodeMark::Visited) {
 			continue;
 		}
+		t.beginStep();
 		co_yield t.mark(u, NodeMark::Visited, 3);
 		if (u == p.goal) {
 			YIELD_FROM(markPath(t, chainTo(t, u), 3));
@@ -57,6 +58,7 @@ Generator<Event> aStar(GraphTracer& t, const SearchProblem& p) {
 		if (t.markOf(u) == NodeMark::Visited) {
 			continue; // outdated entry
 		}
+		t.beginStep();
 		co_yield t.mark(u, NodeMark::Visited, 4);
 		if (u == p.goal) {
 			YIELD_FROM(markPath(t, chainTo(t, u), 4));
@@ -91,6 +93,7 @@ Generator<Event> iterativeDeepeningAStar(GraphTracer& t, const SearchProblem& p)
 	std::vector<long long> bestG(static_cast<size_t>(n));
 	std::vector<int> touched;
 	for (int iteration = 1;; iteration++) {
+		t.beginStep();
 		co_yield t.message("Iteration " + std::to_string(iteration) + ": bound f <= " + std::to_string(bound),
 		                   0);
 		// Clear the previous iteration's marks
@@ -169,6 +172,7 @@ std::vector<PathAlgorithm> informedSearches() {
 	        .space = "O(V)",
 	        .optimality = Optimality::None,
 	        .usesHeuristic = true,
+	        .stepUnit = "expansion",
 	        .run = greedyBestFirst,
 	    },
 	    {
@@ -189,6 +193,7 @@ std::vector<PathAlgorithm> informedSearches() {
 	        .space = "O(V)",
 	        .optimality = Optimality::Cost,
 	        .usesHeuristic = true,
+	        .stepUnit = "expansion",
 	        .run = aStar,
 	    },
 	    {
@@ -207,6 +212,7 @@ std::vector<PathAlgorithm> informedSearches() {
 	        .space = "O(d)",
 	        .optimality = Optimality::Cost,
 	        .usesHeuristic = true,
+	        .stepUnit = "iteration",
 	        .run = iterativeDeepeningAStar,
 	    },
 	};

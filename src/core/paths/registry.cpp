@@ -19,6 +19,7 @@ std::vector<int> chainTo(const GraphTracer& t, int node) {
 }
 
 Generator<Event> markPath(GraphTracer& t, std::vector<int> nodes, int line) {
+	t.beginStep();
 	t.setPath(nodes);
 	co_yield t.message("Path found: " + std::to_string(nodes.size()) + " nodes", line);
 	for (int node : nodes) {
@@ -27,6 +28,7 @@ Generator<Event> markPath(GraphTracer& t, std::vector<int> nodes, int line) {
 }
 
 Generator<Event> noPath(GraphTracer& t, int line) {
+	t.beginStep();
 	t.setPath({});
 	co_yield t.message("No path: the goal cannot be reached", line);
 }

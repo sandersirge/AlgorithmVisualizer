@@ -6,9 +6,12 @@
 
 namespace sorts {
 
-Generator<Event> insertionRange(SortTracer& t, int lo, int hi, int lineCompare, int lineShift,
-                                int lineInsert) {
+Generator<Event> insertionRange(SortTracer& t, int lo, int hi, int lineCompare, int lineShift, int lineInsert,
+                                bool stepEach) {
 	for (int i = lo + 1; i <= hi; i++) {
+		if (stepEach) {
+			t.beginStep();
+		}
 		int key = t.at(i);
 		co_yield t.pivot(i, lineCompare);
 		int j = i - 1;
@@ -32,7 +35,7 @@ Generator<Event> insertionRange(SortTracer& t, int lo, int hi, int lineCompare, 
 namespace {
 
 Generator<Event> insertionSort(SortTracer& t) {
-	YIELD_FROM(insertionRange(t, 0, t.size() - 1, 3, 4, 6));
+	YIELD_FROM(insertionRange(t, 0, t.size() - 1, 3, 4, 6, true));
 	YIELD_FROM(finish(t));
 }
 
@@ -49,6 +52,7 @@ std::vector<int> shellGaps(int n) {
 Generator<Event> shellSort(SortTracer& t) {
 	int n = t.size();
 	for (int gap : shellGaps(n)) {
+		t.beginStep();
 		co_yield t.message("gap = " + std::to_string(gap), 0);
 		for (int i = gap; i < n; i++) {
 			int temp = t.at(i);
@@ -86,6 +90,7 @@ std::vector<SortAlgorithm> insertionSorts() {
 	                       "  a[j+1] = key"},
 	        .complexity = {"O(n)", "O(n^2)", "O(n^2)", "O(1)"},
 	        .stable = true,
+	        .stepUnit = "insertion",
 	        .run = insertionSort,
 	    },
 	    {
@@ -101,6 +106,7 @@ std::vector<SortAlgorithm> insertionSorts() {
 	                       "      a[j] = a[j-gap]; j -= gap", "    a[j] = temp"},
 	        .complexity = {"O(n log n)", "~O(n^1.3)", "O(n^1.5)", "O(1)"},
 	        .maxSize = 2000,
+	        .stepUnit = "gap",
 	        .run = shellSort,
 	    },
 	};

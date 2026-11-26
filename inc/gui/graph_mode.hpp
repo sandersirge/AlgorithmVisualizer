@@ -8,7 +8,7 @@
 #include "core/paths.hpp"
 #include "core/player.hpp"
 #include "gui/caption.hpp"
-#include "gui/mode.hpp"
+#include "gui/player_mode.hpp"
 
 #include <memory>
 #include <optional>
@@ -17,19 +17,17 @@
 
 // The graph tab: a node/edge editor, preset graphs, and both the path searches and the graph
 // algorithms (all pairs, spanning trees, topological sort, components)
-class GraphMode : public Mode {
+class GraphMode : public PlayerMode<GraphState> {
 public:
 	GraphMode();
 
 	const char* name() const override { return "Graph"; }
 	void controls() override;
 	void info() override;
-	void playback() override;
 	void update(double seconds) override;
 	void draw(sf::RenderTarget& target, sf::FloatRect area) override;
 	bool keyPressed(const sf::Event::KeyPressed& key) override;
 	void mouseEvent(const sf::Event& event, sf::Vector2f mouse, sf::FloatRect area) override;
-	void seek(std::size_t step) override { player_.seek(step); }
 	bool selectAlgorithm(std::string_view id) override;
 	bool selectPreset(int index) override;
 	void saveSettings(Settings& settings) const override;
@@ -42,6 +40,10 @@ private:
 		const GraphAlgorithm* graph = nullptr;
 		std::string_view id() const { return path ? path->id : graph->id; }
 		std::string_view name() const { return path ? path->name : graph->name; }
+		const std::vector<std::string_view>& pseudocode() const {
+			return path ? path->pseudocode : graph->pseudocode;
+		}
+		std::string_view stepUnit() const { return path ? path->stepUnit : graph->stepUnit; }
 		std::string_view family() const {
 			return path ? std::string_view{"Shortest path (start to goal)"} : graph->family;
 		}
@@ -54,7 +56,7 @@ private:
 	// or the whole graph was replaced, their indexes may point elsewhere or past the end
 	void forgetPointers();
 	// Records the edits made since the last call as one undo step, once no edit is in progress;
-	// orce records an unfinished popup or widget edit too (not a mouse drag)
+	// force records an unfinished popup or widget edit too (not a mouse drag)
 	void commitEdits(bool force = false);
 	void undoEdit(bool redo);
 	// Where the graph is drawn: the drawing area below the caption, with a margin
@@ -65,8 +67,9 @@ private:
 	// The edge drawn between u and v in the run's state (path searches: the parent link)
 	int edgeBetween(int u, int v) const;
 	std::string edgeName(int edge) const;
-	Caption captionFor(const Event* event) const;
-	std::string describe(const Event& event) const;
+	const std::vector<std::string_view>& pseudocode() const override { return entry().pseudocode(); }
+	std::string_view stepUnit() const override { return entry().stepUnit(); }
+	Caption captionFor(const Event* event) const override;
 	std::string nodeValues(int node) const;
 	void matrixTable();
 	void popups();
@@ -99,5 +102,4 @@ private:
 	std::unique_ptr<Graph> runGraph_;
 	std::unique_ptr<SearchProblem> problem_;
 	std::unique_ptr<GraphTracer> tracer_;
-	Player<GraphState> player_;
 };

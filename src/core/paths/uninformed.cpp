@@ -19,6 +19,7 @@ Generator<Event> breadthFirst(GraphTracer& t, const SearchProblem& p) {
 	while (!queue.empty()) {
 		int u = queue.front();
 		queue.pop_front();
+		t.beginStep();
 		co_yield t.mark(u, NodeMark::Visited, 2);
 		if (u == p.goal) {
 			YIELD_FROM(markPath(t, chainTo(t, u), 3));
@@ -45,6 +46,7 @@ Generator<Event> depthFirst(GraphTracer& t, const SearchProblem& p) {
 		if (t.markOf(u) == NodeMark::Visited) {
 			continue;
 		}
+		t.beginStep();
 		co_yield t.mark(u, NodeMark::Visited, 3);
 		if (u == p.goal) {
 			YIELD_FROM(markPath(t, chainTo(t, u), 3));
@@ -87,6 +89,7 @@ Generator<Event> bidirectionalBreadthFirst(GraphTracer& t, const SearchProblem& 
 		std::vector<int> next;
 		long long best = INF_DISTANCE;
 		std::pair<int, int> meeting{-1, -1}; // (forward node, backward node)
+		t.beginStep();
 		for (int u : level) {
 			co_yield t.mark(u, fromStart ? NodeMark::Visited : NodeMark::VisitedB, 2);
 			if (fromStart) {
@@ -137,6 +140,7 @@ Generator<Event> dijkstra(GraphTracer& t, const SearchProblem& p) {
 		if (t.markOf(u) == NodeMark::Visited) {
 			continue; // an outdated entry: u was reached more cheaply since
 		}
+		t.beginStep();
 		co_yield t.mark(u, NodeMark::Visited, 4);
 		if (u == p.goal) {
 			YIELD_FROM(markPath(t, chainTo(t, u), 4));
@@ -171,6 +175,7 @@ std::vector<PathAlgorithm> uninformedSearches() {
 	        .space = "O(V)",
 	        .optimality = Optimality::Hops,
 	        .ignoresWeights = true,
+	        .stepUnit = "expansion",
 	        .run = breadthFirst,
 	    },
 	    {
@@ -187,6 +192,7 @@ std::vector<PathAlgorithm> uninformedSearches() {
 	        .space = "O(V)",
 	        .optimality = Optimality::None,
 	        .ignoresWeights = true,
+	        .stepUnit = "expansion",
 	        .run = depthFirst,
 	    },
 	    {
@@ -205,6 +211,7 @@ std::vector<PathAlgorithm> uninformedSearches() {
 	        .space = "O(b^(d/2))",
 	        .optimality = Optimality::Hops,
 	        .ignoresWeights = true,
+	        .stepUnit = "level",
 	        .run = bidirectionalBreadthFirst,
 	    },
 	    {
@@ -222,6 +229,7 @@ std::vector<PathAlgorithm> uninformedSearches() {
 	        .time = "O((V + E) log V)",
 	        .space = "O(V)",
 	        .optimality = Optimality::Cost,
+	        .stepUnit = "expansion",
 	        .run = dijkstra,
 	    },
 	};

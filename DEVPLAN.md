@@ -21,6 +21,11 @@ Items marked **done** below are in v1.1.0. Notes:
 - 1.10: the macOS app is ad-hoc signed, not notarized (that needs an Apple developer account), so the
   first start still needs right-click > Open.
 - 1.11 stays open: ImGui-SFML has no release for ImGui 1.92 yet.
+- 2.1 / 2.2 (after v1.1.0): breakpoints are per pseudocode line and pause *after* the event on that
+  line. Coarse steps use `Event::begins`, set by the algorithms through `beginStep()`; each
+  registry entry names its unit (`stepUnit`), and a test checks that every algorithm with a unit marks
+  several step starts. Gnome and stooge sort have none (gnome sort has no passes; stooge sort's
+  recursion has no natural level to stop at).
 - Also fixed on the way: grid drags could get stuck when the mouse was released over a panel;
   a stale hovered node/edge index in the graph editor could erase past the end of the node list
   (Delete after deleting a node from its popup, or while dragging); `--preset` did nothing for the grid
@@ -50,8 +55,8 @@ Features that help a learner follow what happens, not just watch it.
 
 | # | Item | Why | Size | Where |
 |---|---|---|---|---|
-| 2.1 | **Breakpoints on pseudocode lines**: click a line to stop playback there ("run until the next swap" / "until the next merge") | Long runs (merge sort on 500 values) are hard to stop at the interesting moment | M | `Player` (stop predicate), `ui::pseudocode` clickable |
-| 2.2 | **Coarse steps**: step by pass / partition / merge / node expansion instead of by single event | Single events are great for detail but slow for the big picture; both levels are useful | M | events get a `group` id (or a "macro step" marker event); `Player::stepGroup` |
+| 2.1 | **done** **Breakpoints on pseudocode lines**: click a line to stop playback there ("run until the next swap" / "until the next merge") | Long runs (merge sort on 500 values) are hard to stop at the interesting moment | M | `Player` (stop predicate), `ui::pseudocode` clickable |
+| 2.2 | **done** **Coarse steps**: step by pass / partition / merge / node expansion instead of by single event | Single events are great for detail but slow for the big picture; both levels are useful | M | events get a `group` id (or a "macro step" marker event); `Player::stepGroup` |
 | 2.3 | **Call stack panel** for recursive algorithms (merge, quick, stooge, Tarjan, IDA*): show the active `mergeSort(lo, hi)` frames | The range bracket shows only the innermost call | M | a new `Frame` event (push/pop) applied to a stack in the state |
 | 2.4 | **Side-by-side / race mode**: the same input run by two or more algorithms in split canvases, played in sync | Comparing bubble vs insertion vs merge sort on the same data is the classic lesson | L | `SortMode` with several players; same for grid searches |
 | 2.5 | **Benchmark chart**: comparisons/swaps/visited for n = 8…2000 per algorithm, plotted on log axes next to n, n log n, n² | Turns the counters into the complexity classes from the info panel | M | runs the generators without a GUI (they are already headless), ImGui plot or ImPlot |
@@ -92,7 +97,8 @@ Features that help a learner follow what happens, not just watch it.
   halve the history's memory. (`event.hpp`)
 - **Animate copies**, not only swaps: in merge sort a value written from `aux` could fly from its
   `aux` bar to its target bar (the source index is already recorded in the event). (`SortMode::animate`)
-- **Shared mode base**: `SortMode`, `GridMode` and `GraphMode` repeat restart/player/caption/info
+- **done** **Shared mode base** (`PlayerMode<State>` in `inc/gui/player_mode.hpp`: player, playback bar, keys,
+  breakpoints, counters/step/pseudocode sections): `SortMode`, `GridMode` and `GraphMode` repeat restart/player/caption/info
   code; a `ModeBase<State>` template would remove ~150 lines each and keep their panels consistent.
 - **Split `graph_mode.cpp`** (830 lines) into editor, drawing and panels.
 - **Tests for the GUI logic** that does not need a window: captions (`captionFor`) and grid/graph

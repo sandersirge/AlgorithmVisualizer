@@ -7,26 +7,24 @@
 #include "core/paths.hpp"
 #include "core/player.hpp"
 #include "gui/caption.hpp"
-#include "gui/mode.hpp"
+#include "gui/player_mode.hpp"
 
 #include <memory>
 #include <optional>
 #include <string>
 
 // The grid tab: a wall/weight editor, mazes, and path searches played on the grid
-class GridMode : public Mode {
+class GridMode : public PlayerMode<GraphState> {
 public:
 	GridMode();
 
 	const char* name() const override { return "Grid"; }
 	void controls() override;
 	void info() override;
-	void playback() override;
 	void update(double seconds) override;
 	void draw(sf::RenderTarget& target, sf::FloatRect area) override;
 	bool keyPressed(const sf::Event::KeyPressed& key) override;
 	void mouseEvent(const sf::Event& event, sf::Vector2f mouse, sf::FloatRect area) override;
-	void seek(std::size_t step) override { player_.seek(step); }
 	bool selectAlgorithm(std::string_view id) override;
 	bool selectPreset(int index) override;
 	void saveSettings(Settings& settings) const override;
@@ -50,14 +48,15 @@ private:
 	// Edits every cell on the straight line from `from` (exclusive) to `to`, so a fast stroke has no gaps
 	void editLine(int from, int to, Drag drag);
 	// Records the edits made since the last call as one undo step, once no edit is in progress;
-	// orce records an unfinished popup or widget edit too (not a mouse drag)
+	// force records an unfinished popup or widget edit too (not a mouse drag)
 	void commitEdits(bool force = false);
 	void undoEdit(bool redo);
 	// Distances: steps for BFS/DFS/bidirectional BFS, cost / 10 otherwise
 	std::string formatDistance(long long distance) const;
 	std::string cellName(int cell) const;
-	std::string describe(const Event& event) const;
-	Caption captionFor(const Event* event) const;
+	const std::vector<std::string_view>& pseudocode() const override { return algorithm().pseudocode; }
+	std::string_view stepUnit() const override { return algorithm().stepUnit; }
+	Caption captionFor(const Event* event) const override;
 	// "g = 8.4   h = 6.0   f = 14.4" (or steps / distance) for a node of the current run
 	std::string numbersFor(int cell, long long distance) const;
 	// Cost of the found path in the run's grid
@@ -85,5 +84,4 @@ private:
 	std::unique_ptr<Grid> runGrid_;
 	std::unique_ptr<SearchProblem> problem_;
 	std::unique_ptr<GraphTracer> tracer_;
-	Player<GraphState> player_;
 };

@@ -46,10 +46,15 @@ public:
 	bool negativeCycle() const { return negativeCycle_; }
 	const std::vector<std::string>& messages() const { return messages_; }
 
+	// The next event starts a larger step (a node expansion, a round, ...); see Event::begins
+	void beginStep() { beginNext_ = true; }
+
 private:
+	// Every event leaves through here: applies it to the state and attaches a pending beginStep()
 	Event record(Event event);
 
 	GraphState state_;
+	bool beginNext_ = false;
 	std::vector<int> path_;
 	bool negativeCycle_ = false;
 	std::vector<std::string> messages_;

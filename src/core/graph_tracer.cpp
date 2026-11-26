@@ -8,6 +8,7 @@ GraphTracer::GraphTracer(int nodes, int edges, bool matrix)
 
 Event GraphTracer::record(Event event) {
 	apply(state_, event);
+	event.begins = std::exchange(beginNext_, false);
 	return event;
 }
 
@@ -68,5 +69,5 @@ Event GraphTracer::group(int node, int group, int line) {
 
 Event GraphTracer::message(std::string text, int line) {
 	messages_.push_back(std::move(text));
-	return {.type = EventType::Message, .a = static_cast<int>(messages_.size()) - 1, .line = line};
+	return record({.type = EventType::Message, .a = static_cast<int>(messages_.size()) - 1, .line = line});
 }

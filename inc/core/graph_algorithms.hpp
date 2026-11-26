@@ -32,6 +32,9 @@ struct GraphAlgorithm {
 	std::string_view distanceName =
 	    {};                          // what a node's distance shows (e.g. "order", "index"), empty = nothing
 	std::string_view labelName = {}; // what a node's label shows (e.g. "in", "low", "h"), empty = nothing
+	// What one coarse step is ("edge", "round", ...): the run marks where each starts (Event::begins).
+	// Empty = no coarse steps.
+	std::string_view stepUnit = {};
 	Generator<Event> (*run)(GraphTracer&, const Graph&) = nullptr;
 };
 

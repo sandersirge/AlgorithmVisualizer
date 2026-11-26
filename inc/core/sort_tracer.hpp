@@ -59,9 +59,15 @@ public:
 	Event range(int lo, int hi, int line);
 	Event message(std::string text, int line = -1);
 
+	// The next event starts a larger step (a pass, a merge, ...); see Event::begins
+	void beginStep() { beginNext_ = true; }
+
 private:
 	Event compareKeys(int left, int right, Event event);
+	// Every event leaves through here: attaches a pending beginStep()
+	Event emit(Event event);
 
+	bool beginNext_ = false;
 	std::vector<int> values_;
 	std::vector<int> aux_;
 	std::vector<int> counts_;

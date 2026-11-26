@@ -74,8 +74,7 @@ int nextSeed(int seed) {
 
 } // namespace
 
-SortMode::SortMode() {
-	player_.setSpeed(4);
+SortMode::SortMode() : PlayerMode("sort", 4) {
 	regenerate();
 }
 
@@ -84,7 +83,7 @@ void SortMode::saveSettings(Settings& settings) const {
 	settings.setInt("sort.size", size_);
 	settings.setInt("sort.order", distributionIndex_);
 	settings.setInt("sort.seed", seed_);
-	settings.setDouble("sort.speed", player_.speed());
+	saveSpeed(settings);
 	settings.setBool("sort.show_numbers", showValues_);
 	settings.setBool("sort.smooth_motion", smoothMotion_);
 	settings.set("sort.typed_numbers", customText_.data());
@@ -107,8 +106,7 @@ void SortMode::loadSettings(const Settings& settings) {
 	customText_.fill('\0');
 	std::copy_n(typed.begin(), std::min(typed.size(), customText_.size() - 1), customText_.begin());
 	regenerate(); // clamps the size to the algorithm's limit
-	player_.setSpeed(settings.getDouble("sort.speed", player_.speed(), Player<SortState>::MIN_SPEED,
-	                                    Player<SortState>::MAX_SPEED));
+	loadSpeed(settings);
 }
 
 bool SortMode::selectAlgorithm(std::string_view id) {
@@ -137,14 +135,12 @@ void SortMode::regenerate() {
 }
 
 void SortMode::restartRun() {
-	double speed = player_.speed();
-	player_.clear(); // the old generator reads the old tracer: drop it first
+	stopRun(); // the old generator reads the old tracer: drop it first
 	tracer_ = std::make_unique<SortTracer>(input_);
-	player_.load(SortState::initial(input_), algorithm().run(*tracer_));
+	startRun(SortState::initial(input_), algorithm().run(*tracer_));
 	scannedEvents_ = 0;
 	countsUsed_ = 0;
 	shownSlot_.clear(); // the bars jump to the new input
-	player_.setSpeed(speed);
 }
 
 bool SortMode::applyCustomInput() {
@@ -267,18 +263,11 @@ void SortMode::controls() {
 	ui::section("Keys");
 	ui::keys("Space", "play / pause");
 	ui::keys("\u2190 \u2192", "step back / forward");
+	ui::keys("Shift+\u2190 \u2192", "a whole step (pass, merge, ...)");
 	ui::keys("Home  End", "restart / jump to the end");
 	ui::keys("+  -", "faster / slower");
 	ui::keys("R", "new random input");
 	ui::keys("[  ]", "hide / show the side panels");
-}
-
-std::string SortMode::describe(const Event& event) const {
-	std::string text;
-	for (const CaptionPart& part : captionFor(&event)) {
-		text += part.text;
-	}
-	return text;
 }
 
 Caption SortMode::captionFor(const Event* event) const {
@@ -383,33 +372,19 @@ void SortMode::info() {
 	           {"Stable", algo.stable ? "yes" : "no"},
 	           {"In place", algo.inPlace ? "yes" : "no"}});
 
-	ui::section("Counters");
 	const SortState& state = player_.state();
 	std::vector<std::pair<std::string, std::string>> counters{
 	    {"comparisons", std::to_string(state.comparisons)},
 	    {"swaps", std::to_string(state.swaps)},
-	    {"writes", std::to_string(state.writes)},
-	    {"step",
-	     std::format("{} / {}{}", player_.cursor(), player_.recorded(), player_.finished() ? "" : "+")}};
+	    {"writes", std::to_string(state.writes)}};
 	if (algo.usesAux || algo.usesCounts) {
-		counters.insert(counters.begin() + 3, {"helper writes", std::to_string(state.auxWrites)});
+		counters.emplace_back("helper writes", std::to_string(state.auxWrites));
 	}
-	ui::stats(counters);
-
-	ui::section("Current step");
-	ui::stepCard(captionFor(player_.current()));
-
-	ui::section("Pseudocode");
-	ui::pseudocode(algo.pseudocode, player_.current() ? player_.current()->line : -1);
-}
-
-void SortMode::playback() {
-	playback::bar(player_);
+	progressSections(std::move(counters));
 }
 
 void SortMode::update(double seconds) {
-	player_.update(seconds);
-	player_.prefetch(playback::PREFETCH_PER_FRAME);
+	updatePlayer(seconds);
 	// The counts strip shows the entries the algorithm uses (10 digits, sqrt(n) buckets, max + 1 keys)
 	const auto& history = player_.history();
 	for (; scannedEvents_ < history.size(); scannedEvents_++) {
@@ -486,7 +461,7 @@ bool SortMode::keyPressed(const sf::Event::KeyPressed& key) {
 		regenerate();
 		return true;
 	}
-	return playback::shortcut(player_, key);
+	return playbackKey(key);
 }
 
 void SortMode::draw(sf::RenderTarget& target, sf::FloatRect area) {

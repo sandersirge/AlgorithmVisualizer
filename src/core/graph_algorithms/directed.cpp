@@ -34,6 +34,7 @@ Generator<Event> topologicalSort(GraphTracer& t, const Graph& g) {
 	while (!queue.empty()) {
 		int u = queue.front();
 		queue.pop_front();
+		t.beginStep();
 		co_yield t.reach(u, -1, static_cast<long long>(order.size()) + 1, 3, NodeMark::Visited);
 		order.push_back(u);
 		g.neighbors(u, arcs);
@@ -89,6 +90,7 @@ Generator<Event> tarjan(GraphTracer& t, const Graph& g) {
 			onStack[static_cast<size_t>(v)] = true;
 			return t.reach(v, parent, counter, 1);
 		};
+		t.beginStep();
 		co_yield enter(root, -1);
 		co_yield t.label(root, counter++, 1);
 		while (!frames.empty()) {
@@ -97,6 +99,7 @@ Generator<Event> tarjan(GraphTracer& t, const Graph& g) {
 				const Arc arc = frames.back().arcs[frames.back().next++];
 				int w = arc.to;
 				if (index(w) >= INF_DISTANCE) {
+					t.beginStep();
 					co_yield enter(w, v);
 					co_yield t.label(w, counter++, 3);
 				} else if (onStack[static_cast<size_t>(w)] && index(w) < t.labelOf(v)) {
@@ -149,6 +152,7 @@ std::vector<GraphAlgorithm> directedGraphAlgorithms() {
 	        .kind = GraphKind::Directed,
 	        .distanceName = "#",
 	        .labelName = "in",
+	        .stepUnit = "node",
 	        .run = topologicalSort,
 	    },
 	    {
@@ -168,6 +172,7 @@ std::vector<GraphAlgorithm> directedGraphAlgorithms() {
 	        .space = "O(V)",
 	        .distanceName = "index",
 	        .labelName = "low",
+	        .stepUnit = "visit",
 	        .run = tarjan,
 	    },
 	};

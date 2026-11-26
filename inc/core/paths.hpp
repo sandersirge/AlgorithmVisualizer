@@ -30,6 +30,9 @@ struct PathAlgorithm {
 	bool gridOnly = false;        // needs SearchProblem::grid (jump point search)
 	bool ignoresWeights = false;  // treats every move as cost 1 step (BFS, JPS)
 	bool negativeWeights = false; // correct with negative edge weights (Bellman-Ford)
+	// What one coarse step is ("expansion", "round", ...): the run marks where each starts
+	// (Event::begins). Empty = no coarse steps.
+	std::string_view stepUnit = {};
 	Generator<Event> (*run)(GraphTracer&, const SearchProblem&) = nullptr;
 };
 

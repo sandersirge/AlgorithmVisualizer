@@ -8,6 +8,9 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+# No C++ modules here: without the scan, compile_commands.json has no @...modmap arguments that only
+# exist after a build (clang-tidy reads it right after configuring), and builds start sooner
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
 # Programs (and Windows DLLs) go to <build>/bin, static libraries to <build>/lib
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)

@@ -39,7 +39,7 @@ jobs:
       - name: GUI smoke test (screenshot of every tab under a virtual display)
         if: matrix.runner == 'ubuntu-26.04'
         run: |
-          sudo apt-get install -y xvfb libgl1-mesa-dri
+          sudo apt-get install -y xvfb xfonts-base libgl1-mesa-dri
           xvfb-run -a -s "-screen 0 1920x1080x24" python3 tests/gui_smoke.py build/bin/algoviz smoke
 
       - uses: actions/upload-artifact@v7

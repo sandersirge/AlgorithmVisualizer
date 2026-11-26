@@ -476,6 +476,8 @@ void App::aboutDialog() {
 	    {imgui.c_str(), "MIT licence", "https://github.com/ocornut/imgui"},
 	    {"ImGui-SFML", "MIT licence", "https://github.com/SFML/imgui-sfml"},
 	    {"FreeType (used by SFML)", "FreeType licence", "https://freetype.org"},
+	    {"HarfBuzz (used by SFML)", "MIT licence", "https://harfbuzz.github.io"},
+	    {"SheenBidi (used by SFML)", "Apache 2.0 licence", "https://github.com/Tehreer/SheenBidi"},
 	};
 	if (ImGui::BeginTable("libraries", 3, ImGuiTableFlags_SizingStretchProp)) {
 		for (const Library& library : libraries) {
@@ -540,6 +542,8 @@ int App::run(const std::optional<Screenshot>& screenshot, const std::filesystem:
 			return 2;
 		}
 		mode().seek(screenshot->step);
+		// Nobody points at a screenshot; and a bare X server (Xvfb) may have no cursors to set
+		ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
 		scaleSetting_ = screenshot->scale; // reproducible pictures: 1 unless asked for
 		applyScale(screenshot->scale);
 		window_.setSize(scaledSize(DESIGN_SIZE, scale::factor()));

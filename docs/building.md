@@ -150,7 +150,7 @@ AddressSanitizer and UndefinedBehaviorSanitizer. MinGW has no AddressSanitizer; 
   program in a tar.gz and an AppImage (made with linuxdeploy); macOS `Algorithm Visualizer.app` (an
   ad-hoc signed bundle, configured with `-DALGOVIZ_MACOS_BUNDLE=ON`) in a zip. Each contains the README
   and a `licenses` folder with the licence texts of the libraries linked into it (SFML, FreeType,
-  Dear ImGui, ImGui-SFML).
+  HarfBuzz, SheenBidi, Dear ImGui, ImGui-SFML).
 - The icon is drawn by `res/make_icons.py` (Python, standard library only), which writes
   `res/algoviz.png`, `algoviz-128.png`, `algoviz.ico` and `algoviz.icns`; run it again after changing
   the drawing. CMake compiles the icon into the program (a Windows resource, PNG bytes elsewhere).

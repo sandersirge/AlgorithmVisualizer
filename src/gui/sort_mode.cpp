@@ -87,6 +87,8 @@ void SortMode::saveSettings(Settings& settings) const {
 	settings.setBool("sort.show_numbers", showValues_);
 	settings.setBool("sort.smooth_motion", smoothMotion_);
 	settings.set("sort.typed_numbers", customText_.data());
+	settings.set("sort.view", benchmarkView_ ? "benchmark" : "animation");
+	benchmark_.saveSettings(settings);
 }
 
 void SortMode::loadSettings(const Settings& settings) {
@@ -107,6 +109,8 @@ void SortMode::loadSettings(const Settings& settings) {
 	std::copy_n(typed.begin(), std::min(typed.size(), customText_.size() - 1), customText_.begin());
 	regenerate(); // clamps the size to the algorithm's limit
 	loadSpeed(settings);
+	benchmark_.loadSettings(settings);
+	benchmarkView_ = settings.getString("sort.view", "animation") == "benchmark";
 }
 
 bool SortMode::selectAlgorithm(std::string_view id) {
@@ -169,7 +173,19 @@ bool SortMode::applyCustomInput() {
 }
 
 void SortMode::controls() {
-	ui::section("Algorithm");
+	ui::section("Show");
+	if (ImGui::RadioButton("Animation", !benchmarkView_)) {
+		benchmarkView_ = false;
+	}
+	ImGui::SetItemTooltip("Watch one algorithm sort, step by step");
+	ImGui::SameLine();
+	if (ImGui::RadioButton("Benchmark chart", benchmarkView_)) {
+		benchmarkView_ = true;
+		player_.pause();
+	}
+	ImGui::SetItemTooltip("Count the work of several algorithms for n = 8 .. 2048 and plot it");
+
+	ui::section(benchmarkView_ ? "Highlight" : "Algorithm");
 	ImGui::SetNextItemWidth(-1.f);
 	if (ImGui::BeginCombo("##algorithm", std::string(algorithm().name).c_str(),
 	                      ImGuiComboFlags_HeightLarge)) {
@@ -189,6 +205,10 @@ void SortMode::controls() {
 			}
 		}
 		ImGui::EndCombo();
+	}
+	if (benchmarkView_) {
+		benchmark_.controls();
+		return;
 	}
 
 	ui::section("Input");
@@ -371,6 +391,10 @@ void SortMode::info() {
 	ui::chips({{"Memory", std::string(algo.complexity.space)},
 	           {"Stable", algo.stable ? "yes" : "no"},
 	           {"In place", algo.inPlace ? "yes" : "no"}});
+	if (benchmarkView_) {
+		benchmark_.info(algo);
+		return;
+	}
 
 	const SortState& state = player_.state();
 	std::vector<std::pair<std::string, std::string>> counters{
@@ -383,7 +407,29 @@ void SortMode::info() {
 	progressSections(std::move(counters));
 }
 
+void SortMode::playback() {
+	if (benchmarkView_) {
+		benchmark_.bar();
+	} else {
+		PlayerMode::playback();
+	}
+}
+
+bool SortMode::selectView(std::string_view view) {
+	if (view == "benchmark") {
+		benchmarkView_ = true;
+		benchmark_.runToEnd();
+		return true;
+	}
+	benchmarkView_ = false;
+	return view == "animation";
+}
+
 void SortMode::update(double seconds) {
+	if (benchmarkView_) {
+		benchmark_.update(seconds);
+		return;
+	}
 	updatePlayer(seconds);
 	// The counts strip shows the entries the algorithm uses (10 digits, sqrt(n) buckets, max + 1 keys)
 	const auto& history = player_.history();
@@ -455,6 +501,13 @@ void SortMode::animate(double seconds) {
 }
 
 bool SortMode::keyPressed(const sf::Event::KeyPressed& key) {
+	if (benchmarkView_) {
+		if (key.code == sf::Keyboard::Key::R) {
+			benchmark_.start();
+			return true;
+		}
+		return false;
+	}
 	if (key.code == sf::Keyboard::Key::R) {
 		customInput_ = false;
 		seed_ = nextSeed(seed_);
@@ -465,6 +518,10 @@ bool SortMode::keyPressed(const sf::Event::KeyPressed& key) {
 }
 
 void SortMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
+	if (benchmarkView_) {
+		benchmark_.draw(area, algorithm());
+		return;
+	}
 	const SortAlgorithm& algo = algorithm();
 	const SortState& state = player_.state();
 	const Event* event = player_.current();

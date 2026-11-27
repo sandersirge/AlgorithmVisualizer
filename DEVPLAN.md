@@ -26,6 +26,9 @@ Items marked **done** below are in v1.1.0. Notes:
   registry entry names its unit (`stepUnit`), and a test checks that every algorithm with a unit marks
   several step starts. Gnome and stooge sort have none (gnome sort has no passes; stooge sort's
   recursion has no natural level to stop at).
+- 2.5: drawn with ImGui's draw list (no ImPlot). `SortBenchmark` (core) measures incrementally and is
+  tested against replays; a run over 4M steps ends that algorithm's curve (stooge, bogo, quadratic
+  sorts at large n).
 - Also fixed on the way: grid drags could get stuck when the mouse was released over a panel;
   a stale hovered node/edge index in the graph editor could erase past the end of the node list
   (Delete after deleting a node from its popup, or while dragging); `--preset` did nothing for the grid
@@ -59,7 +62,7 @@ Features that help a learner follow what happens, not just watch it.
 | 2.2 | **done** **Coarse steps**: step by pass / partition / merge / node expansion instead of by single event | Single events are great for detail but slow for the big picture; both levels are useful | M | events get a `group` id (or a "macro step" marker event); `Player::stepGroup` |
 | 2.3 | **Call stack panel** for recursive algorithms (merge, quick, stooge, Tarjan, IDA*): show the active `mergeSort(lo, hi)` frames | The range bracket shows only the innermost call | M | a new `Frame` event (push/pop) applied to a stack in the state |
 | 2.4 | **Side-by-side / race mode**: the same input run by two or more algorithms in split canvases, played in sync | Comparing bubble vs insertion vs merge sort on the same data is the classic lesson | L | `SortMode` with several players; same for grid searches |
-| 2.5 | **Benchmark chart**: comparisons/swaps/visited for n = 8…2000 per algorithm, plotted on log axes next to n, n log n, n² | Turns the counters into the complexity classes from the info panel | M | runs the generators without a GUI (they are already headless), ImGui plot or ImPlot |
+| 2.5 | **done** **Benchmark chart**: comparisons/swaps/visited for n = 8…2000 per algorithm, plotted on log axes next to n, n log n, n² | Turns the counters into the complexity classes from the info panel | M | runs the generators without a GUI (they are already headless), ImGui plot or ImPlot |
 | 2.6 | **Sound** (optional): a tone per compare/write, pitch = value | A well-loved feature of sorting visualizers; makes patterns audible | M | SFML Audio (`SFML_BUILD_AUDIO ON`), a synthesizer of short sine buffers |
 | 2.7 | **Quiz mode**: pause before a step and ask "which two indices are compared next?" / "which cell is visited next?" | Active recall instead of passive watching | M | uses the recorded history: the next event is the answer |
 | 2.8 | **Real code view**: show the C++ (or Python) implementation next to the pseudocode, with the same line highlighted | Bridges pseudocode and code students write | M | per-algorithm source snippets with a line map in the registries |

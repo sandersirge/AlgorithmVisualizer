@@ -120,6 +120,7 @@ void applyTheme() {
 	c[ImGuiCol_TableBorderLight] = ImVec4{0.20f, 0.22f, 0.27f, 1.f};
 	c[ImGuiCol_ScrollbarBg] = ImVec4{0.f, 0.f, 0.f, 0.f};
 	c[ImGuiCol_ScrollbarGrab] = frameHover;
+	c[ImGuiCol_PlotHistogram] = accentDim; // progress bars
 	style.ScaleAllSizes(scale::factor());
 }
 

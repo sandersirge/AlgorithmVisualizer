@@ -52,6 +52,7 @@ Screenshots (the window opens, renders a few frames, saves the picture and close
   --screenshot FILE       save a PNG of the window to FILE
   --mode M                tab: 0 sorting, 1 grid, 2 graph
   --algorithm ID          algorithm id, e.g. merge, astar, floyd_warshall
+  --view V                sorting tab: animation or benchmark (measures, then shows the chart)
   --preset P              grid maze or graph preset by index
   --hide left|right|both  collapse side panels
   --step N                jump to playback step N
@@ -93,6 +94,8 @@ int main(int argc, char* argv[]) {
 			options.mode = std::atoi(value.c_str());
 		} else if (option == "--algorithm") {
 			options.algorithm = value;
+		} else if (option == "--view") {
+			options.view = value;
 		} else if (option == "--preset") {
 			options.preset = std::atoi(value.c_str());
 		} else if (option == "--hide") {

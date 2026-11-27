@@ -24,6 +24,7 @@ public:
 		int mode = 0;
 		std::size_t step = 0;
 		std::string algorithm; // algorithm id, empty = the default one
+		std::string view;      // e.g. "benchmark" (the sorting tab's chart), empty = the default view
 		int preset = -1;       // input preset index, -1 = the default input
 		bool hideLeft = false; // collapsed side panels
 		bool hideRight = false;

@@ -541,6 +541,9 @@ int App::run(const std::optional<Screenshot>& screenshot, const std::filesystem:
 		if (!screenshot->algorithm.empty() && !mode().selectAlgorithm(screenshot->algorithm)) {
 			return 2;
 		}
+		if (!screenshot->view.empty() && !mode().selectView(screenshot->view)) {
+			return 2;
+		}
 		mode().seek(screenshot->step);
 		// Nobody points at a screenshot; and a bare X server (Xvfb) may have no cursors to set
 		ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;

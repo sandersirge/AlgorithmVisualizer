@@ -24,6 +24,7 @@ CASES = [
     ("graph", ["--mode", "2", "--algorithm", "dijkstra", "--step", "12"]),
     ("graph-matrix", ["--mode", "2", "--preset", "3", "--algorithm", "floyd_warshall", "--step", "60"]),
     ("graph-scaled", ["--mode", "2", "--algorithm", "prim", "--step", "20", "--scale", "1.5"]),
+    ("benchmark", ["--mode", "0", "--view", "benchmark", "--algorithm", "merge"]),
 ]
 
 MIN_COLOURS = 64          # anti-aliased text and shapes give hundreds

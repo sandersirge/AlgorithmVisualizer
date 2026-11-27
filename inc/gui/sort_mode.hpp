@@ -4,6 +4,7 @@
 #include "core/random.hpp"
 #include "core/sort_state.hpp"
 #include "core/sorts.hpp"
+#include "gui/benchmark_view.hpp"
 #include "gui/caption.hpp"
 #include "gui/player_mode.hpp"
 
@@ -20,10 +21,12 @@ public:
 	const char* name() const override { return "Sorting"; }
 	void controls() override;
 	void info() override;
+	void playback() override;
 	void update(double seconds) override;
 	void draw(sf::RenderTarget& target, sf::FloatRect area) override;
 	bool keyPressed(const sf::Event::KeyPressed& key) override;
 	bool selectAlgorithm(std::string_view id) override;
+	bool selectView(std::string_view view) override;
 	void saveSettings(Settings& settings) const override;
 	void loadSettings(const Settings& settings) override;
 
@@ -53,6 +56,10 @@ private:
 	std::unique_ptr<SortTracer> tracer_;
 	std::size_t scannedEvents_ = 0; // history entries checked for countsUsed_
 	int countsUsed_ = 0;            // counts entries the current run writes
+
+	// The benchmark chart instead of the bars
+	BenchmarkView benchmark_;
+	bool benchmarkView_ = false;
 
 	// View options
 	bool showValues_ = true;

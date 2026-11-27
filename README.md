@@ -52,6 +52,12 @@ for the panels.
 | Slow on purpose | stooge, bogo |
 
 Each comes with its pseudocode, best/average/worst time, space, stability and a short description.
+
+**Benchmark chart:** switch the sorting tab to *Benchmark chart* to run several sorts on inputs of
+n = 8 .. 2048 (up to 4096) and plot their comparisons, moves or steps on log-log axes next to n,
+n log n and n². Straight lines show the growth rate; the table in the info panel divides by n log n
+and n² so the constant factor shows. Pick sorted or reversed input to see best and worst cases (quick
+sort on sorted input climbs with n²). Measuring runs a slice per frame, so the curves grow live.
 Sorts that need extra memory show it under the bars: the helper array (`aux`) and the `counts`
 array of counting, radix and bucket sort.
 

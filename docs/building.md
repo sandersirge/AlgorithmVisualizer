@@ -52,7 +52,7 @@ build/bin/algoviz
 ```
 
 Targets: `algoviz` (the app), `algoviz_core` (algorithms, no graphics), and the tests
-`sort_test`, `player_test`, `path_test`, `graph_test`, `editor_test`.
+`sort_test`, `player_test`, `path_test`, `graph_test`, `editor_test`, `benchmark_test`.
 
 | Option | Default | Meaning |
 |---|---|---|
@@ -74,7 +74,7 @@ build/bin/algoviz --screenshot out.png --mode 2 --preset 3 --algorithm floyd_war
 ```
 
 `--mode` 0 sorting, 1 grid, 2 graph; `--preset` a graph preset or grid maze by index; `--hide`
-`left`, `right` or `both` collapses the side panels; `--step` jumps to a step; `--scale 1.5` draws at an
+`left`, `right` or `both` collapses the side panels; `--step` jumps to a step; `--view benchmark` measures and shows the sorting tab's benchmark chart; `--scale 1.5` draws at an
 interface scale of 150% (screenshots use 100% unless asked). The ids are in
 `src/core/sorts`, `src/core/paths` and `src/core/graph_algorithms`. Screenshots always start from
 the defaults, never from saved settings. `algoviz --help` lists every option.

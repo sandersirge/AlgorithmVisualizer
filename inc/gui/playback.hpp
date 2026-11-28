@@ -22,7 +22,12 @@ inline constexpr std::size_t PREFETCH_PER_FRAME = 20'000;
 template <typename State>
 void bar(Player<State>& player, std::string_view unit = {}) {
 	using scale::px;
-	const ImVec2 button{px(48.f), 0.f};
+	// Six buttons plus Play (1.5 wide) in one row: narrower than 48 px when the bar is too narrow for
+	// them (large interface scale on a small screen), so they never run off the edge
+	float spacing = ImGui::GetStyle().ItemSpacing.x;
+	float buttonWidth = std::min(px(48.f), (ImGui::GetContentRegionAvail().x - 6.f * spacing) / 7.5f);
+	const ImVec2 button{buttonWidth, 0.f};
+	const ImVec2 playButton{buttonWidth * 1.5f, 0.f};
 	if (ImGui::Button("|<", button)) {
 		player.restart();
 	}
@@ -47,7 +52,7 @@ void bar(Player<State>& player, std::string_view unit = {}) {
 	}
 	ImGui::SetItemTooltip("Step back (Left)");
 	ImGui::SameLine();
-	if (ImGui::Button(player.playing() ? "Pause" : "Play", ImVec2{px(72.f), 0.f})) {
+	if (ImGui::Button(player.playing() ? "Pause" : "Play", playButton)) {
 		player.togglePlay();
 	}
 	ImGui::SetItemTooltip("Play / pause (Space); stops at breakpoints");
@@ -78,16 +83,24 @@ void bar(Player<State>& player, std::string_view unit = {}) {
 
 	ImGui::SameLine(0.f, px(24.f));
 	float speed = static_cast<float>(player.speed());
-	// At most 260 px, less when the bar is narrow (large interface scale, small window)
+	// Next to the buttons when there is room (at most 260 px); otherwise (large interface scale, narrow
+	// window) at the start of the second row, before the step slider, so it never ends up off-screen
 	float room = ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize("Speed").x -
 	             ImGui::GetStyle().ItemInnerSpacing.x;
-	ImGui::SetNextItemWidth(std::max(px(60.f), std::min(px(260.f), room)));
-	if (ImGui::SliderFloat("Speed", &speed, static_cast<float>(Player<State>::MIN_SPEED),
-	                       static_cast<float>(Player<State>::MAX_SPEED), "%.1f steps/s",
-	                       ImGuiSliderFlags_Logarithmic)) {
+	bool besideButtons = room >= px(120.f);
+	if (!besideButtons) {
+		ImGui::NewLine();
+	}
+	ImGui::SetNextItemWidth(besideButtons ? std::min(px(260.f), room) : px(170.f));
+	if (ImGui::SliderFloat(
+	        besideButtons ? "Speed" : "##speed", &speed, static_cast<float>(Player<State>::MIN_SPEED),
+	        static_cast<float>(Player<State>::MAX_SPEED), "%.1f steps/s", ImGuiSliderFlags_Logarithmic)) {
 		player.setSpeed(speed);
 	}
-	ImGui::SetItemTooltip("Faster / slower: + and -");
+	ImGui::SetItemTooltip("Speed. Faster / slower: + and -");
+	if (!besideButtons) {
+		ImGui::SameLine();
+	}
 
 	// Step slider over everything recorded so far ("+" while the algorithm has more to give)
 	std::uint64_t step = player.cursor();

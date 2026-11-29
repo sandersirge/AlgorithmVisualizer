@@ -1,6 +1,8 @@
-// The sorting race: one operation per racer per tick, seeking to any tick from either side gives the
-// same states, totals and finishing places match full runs.
+// The races: one operation per racer per tick, seeking to any tick from either side gives the same
+// states, totals and finishing places match full runs. Sorting races and path search races.
 #include "check.hpp"
+#include "core/grid.hpp"
+#include "core/paths.hpp"
 #include "core/race.hpp"
 #include "core/random.hpp"
 #include "core/sorts.hpp"
@@ -123,6 +125,91 @@ void testLimit() {
 	check(race.lengthKnown(), "a racer stopped by the limit still has a known total");
 }
 
+// Every path search on random grids and mazes: totals, per-tick work, paths and seeking
+void testPathRace() {
+	std::vector<const PathAlgorithm*> all;
+	for (const PathAlgorithm& algorithm : pathAlgorithms()) {
+		all.push_back(&algorithm);
+	}
+	Rng rng(17);
+	bool totalsOk = true;
+	bool perTickOk = true;
+	bool pathsAgree = true;
+	bool seekOk = true;
+	for (int round = 0; round < 24; round++) {
+		int width = rng.uniform(4, 16);
+		int height = rng.uniform(4, 12);
+		Grid grid(width, height);
+		grid.setDiagonal(round % 2 == 0);
+		if (round % 3 == 0) {
+			generateMaze(grid, ALL_MAZES[static_cast<std::size_t>(round / 3 % 4)],
+			             static_cast<std::uint64_t>(round));
+		} else {
+			generateMaze(grid, MazeKind::RandomWalls, static_cast<std::uint64_t>(round));
+		}
+		// Four racers at a time, like the app
+		std::vector<const PathAlgorithm*> racers;
+		racers.reserve(4);
+		for (int k = 0; k < 4; k++) {
+			racers.push_back(all[static_cast<std::size_t>((round * 4 + k) % static_cast<int>(all.size()))]);
+		}
+		PathRace race;
+		race.start(racers, grid);
+		race.prefetch(10'000'000);
+		for (std::size_t i = 0; i < race.laneCount(); i++) {
+			// Total = operations of a full run of the algorithm on the grid
+			GraphTracer tracer(grid.nodeCount());
+			SearchProblem problem{grid, &grid, grid.start(), grid.goal()};
+			long long work = 0;
+			for (const Event& event : racers[i]->run(tracer, problem)) {
+				work += PathRace::isWork(event) ? 1 : 0;
+			}
+			totalsOk = totalsOk && race.total(i) == work;
+		}
+		for (long long tick = 0; tick <= race.length() + 2; tick += 1 + race.length() / 40) {
+			race.seek(tick);
+			for (std::size_t i = 0; i < race.laneCount(); i++) {
+				perTickOk = perTickOk && race.work(i) == std::min(tick, race.total(i));
+			}
+		}
+		race.seek(race.length());
+		bool found = !race.path(0).empty();
+		for (std::size_t i = 0; i < race.laneCount(); i++) {
+			pathsAgree = pathsAgree && race.finished(i) && race.path(i).empty() != found;
+		}
+		// Back to a middle tick, then forward to it from 0: the same states
+		long long middle = race.length() / 2;
+		race.seek(middle);
+		std::vector<GraphState> fromEnd;
+		fromEnd.reserve(race.laneCount());
+		for (std::size_t i = 0; i < race.laneCount(); i++) {
+			fromEnd.push_back(race.lane(i).player.state());
+		}
+		race.seek(0);
+		race.seek(middle);
+		for (std::size_t i = 0; i < race.laneCount(); i++) {
+			seekOk = seekOk && race.lane(i).player.state() == fromEnd[i];
+		}
+	}
+	check(totalsOk, "path race: each total = operations of a full run");
+	check(perTickOk, "path race: at every tick each racer has done min(tick, total) operations");
+	check(pathsAgree, "path race: at the end all racers found a path, or none did");
+	check(seekOk, "path race: seeking back or forward to a tick gives the same states");
+
+	// On an open grid A* touches fewer cells than Dijkstra, and BFS fewer than DFS... on most grids;
+	// what holds always: A* never does more operations than Dijkstra on a uniform open grid
+	Grid open(20, 14);
+	PathRace race;
+	race.start({findPath("dijkstra"), findPath("astar")}, open);
+	race.prefetch(10'000'000);
+	check(race.total(1) <= race.total(0),
+	      "path race: A* needs no more operations than Dijkstra on an open grid");
+	race.seek(race.length());
+	check(race.pathCost(0) == race.pathCost(1) && race.pathCost(0) > 0,
+	      "path race: both find the cheapest path");
+	check(race.place(1) == 1, "path race: A* finishes first on an open grid");
+}
+
 } // namespace
 
 int main() {
@@ -130,5 +217,6 @@ int main() {
 	testSeekBothWays();
 	testPlaces();
 	testLimit();
+	testPathRace();
 	return test::report("race_test");
 }

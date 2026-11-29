@@ -106,6 +106,8 @@ void GridMode::saveSettings(Settings& settings) const {
 	settings.setBool("grid.show_numbers", showNumbers_);
 	settings.setBool("grid.show_parents", showTree_);
 	settings.setBool("grid.show_recent", showRecent_);
+	settings.set("grid.view", view_ == View::Race ? "race" : "animation");
+	race_.saveSettings(settings);
 }
 
 void GridMode::loadSettings(const Settings& settings) {
@@ -124,6 +126,8 @@ void GridMode::loadSettings(const Settings& settings) {
 	bool diagonal = settings.getBool("grid.diagonal", grid_.diagonal());
 	grid_ = Grid(columns_, rows_);
 	grid_.setDiagonal(diagonal);
+	race_.loadSettings(settings);
+	view_ = settings.getString("grid.view", "animation") == "race" ? View::Race : View::Animation;
 	generate(false);
 	loadSpeed(settings);
 	history_.clear();
@@ -139,6 +143,35 @@ void GridMode::restartRun() {
 	startRun(GraphState::initial(runGrid_->nodeCount()), algorithm().run(*tracer_, *problem_));
 	runOutdated_ = false;
 	sinceRestart_ = 0.0;
+	restartRace();
+}
+
+void GridMode::restartRace() {
+	if (view_ == View::Race) {
+		race_.start(grid_);
+	}
+}
+
+bool GridMode::selectView(std::string_view view) {
+	view_ = view == "race" ? View::Race : View::Animation;
+	restartRace();
+	return view == "race" || view == "animation";
+}
+
+void GridMode::seek(std::size_t step) {
+	if (view_ == View::Race) {
+		race_.seek(static_cast<long long>(step));
+	} else {
+		PlayerMode::seek(step);
+	}
+}
+
+void GridMode::playback() {
+	if (view_ == View::Race) {
+		race_.bar();
+	} else {
+		PlayerMode::playback();
+	}
 }
 
 void GridMode::resizeGrid() {
@@ -237,6 +270,9 @@ void GridMode::undoEdit(bool redo) {
 }
 
 void GridMode::mouseEvent(const sf::Event& event, sf::Vector2f mouse, sf::FloatRect area) {
+	if (view_ == View::Race) {
+		return; // walls are painted in the Animation view
+	}
 	if (const auto* pressed = event.getIf<sf::Event::MouseButtonPressed>()) {
 		auto cell = cellAt(mouse, area);
 		if (!cell || drag_ != Drag::None) {
@@ -271,22 +307,41 @@ void GridMode::mouseEvent(const sf::Event& event, sf::Vector2f mouse, sf::FloatR
 }
 
 void GridMode::controls() {
-	ui::section("Algorithm");
-	ImGui::SetNextItemWidth(-1.f);
-	if (ImGui::BeginCombo("##algorithm", std::string(algorithm().name).c_str(),
-	                      ImGuiComboFlags_HeightLarge)) {
-		auto all = pathAlgorithms();
-		for (int i = 0; i < static_cast<int>(all.size()); i++) {
-			const auto& entry = all[static_cast<size_t>(i)];
-			if (i == 0 || entry.family != all[static_cast<size_t>(i) - 1].family) {
-				ImGui::SeparatorText(std::string(entry.family).c_str());
-			}
-			if (ImGui::Selectable(std::string(entry.name).c_str(), i == algorithmIndex_)) {
-				algorithmIndex_ = i;
-				restartRun();
-			}
+	ui::section("Show");
+	if (ImGui::RadioButton("Animation", view_ == View::Animation)) {
+		view_ = View::Animation;
+	}
+	ImGui::SetItemTooltip("Watch one search step by step, and paint walls and weights");
+	ImGui::SameLine();
+	if (ImGui::RadioButton("Race", view_ == View::Race)) {
+		view_ = View::Race;
+		player_.pause();
+		restartRace();
+	}
+	ImGui::SetItemTooltip("2 to 4 searches on the same grid side by side, one cell operation per tick");
+
+	if (view_ == View::Race) {
+		if (race_.controls()) {
+			restartRace();
 		}
-		ImGui::EndCombo();
+	} else {
+		ui::section("Algorithm");
+		ImGui::SetNextItemWidth(-1.f);
+		if (ImGui::BeginCombo("##algorithm", std::string(algorithm().name).c_str(),
+		                      ImGuiComboFlags_HeightLarge)) {
+			auto all = pathAlgorithms();
+			for (int i = 0; i < static_cast<int>(all.size()); i++) {
+				const auto& entry = all[static_cast<size_t>(i)];
+				if (i == 0 || entry.family != all[static_cast<size_t>(i) - 1].family) {
+					ImGui::SeparatorText(std::string(entry.family).c_str());
+				}
+				if (ImGui::Selectable(std::string(entry.name).c_str(), i == algorithmIndex_)) {
+					algorithmIndex_ = i;
+					restartRun();
+				}
+			}
+			ImGui::EndCombo();
+		}
 	}
 
 	ui::section("Grid");
@@ -303,38 +358,44 @@ void GridMode::controls() {
 		restartRun();
 	}
 
-	ui::section("View");
-	ImGui::Checkbox("Numbers", &showNumbers_);
-	ImGui::SetItemTooltip("Weights and distances in the cells (when the cells are big enough)");
-	ImGui::SameLine();
-	ImGui::Checkbox("Parents", &showTree_);
-	ImGui::SetItemTooltip("A line from each reached cell towards the cell it was reached from:\n"
-	                      "together they form the search tree, and the path follows them back.");
-	ImGui::SameLine();
-	ImGui::Checkbox("Recent", &showRecent_);
-	ImGui::SetItemTooltip("The cells changed by the last steps glow and fade out");
+	if (view_ == View::Race) {
+		ui::paragraph(
+		    "Walls, weights, start and goal are painted in the Animation view; the race uses that grid.");
+	} else {
+		ui::section("View");
+		ImGui::Checkbox("Numbers", &showNumbers_);
+		ImGui::SetItemTooltip("Weights and distances in the cells (when the cells are big enough)");
+		ImGui::SameLine();
+		ImGui::Checkbox("Parents", &showTree_);
+		ImGui::SetItemTooltip("A line from each reached cell towards the cell it was reached from:\n"
+		                      "together they form the search tree, and the path follows them back.");
+		ImGui::SameLine();
+		ImGui::Checkbox("Recent", &showRecent_);
+		ImGui::SetItemTooltip("The cells changed by the last steps glow and fade out");
 
-	ui::section("Draw with the left mouse button");
-	auto toolButton = [this](const char* label, Tool tool) {
-		if (ImGui::RadioButton(label, tool_ == tool)) {
-			tool_ = tool;
+		ui::section("Draw with the left mouse button");
+		auto toolButton = [this](const char* label, Tool tool) {
+			if (ImGui::RadioButton(label, tool_ == tool)) {
+				tool_ = tool;
+			}
+		};
+		toolButton("Wall", Tool::Wall);
+		ImGui::SameLine();
+		toolButton("Erase", Tool::Erase);
+		ImGui::SameLine();
+		toolButton("Weight", Tool::Weight);
+		toolButton("Start", Tool::Start);
+		ImGui::SameLine();
+		toolButton("Goal", Tool::Goal);
+		if (tool_ == Tool::Weight) {
+			ImGui::SetNextItemWidth(-scale::px(90.f));
+			ImGui::SliderInt("Weight", &brushWeight_, 2, Grid::MAX_WEIGHT);
 		}
-	};
-	toolButton("Wall", Tool::Wall);
-	ImGui::SameLine();
-	toolButton("Erase", Tool::Erase);
-	ImGui::SameLine();
-	toolButton("Weight", Tool::Weight);
-	toolButton("Start", Tool::Start);
-	ImGui::SameLine();
-	toolButton("Goal", Tool::Goal);
-	if (tool_ == Tool::Weight) {
-		ImGui::SetNextItemWidth(-scale::px(90.f));
-		ImGui::SliderInt("Weight", &brushWeight_, 2, Grid::MAX_WEIGHT);
-	}
-	ui::paragraph("Right mouse button erases. Drag the start (green) and goal (red) to move them.");
-	if (int action = ui::undoRedoButtons(history_.canUndo() || !(grid_ == committed_), history_.canRedo())) {
-		undoEdit(action > 0);
+		ui::paragraph("Right mouse button erases. Drag the start (green) and goal (red) to move them.");
+		if (int action =
+		        ui::undoRedoButtons(history_.canUndo() || !(grid_ == committed_), history_.canRedo())) {
+			undoEdit(action > 0);
+		}
 	}
 
 	ui::section("Generate");
@@ -383,6 +444,9 @@ void GridMode::controls() {
 		ImGui::EndTable();
 	}
 
+	if (view_ == View::Race) {
+		return;
+	}
 	ui::section("Keys");
 	ui::keys("Space", "play / pause");
 	ui::keys("\u2190 \u2192", "step back / forward");
@@ -494,6 +558,10 @@ Caption GridMode::captionFor(const Event* event) const {
 }
 
 void GridMode::info() {
+	if (view_ == View::Race) {
+		race_.info();
+		return;
+	}
 	const PathAlgorithm& algo = algorithm();
 	ui::title(algo.name, algo.family);
 	ui::paragraph(algo.description);
@@ -518,6 +586,10 @@ void GridMode::info() {
 }
 
 void GridMode::update(double seconds) {
+	if (view_ == View::Race) {
+		race_.update(seconds);
+		return;
+	}
 	sinceRestart_ += seconds;
 	if (runOutdated_ && (drag_ == Drag::None || sinceRestart_ >= RESTART_INTERVAL)) {
 		restartRun();
@@ -535,10 +607,17 @@ bool GridMode::keyPressed(const sf::Event::KeyPressed& key) {
 		generate(true);
 		return true;
 	}
+	if (view_ == View::Race) {
+		return race_.keyPressed(key);
+	}
 	return playbackKey(key);
 }
 
 void GridMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
+	if (view_ == View::Race) {
+		race_.draw(target, area);
+		return;
+	}
 	// Walls, weights, start and goal from the edited grid (it may be ahead of the run while painting),
 	// everything else from the run
 	const Grid& grid =

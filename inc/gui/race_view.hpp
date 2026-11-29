@@ -3,6 +3,7 @@
 #include "core/race.hpp"
 #include "core/settings.hpp"
 #include "gui/caption.hpp"
+#include "gui/race_playback.hpp"
 
 #include <SFML/Graphics/Rect.hpp>
 #include <SFML/Graphics/RenderTarget.hpp>
@@ -41,11 +42,8 @@ public:
 
 private:
 	Caption caption() const;
-	void step(long long ticks);
 
 	std::vector<bool> chosen_; // by index in sortAlgorithms()
 	SortRace race_;
-	bool playing_ = false;
-	double speed_ = 12.0; // operations per second
-	double accumulator_ = 0;
+	race_playback::Clock clock_;
 };

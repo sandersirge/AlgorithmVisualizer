@@ -1,6 +1,5 @@
 #include "gui/race_view.hpp"
 
-#include "gui/playback.hpp"
 #include "gui/scale.hpp"
 #include "gui/theme.hpp"
 #include "gui/ui.hpp"
@@ -18,8 +17,6 @@ using scale::px;
 
 namespace {
 
-constexpr double MIN_SPEED = 0.5;
-constexpr double MAX_SPEED = 20'000.0;
 constexpr const char* DEFAULT_RACERS[] = {"bubble", "insertion", "merge", "quick"};
 
 const sf::Color LANE{38, 42, 52};
@@ -39,19 +36,6 @@ void addRect(sf::VertexArray& vertices, sf::FloatRect rect, sf::Color color) {
 	sf::Vector2f d{rect.position.x, rect.position.y + rect.size.y};
 	for (sf::Vector2f corner : {a, b, c, a, c, d}) {
 		vertices.append(sf::Vertex{corner, color});
-	}
-}
-
-std::string ordinal(int place) {
-	switch (place) {
-	case 1:
-		return "1st";
-	case 2:
-		return "2nd";
-	case 3:
-		return "3rd";
-	default:
-		return std::format("{}th", place);
 	}
 }
 
@@ -124,21 +108,14 @@ int RaceView::maxSize() const {
 }
 
 void RaceView::start(const std::vector<int>& input) {
-	playing_ = false;
-	accumulator_ = 0;
+	clock_.playing = false;
+	clock_.accumulator = 0;
 	race_.start(racers(), input);
 }
 
 void RaceView::seek(long long tick) {
 	race_.prefetch(Player<SortState>::DEFAULT_LIMIT); // all totals, so seeking past the end stops there
 	race_.seek(std::min(tick, race_.length()));
-}
-
-void RaceView::step(long long ticks) {
-	playing_ = false;
-	accumulator_ = 0;
-	long long target = std::clamp(race_.tick() + ticks, 0LL, race_.length());
-	race_.seek(target);
 }
 
 bool RaceView::controls() {
@@ -166,120 +143,15 @@ bool RaceView::controls() {
 }
 
 void RaceView::bar() {
-	float spacing = ImGui::GetStyle().ItemSpacing.x;
-	float buttonWidth = std::min(px(48.f), (ImGui::GetContentRegionAvail().x - 4.f * spacing) / 5.5f);
-	const ImVec2 button{buttonWidth, 0.f};
-	if (ImGui::Button("|<", button)) {
-		step(-race_.tick());
-	}
-	ImGui::SetItemTooltip("Back to the start (Home)");
-	ImGui::SameLine();
-	if (ImGui::Button("<", button)) {
-		step(-1);
-	}
-	ImGui::SetItemTooltip("One operation back (Left; Shift: 10)");
-	ImGui::SameLine();
-	bool atEnd = race_.lengthKnown() && race_.tick() >= race_.length();
-	if (ImGui::Button(playing_ ? "Pause" : "Play", ImVec2{buttonWidth * 1.5f, 0.f})) {
-		if (!playing_ && atEnd) {
-			race_.seek(0);
-		}
-		playing_ = !playing_;
-		accumulator_ = 0;
-	}
-	ImGui::SetItemTooltip("Play / pause (Space)");
-	ImGui::SameLine();
-	if (ImGui::Button(">", button)) {
-		step(1);
-	}
-	ImGui::SetItemTooltip("One operation forward (Right; Shift: 10)");
-	ImGui::SameLine();
-	if (ImGui::Button(">|", button)) {
-		seek(race_.length());
-		playing_ = false;
-	}
-	ImGui::SetItemTooltip("Jump to the finish (End)");
-
-	ImGui::SameLine(0.f, px(24.f));
-	float room = ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize("Speed").x -
-	             ImGui::GetStyle().ItemInnerSpacing.x;
-	bool besideButtons = room >= px(120.f);
-	if (!besideButtons) {
-		ImGui::NewLine();
-	}
-	float speed = static_cast<float>(speed_);
-	ImGui::SetNextItemWidth(besideButtons ? std::min(px(260.f), room) : px(170.f));
-	if (ImGui::SliderFloat(besideButtons ? "Speed" : "##speed", &speed, static_cast<float>(MIN_SPEED),
-	                       static_cast<float>(MAX_SPEED), "%.1f ops/s", ImGuiSliderFlags_Logarithmic)) {
-		speed_ = speed;
-	}
-	ImGui::SetItemTooltip("Operations per second, for every racer. Faster / slower: + and -");
-	if (!besideButtons) {
-		ImGui::SameLine();
-	}
-
-	auto tick = static_cast<std::uint64_t>(race_.tick());
-	auto last = static_cast<std::uint64_t>(race_.length());
-	std::string format = std::format("operation %llu / {}{}", last, race_.lengthKnown() ? "" : "+");
-	ImGui::SetNextItemWidth(-1.f);
-	std::uint64_t first = 0;
-	if (ImGui::SliderScalar("##tick", ImGuiDataType_U64, &tick, &first, &last, format.c_str())) {
-		playing_ = false;
-		race_.seek(static_cast<long long>(tick));
-	}
+	race_playback::bar(race_, clock_);
 }
 
 void RaceView::update(double seconds) {
-	race_.prefetch(playback::PREFETCH_PER_FRAME);
-	if (!playing_) {
-		return;
-	}
-	accumulator_ += seconds * speed_;
-	accumulator_ = std::min(accumulator_, std::max(1.0, speed_)); // at most a second's worth at once
-	auto ticks = static_cast<long long>(accumulator_);
-	accumulator_ -= static_cast<double>(ticks);
-	if (ticks > 0) {
-		race_.seek(std::min(race_.tick() + ticks, race_.length()));
-	}
-	if (race_.lengthKnown() && race_.tick() >= race_.length()) {
-		playing_ = false; // everybody is through
-	}
+	race_playback::update(race_, clock_, seconds);
 }
 
 bool RaceView::keyPressed(const sf::Event::KeyPressed& key) {
-	using Key = sf::Keyboard::Key;
-	switch (key.code) {
-	case Key::Space:
-		if (!playing_ && race_.lengthKnown() && race_.tick() >= race_.length()) {
-			race_.seek(0);
-		}
-		playing_ = !playing_;
-		accumulator_ = 0;
-		return true;
-	case Key::Right:
-		step(key.shift ? 10 : 1);
-		return true;
-	case Key::Left:
-		step(key.shift ? -10 : -1);
-		return true;
-	case Key::Home:
-		step(-race_.tick());
-		return true;
-	case Key::End:
-		seek(race_.length());
-		playing_ = false;
-		return true;
-	case Key::Add:
-	case Key::Equal:
-		speed_ = std::min(speed_ * 1.5, MAX_SPEED);
-		return true;
-	case Key::Subtract:
-	case Key::Hyphen:
-		speed_ = std::max(speed_ / 1.5, MIN_SPEED);
-		return true;
-	default:
-		return false;
-	}
+	return race_playback::key(race_, clock_, key);
 }
 
 Caption RaceView::caption() const {
@@ -300,7 +172,7 @@ Caption RaceView::caption() const {
 	if (done.size() == race_.laneCount()) {
 		const auto& winner = race_.lane(done.front());
 		return {{"Winner: "},
-		        {std::string(winner.algorithm->name), GOLD},
+		        {std::string(winner.name), GOLD},
 		        {std::format(" with {} operations", race_.total(done.front()))},
 		        {std::format("   ·   the last one needed {}", race_.length()), MUTED}};
 	}
@@ -309,7 +181,7 @@ Caption RaceView::caption() const {
 		c.push_back({"   ·   nobody has finished yet", MUTED});
 	} else {
 		c.push_back({"   ·   first: "});
-		c.push_back({std::string(race_.lane(done.front()).algorithm->name), GOLD});
+		c.push_back({std::string(race_.lane(done.front()).name), GOLD});
 		c.push_back({std::format(" ({} operations)", race_.total(done.front())), MUTED});
 	}
 	return c;
@@ -341,12 +213,12 @@ void RaceView::info() {
 			int place = race_.place(i);
 			if (place > 0) {
 				ImGui::TextColored(place == 1 ? ImVec4{0.96f, 0.78f, 0.31f, 1.f} : ui::MUTED, "%s",
-				                   ordinal(place).c_str());
+				                   race_playback::ordinal(place).c_str());
 			} else {
 				ImGui::TextDisabled("...");
 			}
 			ImGui::TableNextColumn();
-			ImGui::TextUnformatted(std::string(lane.algorithm->name).c_str());
+			ImGui::TextUnformatted(std::string(lane.name).c_str());
 			ImGui::TableNextColumn();
 			ImGui::Text("%lld", s.comparisons);
 			ImGui::TableNextColumn();
@@ -359,7 +231,7 @@ void RaceView::info() {
 			} else if (total >= 0) {
 				ImGui::Text("%lld", total);
 			} else {
-				ImGui::TextDisabled("%lld+", lane.recordedWork);
+				ImGui::TextDisabled("%lld+", lane.workAfter.back());
 			}
 		}
 		ImGui::EndTable();
@@ -409,14 +281,14 @@ void RaceView::draw(sf::RenderTarget& target, sf::FloatRect area) {
 		// Header: name on the left, operations and place on the right
 		float pad = px(10.f);
 		labels.push_back({{box.position.x + pad, box.position.y + px(5.f)},
-		                  std::string(lane.algorithm->name),
+		                  std::string(lane.name),
 		                  toU32(place == 1 ? GOLD : TEXT),
 		                  false});
 		std::string status;
 		if (race_.limitReached(i) && race_.finished(i)) {
 			status = "stopped by the step limit";
 		} else if (place > 0) {
-			status = std::format("{}  ·  {} operations", ordinal(place), race_.total(i));
+			status = std::format("{}  ·  {} operations", race_playback::ordinal(place), race_.total(i));
 		} else {
 			status = std::format("{} operations", SortRace::work(state));
 		}
@@ -470,11 +342,12 @@ void RaceView::saveSettings(Settings& settings) const {
 		ids += (ids.empty() ? "" : ",") + std::string(algorithm->id);
 	}
 	settings.set("race.algorithms", ids);
-	settings.setDouble("race.speed", speed_);
+	settings.setDouble("race.speed", clock_.speed);
 }
 
 void RaceView::loadSettings(const Settings& settings) {
-	speed_ = settings.getDouble("race.speed", speed_, MIN_SPEED, MAX_SPEED);
+	clock_.speed =
+	    settings.getDouble("race.speed", clock_.speed, race_playback::MIN_SPEED, race_playback::MAX_SPEED);
 	std::string ids = settings.getString("race.algorithms", "");
 	std::vector<bool> chosen(sortAlgorithms().size(), false);
 	int count = 0;

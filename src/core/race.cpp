@@ -2,9 +2,7 @@
 
 #include <algorithm>
 
-long long SortRace::work(const SortState& state) {
-	return state.comparisons + state.swaps + state.writes + state.auxWrites;
-}
+// ---- Sorting ---------------------------------------------------------------------------------------
 
 bool SortRace::isWork(const Event& event) {
 	switch (event.type) {
@@ -19,91 +17,72 @@ bool SortRace::isWork(const Event& event) {
 	}
 }
 
+long long SortRace::work(const SortState& state) {
+	return state.comparisons + state.swaps + state.writes + state.auxWrites;
+}
+
 void SortRace::start(const std::vector<const SortAlgorithm*>& algorithms, const std::vector<int>& input,
                      std::size_t limit) {
-	lanes_.clear();
-	tick_ = 0;
+	clear();
 	for (const SortAlgorithm* algorithm : algorithms) {
-		auto lane = std::make_unique<Lane>();
-		lane->algorithm = algorithm;
-		lane->tracer = std::make_unique<SortTracer>(input);
-		lane->player.load(SortState::initial(input), algorithm->run(*lane->tracer), limit);
-		lanes_.push_back(std::move(lane));
+		auto tracer = std::make_shared<SortTracer>(input);
+		Generator<Event> run = algorithm->run(*tracer);
+		addLane(algorithm->name, tracer, SortState::initial(input), std::move(run), limit);
 	}
 	seek(0); // markers before the first operation (e.g. the first range) are shown at tick 0
 }
 
-void SortRace::count(Lane& lane) {
-	const auto& history = lane.player.history();
-	for (; lane.scanned < history.size(); lane.scanned++) {
-		lane.recordedWork += isWork(history[lane.scanned]) ? 1 : 0;
+// ---- Path searches ---------------------------------------------------------------------------------
+
+// What one path racer reads: the shared grid, its search problem and its tracer
+struct PathRace::LaneData {
+	std::shared_ptr<const Grid> grid;
+	SearchProblem problem;
+	GraphTracer tracer;
+
+	explicit LaneData(std::shared_ptr<const Grid> g)
+	    : grid(std::move(g)), problem{*grid, grid.get(), grid->start(), grid->goal()},
+	      tracer(grid->nodeCount()) {}
+};
+
+bool PathRace::isWork(const Event& event) {
+	switch (event.type) {
+	case EventType::Reach:
+		return true;
+	case EventType::Mark:
+		return static_cast<NodeMark>(event.value) != NodeMark::Path;
+	default:
+		return false;
 	}
 }
 
-// The position for a tick is canonical, so seeking there from either side shows the same state:
-// after the operation that brings the count to `tick` and the markers that follow it, before the
-// next operation.
-void SortRace::seekLane(Lane& lane, long long tick) {
-	Player<SortState>& p = lane.player;
-	// Back over operations past the tick, and over trailing markers (they are applied again below)
-	while (p.cursor() > 0 && (work(p.state()) > tick || !isWork(*p.current()))) {
-		p.stepBack();
+void PathRace::start(const std::vector<const PathAlgorithm*>& algorithms, const Grid& grid,
+                     std::size_t limit) {
+	clear(); // the old runs read the old grid: drop them first
+	data_.clear();
+	algorithms_ = algorithms;
+	grid_ = std::make_shared<const Grid>(grid);
+	for (const PathAlgorithm* algorithm : algorithms) {
+		auto data = std::make_shared<LaneData>(grid_);
+		Generator<Event> run = algorithm->run(data->tracer, data->problem);
+		data_.push_back(data);
+		addLane(algorithm->name, data, GraphState::initial(grid_->nodeCount()), std::move(run), limit);
 	}
-	// Forward: operations up to the tick, then the markers after it
-	while (const Event* next = p.peek()) {
-		if (isWork(*next) && work(p.state()) >= tick) {
-			break;
-		}
-		p.stepForward();
-	}
+	seek(0);
 }
 
-void SortRace::seek(long long tick) {
-	tick_ = std::max(0LL, tick);
-	for (auto& lane : lanes_) {
-		seekLane(*lane, tick_);
-		count(*lane);
+const std::vector<int>& PathRace::path(std::size_t lane) const {
+	return data_[lane]->tracer.path();
+}
+
+long long PathRace::pathCost(std::size_t lane) const {
+	const std::vector<int>& cells = path(lane);
+	long long cost = 0;
+	std::vector<Arc> arcs;
+	for (std::size_t i = 1; i < cells.size(); i++) {
+		grid_->neighbors(cells[i - 1], arcs);
+		auto it = std::ranges::find(arcs, cells[i], &Arc::to);
+		cost += it == arcs.end() ? 0 : it->cost;
 	}
-}
-
-void SortRace::prefetch(std::size_t budget) {
-	for (auto& lane : lanes_) {
-		lane->player.prefetch(budget);
-		count(*lane);
-	}
-}
-
-long long SortRace::total(std::size_t lane) const {
-	const Lane& l = *lanes_[lane];
-	return l.player.finished() ? l.recordedWork : -1;
-}
-
-bool SortRace::lengthKnown() const {
-	return std::ranges::all_of(lanes_, [](const auto& lane) { return lane->player.finished(); });
-}
-
-long long SortRace::length() const {
-	long long longest = 0;
-	for (const auto& lane : lanes_) {
-		longest = std::max(longest, lane->recordedWork);
-	}
-	return longest;
-}
-
-bool SortRace::finished(std::size_t lane) const {
-	long long t = total(lane);
-	return t >= 0 && tick_ >= t;
-}
-
-int SortRace::place(std::size_t lane) const {
-	if (!finished(lane)) {
-		return 0;
-	}
-	long long mine = total(lane);
-	int faster = 0;
-	for (std::size_t other = 0; other < lanes_.size(); other++) {
-		long long t = total(other);
-		faster += other != lane && t >= 0 && t < mine ? 1 : 0;
-	}
-	return faster + 1;
+	return cost;
 }

@@ -76,6 +76,12 @@ Draw walls and weighted cells (1-9) with the mouse (Ctrl+Z undoes), drag the sta
 Kruskal, recursive division, random walls, random weights. Moves cost 1 (1.4 diagonally) times the
 weight of the cell entered.
 
+**Race:** switch the grid tab to *Race* and pick 2 to 4 searches. They search the same grid side by
+side on one clock that counts cell operations (reaching, visiting or scanning a cell; marking the
+path is free), so the search that touches the fewest cells finishes first. The standings show each
+path's steps and cost, with the cheapest in green: jump point search and A* finish long before BFS
+and Dijkstra with the same path, while greedy best-first is quick but may take a detour.
+
 | Family | Algorithms | Finds |
 |---|---|---|
 | Uninformed | breadth-first, depth-first, bidirectional BFS | fewest steps (DFS: any path) |

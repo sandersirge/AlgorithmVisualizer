@@ -7,6 +7,7 @@
 #include "core/paths.hpp"
 #include "core/player.hpp"
 #include "gui/caption.hpp"
+#include "gui/grid_race_view.hpp"
 #include "gui/player_mode.hpp"
 
 #include <memory>
@@ -27,6 +28,9 @@ public:
 	void mouseEvent(const sf::Event& event, sf::Vector2f mouse, sf::FloatRect area) override;
 	bool selectAlgorithm(std::string_view id) override;
 	bool selectPreset(int index) override;
+	bool selectView(std::string_view view) override;
+	void seek(std::size_t step) override;
+	void playback() override;
 	void saveSettings(Settings& settings) const override;
 	void loadSettings(const Settings& settings) override;
 
@@ -79,6 +83,13 @@ private:
 	double sinceRestart_ = 0.0; // seconds
 	Grid committed_{41, 37};    // grid_ as of the last undo step
 	EditHistory<Grid> history_;
+
+	// What the drawing area shows: one search step by step, or a race of several on the same grid
+	enum class View { Animation, Race };
+	View view_ = View::Animation;
+	GridRaceView race_;
+	// A new race on the current grid (only while the race is shown)
+	void restartRace();
 
 	// The run reads these, so they are replaced only after the player dropped its generator
 	std::unique_ptr<Grid> runGrid_;

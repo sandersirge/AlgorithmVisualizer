@@ -52,7 +52,7 @@ Screenshots (the window opens, renders a few frames, saves the picture and close
   --screenshot FILE       save a PNG of the window to FILE
   --mode M                tab: 0 sorting, 1 grid, 2 graph
   --algorithm ID          algorithm id, e.g. merge, astar, floyd_warshall
-  --view V                sorting tab: animation or benchmark (measures, then shows the chart)
+  --view V                sorting tab: animation, race, or benchmark (measures, then shows the chart)
   --preset P              grid maze or graph preset by index
   --hide left|right|both  collapse side panels
   --step N                jump to playback step N

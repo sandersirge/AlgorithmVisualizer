@@ -161,6 +161,9 @@ public:
 	const State& state() const { return state_; }
 	// The last applied event, or nullptr at step 0
 	const Event* current() const { return cursor_ == 0 ? nullptr : &history_[cursor_ - 1]; }
+	// The event the next stepForward() would apply (pulled from the generator if needed), or nullptr
+	// at the end. The pointer is valid until the next pull.
+	const Event* peek() { return hasNext() ? &history_[cursor_] : nullptr; }
 	const std::vector<Event>& history() const { return history_; }
 	std::size_t cursor() const { return cursor_; }
 	std::size_t recorded() const { return history_.size(); }

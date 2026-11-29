@@ -7,6 +7,7 @@
 #include "gui/benchmark_view.hpp"
 #include "gui/caption.hpp"
 #include "gui/player_mode.hpp"
+#include "gui/race_view.hpp"
 
 #include <array>
 #include <memory>
@@ -27,6 +28,7 @@ public:
 	bool keyPressed(const sf::Event::KeyPressed& key) override;
 	bool selectAlgorithm(std::string_view id) override;
 	bool selectView(std::string_view view) override;
+	void seek(std::size_t step) override;
 	void saveSettings(Settings& settings) const override;
 	void loadSettings(const Settings& settings) override;
 
@@ -57,9 +59,14 @@ private:
 	std::size_t scannedEvents_ = 0; // history entries checked for countsUsed_
 	int countsUsed_ = 0;            // counts entries the current run writes
 
-	// The benchmark chart instead of the bars
+	// What the drawing area shows: one algorithm step by step, the benchmark chart, or a race
+	enum class View { Animation, Benchmark, Race };
+	View view_ = View::Animation;
 	BenchmarkView benchmark_;
-	bool benchmarkView_ = false;
+	RaceView race_;
+	// The input for the race: like input_, but at most as long as every racer accepts
+	std::vector<int> raceInput() const;
+	void restartRace();
 
 	// View options
 	bool showValues_ = true;

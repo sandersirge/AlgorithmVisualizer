@@ -53,7 +53,13 @@ for the panels.
 
 Each comes with its pseudocode, best/average/worst time, space, stability and a short description.
 
-**Benchmark chart:** switch the sorting tab to *Benchmark chart* to run several sorts on inputs of
+**Race:** switch the sorting tab to *Race* and pick 2 to 4 algorithms. They sort the same input
+in lanes above each other on one clock that counts operations: every tick each racer does one
+comparison, swap or write. Whoever needs the fewest operations finishes first; the standings table
+shows each racer's comparisons, moves and total. Change the input order to see the winner change
+(insertion sort wins on nearly sorted data). Step, scrub and replay the race like a normal run.
+
+**Benchmark chart:** switch the sorting tab to *Benchmark* to run several sorts on inputs of
 n = 8 .. 2048 (up to 4096) and plot their comparisons, moves or steps on log-log axes next to n,
 n log n and n². Straight lines show the growth rate; the table in the info panel divides by n log n
 and n² so the constant factor shows. Pick sorted or reversed input to see best and worst cases (quick

@@ -87,8 +87,11 @@ void SortMode::saveSettings(Settings& settings) const {
 	settings.setBool("sort.show_numbers", showValues_);
 	settings.setBool("sort.smooth_motion", smoothMotion_);
 	settings.set("sort.typed_numbers", customText_.data());
-	settings.set("sort.view", benchmarkView_ ? "benchmark" : "animation");
+	settings.set("sort.view", view_ == View::Benchmark ? "benchmark"
+	                          : view_ == View::Race    ? "race"
+	                                                   : "animation");
 	benchmark_.saveSettings(settings);
+	race_.saveSettings(settings);
 }
 
 void SortMode::loadSettings(const Settings& settings) {
@@ -110,7 +113,10 @@ void SortMode::loadSettings(const Settings& settings) {
 	regenerate(); // clamps the size to the algorithm's limit
 	loadSpeed(settings);
 	benchmark_.loadSettings(settings);
-	benchmarkView_ = settings.getString("sort.view", "animation") == "benchmark";
+	race_.loadSettings(settings);
+	std::string view = settings.getString("sort.view", "animation");
+	view_ = view == "benchmark" ? View::Benchmark : view == "race" ? View::Race : View::Animation;
+	restartRace();
 }
 
 bool SortMode::selectAlgorithm(std::string_view id) {
@@ -136,6 +142,23 @@ void SortMode::regenerate() {
 		input_ = makeData(size_, ALL_DISTRIBUTIONS[distributionIndex_], static_cast<std::uint64_t>(seed_));
 	}
 	restartRun();
+	restartRace();
+}
+
+std::vector<int> SortMode::raceInput() const {
+	int maxSize = race_.maxSize();
+	if (customInput_) {
+		return {customValues_.begin(),
+		        customValues_.begin() + std::min<std::ptrdiff_t>(std::ssize(customValues_), maxSize)};
+	}
+	return makeData(std::clamp(size_, 2, maxSize), ALL_DISTRIBUTIONS[distributionIndex_],
+	                static_cast<std::uint64_t>(seed_));
+}
+
+void SortMode::restartRace() {
+	if (view_ == View::Race) {
+		race_.start(raceInput());
+	}
 }
 
 void SortMode::restartRun() {
@@ -174,53 +197,69 @@ bool SortMode::applyCustomInput() {
 
 void SortMode::controls() {
 	ui::section("Show");
-	if (ImGui::RadioButton("Animation", !benchmarkView_)) {
-		benchmarkView_ = false;
+	if (ImGui::RadioButton("Animation", view_ == View::Animation)) {
+		view_ = View::Animation;
 	}
 	ImGui::SetItemTooltip("Watch one algorithm sort, step by step");
 	ImGui::SameLine();
-	if (ImGui::RadioButton("Benchmark chart", benchmarkView_)) {
-		benchmarkView_ = true;
+	if (ImGui::RadioButton("Race", view_ == View::Race)) {
+		view_ = View::Race;
+		player_.pause();
+		restartRace();
+	}
+	ImGui::SetItemTooltip("2 to 4 algorithms sort the same input side by side, one operation per tick");
+	ImGui::SameLine();
+	if (ImGui::RadioButton("Benchmark", view_ == View::Benchmark)) {
+		view_ = View::Benchmark;
 		player_.pause();
 	}
 	ImGui::SetItemTooltip("Count the work of several algorithms for n = 8 .. 2048 and plot it");
 
-	ui::section(benchmarkView_ ? "Highlight" : "Algorithm");
-	ImGui::SetNextItemWidth(-1.f);
-	if (ImGui::BeginCombo("##algorithm", std::string(algorithm().name).c_str(),
-	                      ImGuiComboFlags_HeightLarge)) {
-		auto all = sortAlgorithms();
-		for (int i = 0; i < static_cast<int>(all.size()); i++) {
-			const auto& entry = all[static_cast<size_t>(i)];
-			if (i == 0 || entry.family != all[static_cast<size_t>(i) - 1].family) {
-				ImGui::SeparatorText(std::string(entry.family).c_str());
-			}
-			bool selected = i == algorithmIndex_;
-			if (ImGui::Selectable(std::string(entry.name).c_str(), selected)) {
-				algorithmIndex_ = i;
-				regenerate();
-			}
-			if (selected) {
-				ImGui::SetItemDefaultFocus();
-			}
+	if (view_ == View::Race) {
+		if (race_.controls()) {
+			restartRace();
 		}
-		ImGui::EndCombo();
 	}
-	if (benchmarkView_) {
+	if (view_ != View::Race) {
+		ui::section(view_ == View::Benchmark ? "Highlight" : "Algorithm");
+		ImGui::SetNextItemWidth(-1.f);
+		if (ImGui::BeginCombo("##algorithm", std::string(algorithm().name).c_str(),
+		                      ImGuiComboFlags_HeightLarge)) {
+			auto all = sortAlgorithms();
+			for (int i = 0; i < static_cast<int>(all.size()); i++) {
+				const auto& entry = all[static_cast<size_t>(i)];
+				if (i == 0 || entry.family != all[static_cast<size_t>(i) - 1].family) {
+					ImGui::SeparatorText(std::string(entry.family).c_str());
+				}
+				bool selected = i == algorithmIndex_;
+				if (ImGui::Selectable(std::string(entry.name).c_str(), selected)) {
+					algorithmIndex_ = i;
+					regenerate();
+				}
+				if (selected) {
+					ImGui::SetItemDefaultFocus();
+				}
+			}
+			ImGui::EndCombo();
+		}
+	}
+	if (view_ == View::Benchmark) {
 		benchmark_.controls();
 		return;
 	}
+	int maxSize = view_ == View::Race ? race_.maxSize() : algorithm().maxSize;
 
 	ui::section("Input");
 	if (customInput_) {
-		ImGui::TextColored(ImVec4{0.55f, 0.8f, 1.f, 1.f}, "Sorting your %zu numbers", input_.size());
+		ImGui::TextColored(ImVec4{0.55f, 0.8f, 1.f, 1.f}, "Sorting your %zu numbers",
+		                   view_ == View::Race ? raceInput().size() : input_.size());
 		if (ImGui::Button("Back to random input", ImVec2{-1.f, 0.f})) {
 			customInput_ = false;
 			regenerate();
 		}
 	} else {
 		ImGui::SetNextItemWidth(-scale::px(90.f));
-		if (ImGui::SliderInt("Size", &size_, 2, algorithm().maxSize, "%d", ImGuiSliderFlags_AlwaysClamp)) {
+		if (ImGui::SliderInt("Size", &size_, 2, maxSize, "%d", ImGuiSliderFlags_AlwaysClamp)) {
 			regenerate();
 		}
 		ImGui::SetNextItemWidth(-scale::px(90.f));
@@ -256,6 +295,20 @@ void SortMode::controls() {
 		ImGui::PushTextWrapPos(0.f);
 		ImGui::TextColored(ImVec4{0.95f, 0.7f, 0.35f, 1.f}, "%s", customMessage_.c_str());
 		ImGui::PopTextWrapPos();
+	}
+
+	if (view_ == View::Race) {
+		ui::section("Colours");
+		if (ImGui::BeginTable("legend", 2)) {
+			for (auto [color, label] :
+			     {std::pair{theme::COMPARE, "compared"}, std::pair{theme::SWAP, "swapped"},
+			      std::pair{theme::WRITE, "written"}, std::pair{theme::SORTED, "in final place"}}) {
+				ImGui::TableNextColumn();
+				ui::legend(color, label);
+			}
+			ImGui::EndTable();
+		}
+		return;
 	}
 
 	ui::section("View");
@@ -381,6 +434,10 @@ Caption SortMode::captionFor(const Event* event) const {
 }
 
 void SortMode::info() {
+	if (view_ == View::Race) {
+		race_.info();
+		return;
+	}
 	const SortAlgorithm& algo = algorithm();
 	ui::title(algo.name, algo.family);
 	ui::paragraph(algo.description);
@@ -391,7 +448,7 @@ void SortMode::info() {
 	ui::chips({{"Memory", std::string(algo.complexity.space)},
 	           {"Stable", algo.stable ? "yes" : "no"},
 	           {"In place", algo.inPlace ? "yes" : "no"}});
-	if (benchmarkView_) {
+	if (view_ == View::Benchmark) {
 		benchmark_.info(algo);
 		return;
 	}
@@ -408,8 +465,10 @@ void SortMode::info() {
 }
 
 void SortMode::playback() {
-	if (benchmarkView_) {
+	if (view_ == View::Benchmark) {
 		benchmark_.bar();
+	} else if (view_ == View::Race) {
+		race_.bar();
 	} else {
 		PlayerMode::playback();
 	}
@@ -417,17 +476,34 @@ void SortMode::playback() {
 
 bool SortMode::selectView(std::string_view view) {
 	if (view == "benchmark") {
-		benchmarkView_ = true;
+		view_ = View::Benchmark;
 		benchmark_.runToEnd();
 		return true;
 	}
-	benchmarkView_ = false;
+	if (view == "race") {
+		view_ = View::Race;
+		restartRace();
+		return true;
+	}
+	view_ = View::Animation;
 	return view == "animation";
 }
 
+void SortMode::seek(std::size_t step) {
+	if (view_ == View::Race) {
+		race_.seek(static_cast<long long>(step));
+	} else {
+		PlayerMode::seek(step);
+	}
+}
+
 void SortMode::update(double seconds) {
-	if (benchmarkView_) {
+	if (view_ == View::Benchmark) {
 		benchmark_.update(seconds);
+		return;
+	}
+	if (view_ == View::Race) {
+		race_.update(seconds);
 		return;
 	}
 	updatePlayer(seconds);
@@ -501,12 +577,15 @@ void SortMode::animate(double seconds) {
 }
 
 bool SortMode::keyPressed(const sf::Event::KeyPressed& key) {
-	if (benchmarkView_) {
+	if (view_ == View::Benchmark) {
 		if (key.code == sf::Keyboard::Key::R) {
 			benchmark_.start();
 			return true;
 		}
 		return false;
+	}
+	if (view_ == View::Race && key.code != sf::Keyboard::Key::R) {
+		return race_.keyPressed(key);
 	}
 	if (key.code == sf::Keyboard::Key::R) {
 		customInput_ = false;
@@ -518,8 +597,12 @@ bool SortMode::keyPressed(const sf::Event::KeyPressed& key) {
 }
 
 void SortMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
-	if (benchmarkView_) {
+	if (view_ == View::Benchmark) {
 		benchmark_.draw(area, algorithm());
+		return;
+	}
+	if (view_ == View::Race) {
+		race_.draw(target, area);
 		return;
 	}
 	const SortAlgorithm& algo = algorithm();

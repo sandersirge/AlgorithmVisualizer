@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.28)
-project(AlgorithmVisualizer VERSION 1.1.0
+project(AlgorithmVisualizer VERSION 1.2.0
     DESCRIPTION "Sorting, pathfinding and graph algorithms, step by step"
     HOMEPAGE_URL "https://github.com/sandersirge/AlgorithmVisualizer"
     LANGUAGES CXX)

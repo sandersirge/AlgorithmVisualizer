@@ -6,7 +6,7 @@ item says what to do, why, roughly how big it is (**S** = an evening, **M** = a 
 
 ## Progress
 
-Items marked **done** below are in v1.1.0. Notes:
+Items marked **done** below are released: phase 1 in v1.1.0, 2.1, 2.2, 2.4 and 2.5 in v1.2.0. Notes:
 
 - 1.2: `cppcoreguidelines-avoid-reference-coroutine-parameters` is *not* enabled. Every algorithm
   takes its long-lived tracer (and graph or problem) by reference, so the check would flag ~60
@@ -21,7 +21,7 @@ Items marked **done** below are in v1.1.0. Notes:
 - 1.10: the macOS app is ad-hoc signed, not notarized (that needs an Apple developer account), so the
   first start still needs right-click > Open.
 - 1.11 stays open: ImGui-SFML has no release for ImGui 1.92 yet.
-- 2.1 / 2.2 (after v1.1.0): breakpoints are per pseudocode line and pause *after* the event on that
+- 2.1 / 2.2 (v1.2.0): breakpoints are per pseudocode line and pause *after* the event on that
   line. Coarse steps use `Event::begins`, set by the algorithms through `beginStep()`; each
   registry entry names its unit (`stepUnit`), and a test checks that every algorithm with a unit marks
   several step starts. Gnome and stooge sort have none (gnome sort has no passes; stooge sort's

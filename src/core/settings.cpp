@@ -200,3 +200,18 @@ std::filesystem::path defaultSettingsFile() {
 	return base / "algorithm-visualizer" / "settings.ini";
 #endif
 }
+
+std::filesystem::path defaultExportFolder() {
+#if defined(_WIN32)
+	const wchar_t* profile = _wgetenv(L"USERPROFILE");
+	std::filesystem::path home =
+	    profile && *profile ? std::filesystem::path(profile) : std::filesystem::path{};
+#else
+	std::filesystem::path home = pathFromEnvironment("HOME");
+#endif
+	if (home.empty()) {
+		std::error_code error;
+		return std::filesystem::current_path(error);
+	}
+	return home / "Pictures" / "Algorithm Visualizer";
+}

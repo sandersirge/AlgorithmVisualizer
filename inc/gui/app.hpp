@@ -1,13 +1,18 @@
 #pragma once
 
+#include "core/gif_writer.hpp"
 #include "gui/mode.hpp"
 
 #include <SFML/Graphics/RenderWindow.hpp>
+#include <SFML/Graphics/Texture.hpp>
+#include <SFML/System/Clock.hpp>
 
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -19,8 +24,11 @@ public:
 	App(const App&) = delete;
 	App& operator=(const App&) = delete;
 
-	// What to capture with --screenshot: a tab, a playback step and the output file
+	// What to capture with --screenshot (a PNG), --record (a GIF) or --step-log (text): a tab, a
+	// playback step and the output file
 	struct Screenshot {
+		enum class Output { Picture, Gif, StepLog };
+		Output output = Output::Picture;
 		std::filesystem::path file;
 		int mode = 0;
 		std::size_t step = 0;
@@ -31,6 +39,11 @@ public:
 		bool hideLeft = false; // collapsed side panels
 		bool hideRight = false;
 		float scale = 1.f; // interface scale (1 = 100%)
+		// --record: the GIF shows `frames` steps evenly spread from `step` to `lastStep` (0 = the end
+		// of the run), `delay` hundredths of a second each
+		std::size_t lastStep = 0;
+		int frames = 60;
+		int delay = 10;
 	};
 
 	// Runs until the window is closed, or renders a few frames, saves a screenshot and returns.
@@ -61,6 +74,19 @@ private:
 	void applySettings(const Settings& settings);
 	// Saves the settings (unless taking a screenshot) and closes the window
 	void quit();
+	// The Export section of the right panel: save the step log, record the drawing area as a GIF
+	void exportSection();
+	void saveStepLog();
+	void startRecording();
+	void stopRecording();
+	// While recording: adds the drawing area to the GIF when it changed (after drawing a frame)
+	void recordFrame();
+	// The window's pixels in a rectangle, as RGBA
+	std::vector<std::uint8_t> capture(sf::IntRect rect);
+	// For --screenshot, --record and --step-log: renders the frames and writes the file
+	int headlessFrame(const Screenshot& screenshot, int frame);
+	// A new file name in the export folder: algoviz-<algorithm>-<date and time>.<extension>
+	std::filesystem::path exportFile(std::string_view extension);
 
 	sf::RenderWindow window_;
 	std::vector<std::unique_ptr<Mode>> modes_;
@@ -72,4 +98,20 @@ private:
 	bool openAbout_ = false;
 	float scaleSetting_ = 0.f;           // interface scale chosen by the user; 0 = automatic
 	std::filesystem::path settingsFile_; // empty: settings are not kept (screenshots)
+
+	struct Recording {
+		std::unique_ptr<GifWriter> gif;
+		std::filesystem::path file;
+		sf::IntRect area;
+		std::vector<std::uint8_t> pending; // the last frame captured: written when the next one differs
+		sf::Clock clock;
+		float pendingSince = 0.f; // when the pending frame appeared (seconds since the start)
+		float lastCapture = -1.f;
+	};
+	std::optional<Recording> recording_;
+	sf::Texture captureTexture_;
+	std::string exportMessage_; // "Saved ..." after an export
+	// --record: the steps to capture
+	std::vector<std::size_t> recordSteps_;
+	std::unique_ptr<GifWriter> headlessGif_;
 };

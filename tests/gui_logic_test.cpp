@@ -9,6 +9,7 @@
 #include "gui/grid_mode.hpp"
 #include "gui/sort_mode.hpp"
 
+#include <algorithm>
 #include <format>
 #include <string>
 #include <string_view>
@@ -98,6 +99,8 @@ void testOptions() {
 	check(!graph.setOption("query", "A-C"), "query needs a comma");
 	check(!graph.setOption("query", "A,"), "query needs two nodes");
 	check(!graph.setOption("colour", "A,C"), "unknown options refused");
+	check(graph.setOption("quiz", "on") && graph.setOption("quiz", "off"), "graph: quiz on and off");
+	check(!graph.setOption("quiz", "maybe"), "quiz takes on or off");
 
 	SortMode sortMode;
 	Mode& sort = sortMode;
@@ -109,6 +112,34 @@ void testOptions() {
 	check(grid.selectView("race") && grid.selectView("animation"), "grid: both views");
 }
 
+// Quiz mode holds playback before each step that has a question; the step log covers the run
+void testQuizAndStepLog() {
+	SortMode sortMode;
+	Mode& sort = sortMode;
+	check(sort.selectAlgorithm("insertion") && sort.setOption("quiz", "on"), "sort: quiz on");
+	sort.seek(12);
+	std::size_t held = sort.step();
+	sort.update(1.0); // not playing: nothing moves
+	check(sort.step() == held, "quiz: the step stays where it was");
+
+	check(sort.setOption("quiz", "off"), "sort: quiz off");
+	sort.seek(7);
+	std::string log = sort.stepLog(40);
+	check(sort.step() == 7, "step log: back at the step shown");
+	check(log.starts_with("Insertion sort\n"), "step log: the algorithm's name first");
+	check(std::ranges::count(log, '\n') == 1 + 41 + 1,
+	      "step log: a line per step, steps 0 to 40, and the end");
+	check(log.contains("(stopped after 40 steps"), "step log: says where it stopped");
+	check(log.contains("Compare a["), "step log: captions in words");
+
+	GridMode gridMode;
+	Mode& grid = gridMode;
+	check(grid.selectAlgorithm("bfs"), "grid: BFS");
+	std::string whole = grid.stepLog(1'000'000);
+	check(whole.contains("(the run ends after"), "step log: a whole run");
+	check(grid.exportName() == "bfs", "export name: the algorithm id");
+}
+
 } // namespace
 
 int main() {
@@ -116,5 +147,6 @@ int main() {
 	testGridCaptions();
 	testGraphCaptions();
 	testOptions();
+	testQuizAndStepLog();
 	return test::report("gui_logic_test");
 }

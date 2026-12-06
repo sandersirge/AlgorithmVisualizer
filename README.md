@@ -54,9 +54,9 @@ for the panels.
 |---|---|
 | Exchange | bubble, cocktail shaker, odd-even, gnome, comb |
 | Selection | selection, cycle, pancake, heap |
-| Insertion | insertion, Shell (Ciura gaps) |
-| Merge and partition | merge, Timsort (simplified), quick (Lomuto), 3-way quick, bitonic |
-| Distribution | counting, radix LSD, radix MSD, bucket |
+| Insertion | insertion, binary insertion, Shell (Ciura gaps) |
+| Merge and partition | merge, Timsort (simplified), quick (Lomuto), 3-way quick, dual-pivot quick, introsort, bitonic |
+| Distribution | counting, radix LSD (base 10, 2 and 16), radix MSD, bucket |
 | Slow on purpose | stooge, bogo |
 
 Each comes with its pseudocode, best/average/worst time, space, stability and a short description.
@@ -81,7 +81,8 @@ array of counting, radix and bucket sort.
 
 Draw walls and weighted cells (1-9) with the mouse (Ctrl+Z undoes), drag the start and goal, toggle diagonal moves
 (never cutting corners) and generate mazes: recursive backtracker, randomized Prim, randomized
-Kruskal, recursive division, random walls, random weights. Moves cost 1 (1.4 diagonally) times the
+Kruskal, recursive division, Wilson's, Aldous-Broder, growing tree, sidewinder, binary tree, random
+walls, random weights. Moves cost 1 (1.4 diagonally) times the
 weight of the cell entered.
 
 **Race:** switch the grid tab to *Race* and pick 2 to 4 searches. They search the same grid side by
@@ -93,8 +94,8 @@ and Dijkstra with the same path, while greedy best-first is quick but may take a
 | Family | Algorithms | Finds |
 |---|---|---|
 | Uninformed | breadth-first, depth-first, bidirectional BFS | fewest steps (DFS: any path) |
-| Uninformed | Dijkstra | cheapest path |
-| Informed | greedy best-first, A*, IDA* | greedy: any path; A*, IDA*: cheapest |
+| Uninformed | Dijkstra, bidirectional Dijkstra | cheapest path |
+| Informed | greedy best-first, A*, weighted A* (w = 2), IDA* | greedy: any path; weighted A*: at most twice the cheapest; A*, IDA*: cheapest |
 | Grid only | jump point search | cheapest when all weights are 1 |
 
 ## Graph algorithms
@@ -120,6 +121,19 @@ shows the best route known so far, and says when a route is still being updated 
 
 On graphs A* uses the straight-line distance times the smallest weight per length of any edge, so
 its estimate never overestimates.
+
+## Quiz mode and export
+
+**Quiz:** tick *Ask me what happens next* in the info panel. Playback then stops before each
+compare, swap, cell expansion or edge decision and asks what comes next, with three wrong answers
+taken from nearby steps of the same run. Click an answer or press 1-4; a wrong one turns red, and
+*Show me* gives the answer away. The score counts first tries.
+
+**Export:** the *Export* section at the bottom of the info panel saves the run's step log (every step
+with its pseudocode line and caption, as text) or records the drawing area as an animated GIF while
+you play, step or edit; click *Stop* to save it. Files go to `Pictures/Algorithm Visualizer` in your
+home folder. The GIF encoder is the app's own (`core/gif_writer`): each frame gets its own palette and
+only the part that changed is stored.
 
 ## Build
 
@@ -196,4 +210,6 @@ generator, registry entry and tests.
 `algoviz --screenshot out.png --mode 2 --preset 3 --algorithm floyd_warshall --step 60` saves a
 picture of a tab (0 sorting, 1 grid, 2 graph) with an input preset at a given step; the algorithm ids are in `src/core/sorts/*.cpp`,
 `src/core/paths/*.cpp` and `src/core/graph_algorithms/*.cpp`. The screenshots above were made this way, and the GIFs with
-[docs/make_gifs.py](docs/make_gifs.py).
+[docs/make_gifs.py](docs/make_gifs.py). The same options work with `--record out.gif` (an animated GIF
+from `--step` to `--to`, with `--frames` and `--delay`) and `--step-log out.txt` (every step in words),
+and `--option quiz=on` shows a quiz question.

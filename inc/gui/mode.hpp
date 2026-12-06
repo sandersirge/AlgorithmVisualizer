@@ -8,6 +8,7 @@
 #include <SFML/Window/Event.hpp>
 
 #include <cstddef>
+#include <string>
 #include <string_view>
 
 // One tab of the app (sorting, grid pathfinding, graph algorithms). The app owns the window and the
@@ -34,6 +35,11 @@ public:
 	// The playback step shown now, and the caption of that step (used by the tests)
 	virtual std::size_t step() const { return 0; }
 	virtual Caption currentCaption() const { return {}; }
+	// The run as text, one line per step (at most maxSteps), for "Save step log" and --step-log.
+	// Empty when the tab has no run.
+	virtual std::string stepLog(std::size_t /*maxSteps*/) { return {}; }
+	// A short name for exported files (the algorithm id)
+	virtual std::string exportName() const { return name(); }
 	// Selects an algorithm by its id (used by --screenshot). Returns false if the mode has no such id.
 	virtual bool selectAlgorithm(std::string_view /*id*/) { return false; }
 	// Switches what the tab shows ("benchmark" for the sorting tab's chart; used by --screenshot).

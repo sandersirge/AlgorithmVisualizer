@@ -43,3 +43,7 @@ private:
 // ~/Library/Application Support/AlgorithmVisualizer on macOS, $XDG_CONFIG_HOME/algorithm-visualizer
 // (default ~/.config) elsewhere. Empty when none of these can be found.
 std::filesystem::path defaultSettingsFile();
+
+// Where the app saves step logs and GIF recordings: Pictures/Algorithm Visualizer in the user's home
+// folder (%USERPROFILE% on Windows, $HOME elsewhere); the current folder when there is no home.
+std::filesystem::path defaultExportFolder();

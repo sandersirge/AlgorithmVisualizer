@@ -3,9 +3,11 @@
 #include "core/random.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdlib>
 #include <numeric>
 #include <utility>
+#include <vector>
 
 Grid::Grid(int width, int height)
     : width_(std::max(2, width)), height_(std::max(2, height)),
@@ -104,6 +106,14 @@ void Grid::neighbors(int u, std::vector<Arc>& out) const {
 	}
 }
 
+void Grid::predecessors(int u, std::vector<Arc>& out) const {
+	// Moves are allowed both ways, so the predecessors are the neighbours; only the cost differs
+	neighbors(u, out);
+	for (Arc& arc : out) {
+		arc.cost = arc.cost / weight(arc.to) * weight(u);
+	}
+}
+
 long long Grid::lineCost(int a, int b) const {
 	long long dx = std::abs(xOf(a) - xOf(b));
 	long long dy = std::abs(yOf(a) - yOf(b));
@@ -129,6 +139,16 @@ std::string_view mazeName(MazeKind kind) {
 		return "Randomized Kruskal";
 	case MazeKind::RecursiveDivision:
 		return "Recursive division";
+	case MazeKind::Wilson:
+		return "Wilson (loop-erased walks)";
+	case MazeKind::AldousBroder:
+		return "Aldous-Broder (random walk)";
+	case MazeKind::GrowingTree:
+		return "Growing tree";
+	case MazeKind::Sidewinder:
+		return "Sidewinder";
+	case MazeKind::BinaryTree:
+		return "Binary tree";
 	case MazeKind::RandomWalls:
 		return "Random walls";
 	case MazeKind::RandomWeights:
@@ -297,6 +317,163 @@ void division(MazeFrame& m, Rng& rng) {
 	// Even/even corners inside are walls already; the corners on the outer frame too
 }
 
+constexpr int ROOM_STEPS[4][2] = {{2, 0}, {-2, 0}, {0, 2}, {0, -2}};
+
+// The rooms next to (x, y), two cells away
+std::vector<std::pair<int, int>> roomNeighbours(const MazeFrame& m, int x, int y) {
+	std::vector<std::pair<int, int>> out;
+	for (const auto& s : ROOM_STEPS) {
+		if (m.isRoom(x + s[0], y + s[1])) {
+			out.emplace_back(x + s[0], y + s[1]);
+		}
+	}
+	return out;
+}
+
+std::pair<int, int> randomOf(const std::vector<std::pair<int, int>>& items, Rng& rng) {
+	return items[static_cast<size_t>(rng.uniform(0, static_cast<int>(items.size()) - 1))];
+}
+
+// Opens room (bx, by) and the wall between it and room (ax, ay)
+void connect(MazeFrame& m, int ax, int ay, int bx, int by) {
+	m.set((ax + bx) / 2, (ay + by) / 2, 1);
+	m.set(bx, by, 1);
+}
+
+// Wilson: from each room outside the maze, a random walk until it hits the maze; the walk with its
+// loops erased is added. Every spanning tree is equally likely (a uniform spanning tree).
+void wilson(MazeFrame& m, Rng& rng) {
+	std::vector<bool> inMaze(static_cast<size_t>(m.grid.nodeCount()), false);
+	std::vector<int> next(static_cast<size_t>(m.grid.nodeCount()), -1); // the walk's last exit
+	std::vector<std::pair<int, int>> rooms;
+	for (int y = 1; y <= m.lastY; y += 2) {
+		for (int x = 1; x <= m.lastX; x += 2) {
+			rooms.emplace_back(x, y);
+		}
+	}
+	auto [fx, fy] = randomOf(rooms, rng);
+	m.set(fx, fy, 1);
+	inMaze[static_cast<size_t>(m.grid.index(fx, fy))] = true;
+	for (auto [sx, sy] : rooms) {
+		if (inMaze[static_cast<size_t>(m.grid.index(sx, sy))]) {
+			continue;
+		}
+		// Walk; remembering only the last exit from each room erases the loops
+		int x = sx;
+		int y = sy;
+		while (!inMaze[static_cast<size_t>(m.grid.index(x, y))]) {
+			auto [nx, ny] = randomOf(roomNeighbours(m, x, y), rng);
+			next[static_cast<size_t>(m.grid.index(x, y))] = m.grid.index(nx, ny);
+			x = nx;
+			y = ny;
+		}
+		// Carve the loop-erased path
+		x = sx;
+		y = sy;
+		m.set(x, y, 1);
+		while (!inMaze[static_cast<size_t>(m.grid.index(x, y))]) {
+			inMaze[static_cast<size_t>(m.grid.index(x, y))] = true;
+			int to = next[static_cast<size_t>(m.grid.index(x, y))];
+			connect(m, x, y, m.grid.xOf(to), m.grid.yOf(to));
+			x = m.grid.xOf(to);
+			y = m.grid.yOf(to);
+		}
+	}
+}
+
+// Aldous-Broder: one random walk over the rooms; entering a room for the first time opens the wall
+// it came through. Also a uniform spanning tree, but slow to finish the last rooms.
+void aldousBroder(MazeFrame& m, Rng& rng) {
+	int roomsLeft = ((m.lastX + 1) / 2) * ((m.lastY + 1) / 2) - 1;
+	std::vector<bool> visited(static_cast<size_t>(m.grid.nodeCount()), false);
+	int x = 1;
+	int y = 1;
+	m.set(x, y, 1);
+	visited[static_cast<size_t>(m.grid.index(x, y))] = true;
+	while (roomsLeft > 0) {
+		auto [nx, ny] = randomOf(roomNeighbours(m, x, y), rng);
+		if (!visited[static_cast<size_t>(m.grid.index(nx, ny))]) {
+			visited[static_cast<size_t>(m.grid.index(nx, ny))] = true;
+			connect(m, x, y, nx, ny);
+			roomsLeft--;
+		}
+		x = nx;
+		y = ny;
+	}
+}
+
+// Growing tree: grows from a list of active rooms, taking the newest one half of the time (long
+// corridors, like the backtracker) and a random one otherwise (short branches, like Prim)
+void growingTree(MazeFrame& m, Rng& rng) {
+	std::vector<bool> carved(static_cast<size_t>(m.grid.nodeCount()), false);
+	std::vector<std::pair<int, int>> active{{1, 1}};
+	m.set(1, 1, 1);
+	carved[static_cast<size_t>(m.grid.index(1, 1))] = true;
+	while (!active.empty()) {
+		bool newest = rng.chance(0.5);
+		size_t pick = newest ? active.size() - 1
+		                     : static_cast<size_t>(rng.uniform(0, static_cast<int>(active.size()) - 1));
+		auto [x, y] = active[pick];
+		std::vector<std::pair<int, int>> options;
+		for (auto room : roomNeighbours(m, x, y)) {
+			if (!carved[static_cast<size_t>(m.grid.index(room.first, room.second))]) {
+				options.push_back(room);
+			}
+		}
+		if (options.empty()) {
+			active.erase(active.begin() + static_cast<std::ptrdiff_t>(pick));
+			continue;
+		}
+		auto [nx, ny] = randomOf(options, rng);
+		connect(m, x, y, nx, ny);
+		carved[static_cast<size_t>(m.grid.index(nx, ny))] = true;
+		active.emplace_back(nx, ny);
+	}
+}
+
+// Sidewinder: row by row; the top row is one corridor. Elsewhere runs of rooms are joined eastwards,
+// and each run ends with a passage north from one random room of it.
+void sidewinder(MazeFrame& m, Rng& rng) {
+	for (int x = 1; x <= m.lastX; x += 2) {
+		m.set(x, 1, 1);
+		if (x > 1) {
+			m.set(x - 1, 1, 1);
+		}
+	}
+	for (int y = 3; y <= m.lastY; y += 2) {
+		int runStart = 1;
+		for (int x = 1; x <= m.lastX; x += 2) {
+			m.set(x, y, 1);
+			bool closeRun = x == m.lastX || rng.chance(0.5);
+			if (closeRun) {
+				int count = (x - runStart) / 2 + 1;
+				int north = runStart + 2 * rng.uniform(0, count - 1);
+				m.set(north, y - 1, 1);
+				runStart = x + 2;
+			} else {
+				m.set(x + 1, y, 1);
+			}
+		}
+	}
+}
+
+// Binary tree: every room opens to the north or the west (whichever exist, at random). Simple and
+// fast, but with a visible bias: long corridors along the top and left edges.
+void binaryTree(MazeFrame& m, Rng& rng) {
+	for (int y = 1; y <= m.lastY; y += 2) {
+		for (int x = 1; x <= m.lastX; x += 2) {
+			m.set(x, y, 1);
+			bool north = y > 1;
+			bool west = x > 1;
+			if (north && (!west || rng.chance(0.5))) {
+				m.set(x, y - 1, 1);
+			} else if (west) {
+				m.set(x - 1, y, 1);
+			}
+		}
+	}
+}
+
 void randomWalls(Grid& grid, Rng& rng) {
 	grid.clearWalls();
 	for (int cell = 0; cell < grid.nodeCount(); cell++) {
@@ -367,6 +544,21 @@ void generateMaze(Grid& grid, MazeKind kind, std::uint64_t seed) {
 		break;
 	case MazeKind::RandomizedKruskal:
 		kruskal(frame, rng);
+		break;
+	case MazeKind::Wilson:
+		wilson(frame, rng);
+		break;
+	case MazeKind::AldousBroder:
+		aldousBroder(frame, rng);
+		break;
+	case MazeKind::GrowingTree:
+		growingTree(frame, rng);
+		break;
+	case MazeKind::Sidewinder:
+		sidewinder(frame, rng);
+		break;
+	case MazeKind::BinaryTree:
+		binaryTree(frame, rng);
 		break;
 	default:
 		division(frame, rng);

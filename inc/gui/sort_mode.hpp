@@ -41,9 +41,12 @@ private:
 	void restartRun();
 	// Reads the numbers typed into customText_; false if there are none
 	bool applyCustomInput();
+	std::string_view algorithmId() const override { return algorithm().id; }
+	std::string_view algorithmName() const override { return algorithm().name; }
 	const std::vector<std::string_view>& pseudocode() const override { return algorithm().pseudocode; }
 	std::string_view stepUnit() const override { return algorithm().stepUnit; }
 	const std::vector<CallSignature>& callSignatures() const override { return algorithm().calls; }
+	std::string describe(const Event& event) const override;
 	Caption captionFor(const Event* event) const override;
 	// Moves the drawn bars towards the state: swapped bars slide, written bars grow or shrink
 	void animate(double seconds);

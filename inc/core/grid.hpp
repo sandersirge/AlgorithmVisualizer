@@ -56,6 +56,8 @@ public:
 	// SearchSpace
 	int nodeCount() const override { return width_ * height_; }
 	void neighbors(int u, std::vector<Arc>& out) const override;
+	// The cells that can move to u, with the cost of that move (entering u): searches from the goal
+	void predecessors(int u, std::vector<Arc>& out) const override;
 	// Octile distance with diagonal moves, Manhattan distance without (both times the minimum weight 1)
 	long long heuristic(int u, int goal) const override;
 	// The cost of a straight or diagonal line from a to b over cells of weight 1
@@ -76,13 +78,20 @@ enum class MazeKind {
 	RandomizedPrim,
 	RandomizedKruskal,
 	RecursiveDivision,
+	Wilson,
+	AldousBroder,
+	GrowingTree,
+	Sidewinder,
+	BinaryTree,
 	RandomWalls,
 	RandomWeights,
 };
 
-inline constexpr MazeKind ALL_MAZES[] = {MazeKind::RecursiveBacktracker, MazeKind::RandomizedPrim,
-                                         MazeKind::RandomizedKruskal,    MazeKind::RecursiveDivision,
-                                         MazeKind::RandomWalls,          MazeKind::RandomWeights};
+inline constexpr MazeKind ALL_MAZES[] = {
+    MazeKind::RecursiveBacktracker, MazeKind::RandomizedPrim, MazeKind::RandomizedKruskal,
+    MazeKind::RecursiveDivision,    MazeKind::Wilson,         MazeKind::AldousBroder,
+    MazeKind::GrowingTree,          MazeKind::Sidewinder,     MazeKind::BinaryTree,
+    MazeKind::RandomWalls,          MazeKind::RandomWeights};
 
 std::string_view mazeName(MazeKind kind);
 // True for the perfect mazes (every two open cells are connected by exactly one path)

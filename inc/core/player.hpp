@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <functional>
 #include <utility>
 #include <vector>
 
@@ -43,23 +44,42 @@ public:
 		playing_ = false;
 		accumulator_ = 0;
 		breakCursor_ = static_cast<std::size_t>(-1);
+		gatedAt_ = NONE;
+		gateOpenAt_ = NONE;
 	}
 
 	// Drops the generator (do this before destroying the data it reads)
 	void clear() { load(State{}, Generator<Event>{}); }
 
-	// Applies the next event. Returns false at the end.
+	// Applies the next event. Returns false at the end, or when the gate holds the next event back.
 	bool stepForward() {
-		if (cursor_ == history_.size() && !pull()) {
+		if (holdAtGate()) {
+			pause();
 			return false;
 		}
-		apply(state_, history_[cursor_]);
-		cursor_++;
-		if (cursor_ % keyframeSpacing_ == 0 && cursor_ > keyframes_.back().step) {
-			addKeyframe();
-		}
-		return true;
+		return advance();
 	}
+
+	// Holds playback here when the gate wants the next event held back (after a seek, say).
+	// Returns true when it does.
+	bool holdAtGate() {
+		if (gate_ && gateOpenAt_ != cursor_ && hasNext() && gate_(history_[cursor_])) {
+			gatedAt_ = cursor_;
+			return true;
+		}
+		return false;
+	}
+
+	// A gate stops stepForward() and playing before each event it returns true for (quiz mode), until
+	// openGate() lets that one event through. Seeking and toEnd() are not held back.
+	void setGate(std::function<bool(const Event&)> gate) {
+		gate_ = std::move(gate);
+		gatedAt_ = NONE;
+		gateOpenAt_ = NONE;
+	}
+	// True while the next event is held back by the gate
+	bool waitingAtGate() const { return gate_ && gatedAt_ == cursor_ && cursor_ < history_.size(); }
+	void openGate() { gateOpenAt_ = cursor_; }
 
 	// Undoes the last applied event. Returns false at step 0.
 	bool stepBack() {
@@ -79,7 +99,9 @@ public:
 			return false;
 		}
 		while (hasNext() && !history_[cursor_].begins) {
-			stepForward();
+			if (!stepForward()) {
+				break; // held back by the gate
+			}
 		}
 		return true;
 	}
@@ -119,7 +141,7 @@ public:
 		}
 		while (cursor_ > step && stepBack()) {
 		}
-		while (cursor_ < step && stepForward()) {
+		while (cursor_ < step && advance()) {
 		}
 	}
 
@@ -138,6 +160,7 @@ public:
 		while (pull()) {
 		}
 		seek(history_.size());
+		gatedAt_ = NONE;
 	}
 
 	// Records up to `budget` more events without changing what is shown. Returns how many.
@@ -202,6 +225,21 @@ public:
 	bool atEnd() const { return finished_ && cursor_ == history_.size(); }
 
 private:
+	static constexpr std::size_t NONE = static_cast<std::size_t>(-1);
+
+	// Applies the next event, ignoring the gate
+	bool advance() {
+		if (cursor_ == history_.size() && !pull()) {
+			return false;
+		}
+		apply(state_, history_[cursor_]);
+		cursor_++;
+		if (cursor_ % keyframeSpacing_ == 0 && cursor_ > keyframes_.back().step) {
+			addKeyframe();
+		}
+		return true;
+	}
+
 	// True when another event can be applied (pulls it from the generator if needed)
 	bool hasNext() { return cursor_ < history_.size() || pull(); }
 
@@ -249,6 +287,9 @@ private:
 	State state_{};
 	std::vector<Event> history_;
 	std::vector<Keyframe> keyframes_; // by step; the first is step 0
+	std::function<bool(const Event&)> gate_;
+	std::size_t gatedAt_ = NONE;    // the step whose next event the gate holds back
+	std::size_t gateOpenAt_ = NONE; // the step whose next event may pass
 	std::size_t keyframeSpacing_ = FIRST_KEYFRAME_SPACING;
 	std::size_t cursor_ = 0;
 	std::size_t limit_ = DEFAULT_LIMIT;

@@ -6,7 +6,8 @@ item says what to do, why, roughly how big it is (**S** = an evening, **M** = a 
 
 ## Progress
 
-Items marked **done** below are released: phase 1 in v1.1.0, 2.1, 2.2, 2.4 and 2.5 in v1.2.0 (2.9 after it). Notes:
+Items marked **done** below are released: phase 1 in v1.1.0, 2.1, 2.2, 2.4 and 2.5 in v1.2.0 (2.9 after it).
+2.3, 2.7, 2.10 and parts of 3.1, 3.2 and 3.4 are done and not released yet. Notes:
 
 - 1.2: `cppcoreguidelines-avoid-reference-coroutine-parameters` is *not* enabled. Every algorithm
   takes its long-lived tracer (and graph or problem) by reference, so the check would flag ~60
@@ -29,6 +30,15 @@ Items marked **done** below are released: phase 1 in v1.1.0, 2.1, 2.2, 2.4 and 2
 - 2.5: drawn with ImGui's draw list (no ImPlot). `SortBenchmark` (core) measures incrementally and is
   tested against replays; a run over 4M steps ends that algorithm's curve (stooge, bogo, quadratic
   sorts at large n).
+- 2.7: the player has a gate (`Player::setGate`): a predicate on the next event that holds playback
+  before it until `openGate()`. The tabs describe events in a few words (`describe`), and the wrong
+  answers are other descriptions from up to 400 steps around, the same kind of event first.
+- 2.10: GIF only, no MP4 (that would need FFmpeg or a video library). The encoder is our own
+  (`core/gif_writer`, LZW, a median-cut palette per frame, changed rectangle only), tested by decoding
+  its files back in `gif_test`. `--record` and `--step-log` go through the screenshot path.
+- 3.1 / 3.2 / 3.4 so far: introsort, dual-pivot quick sort, binary insertion sort, radix LSD in base
+  2 and 16; weighted A\* (fixed w = 2, no slider yet) and bidirectional Dijkstra (reverse costs from
+  `Grid::predecessors`); Wilson's, Aldous-Broder, growing tree, sidewinder and binary tree mazes.
 - Also fixed on the way: grid drags could get stuck when the mouse was released over a panel;
   a stale hovered node/edge index in the graph editor could erase past the end of the node list
   (Delete after deleting a node from its popup, or while dragging); `--preset` did nothing for the grid
@@ -64,19 +74,19 @@ Features that help a learner follow what happens, not just watch it.
 | 2.4 | **done** (sorting and grid races; `Race<State>` in `core/race.hpp`) **Side-by-side / race mode**: the same input run by two or more algorithms in split canvases, played in sync | Comparing bubble vs insertion vs merge sort on the same data is the classic lesson | L | `SortMode` with several players; same for grid searches |
 | 2.5 | **done** **Benchmark chart**: comparisons/swaps/visited for n = 8…2000 per algorithm, plotted on log axes next to n, n log n, n² | Turns the counters into the complexity classes from the info panel | M | runs the generators without a GUI (they are already headless), ImGui plot or ImPlot |
 | 2.6 | **Sound** (optional): a tone per compare/write, pitch = value | A well-loved feature of sorting visualizers; makes patterns audible | M | SFML Audio (`SFML_BUILD_AUDIO ON`), a synthesizer of short sine buffers |
-| 2.7 | **Quiz mode**: pause before a step and ask "which two indices are compared next?" / "which cell is visited next?" | Active recall instead of passive watching | M | uses the recorded history: the next event is the answer |
+| 2.7 | **done** **Quiz mode**: pause before a step and ask "which two indices are compared next?" / "which cell is visited next?" | Active recall instead of passive watching | M | uses the recorded history: the next event is the answer |
 | 2.8 | **Real code view**: show the C++ (or Python) implementation next to the pseudocode, with the same line highlighted | Bridges pseudocode and code students write | M | per-algorithm source snippets with a line map in the registries |
 | 2.9 | **done** **Floyd-Warshall next-hop matrix and path query**: click a matrix cell to show its shortest path on the graph | The matrix gives distances but not the routes | S | a second matrix in `GraphState`, click handling in `matrixTable()` |
-| 2.10 | **Export**: GIF/MP4 of a run (frames via the existing screenshot path) and a text log of all steps | Useful for slides, reports and sharing | M | `--record` option, `sf::Texture::copyToImage` per frame, an encoder (gif.h) |
+| 2.10 | **done** (GIF and step log; no MP4) **Export**: GIF/MP4 of a run (frames via the existing screenshot path) and a text log of all steps | Useful for slides, reports and sharing | M | `--record` option, `sf::Texture::copyToImage` per frame, an encoder (gif.h) |
 
 ## Phase 3 (v1.3): more algorithms
 
 | # | Item | Size | Notes |
 |---|---|---|---|
-| 3.1 | Sorting: **introsort / pdqsort** (what `std::sort` really does), **block merge sort** (in-place stable), **bead sort**, **sleep sort**, **radix with a selectable base** (2, 10, 16, 256) | M | `src/core/sorts/`; the tracer already covers everything these need |
-| 3.2 | Path search: **weighted A\*** (h × w, w slider), **selectable heuristics** (Manhattan, Euclidean, Chebyshev, octile, 0), **bidirectional Dijkstra / A\***, **Theta\*** (any-angle paths), **beam search** | M | `src/core/paths/`; heuristics through `SearchProblem` |
+| 3.1 | **partly done** (introsort, dual-pivot quick, binary insertion, radix base 2 and 16) Sorting: **introsort / pdqsort** (what `std::sort` really does), **block merge sort** (in-place stable), **bead sort**, **sleep sort**, **radix with a selectable base** (2, 10, 16, 256) | M | `src/core/sorts/`; the tracer already covers everything these need |
+| 3.2 | **partly done** (weighted A\* with w = 2, bidirectional Dijkstra) Path search: **weighted A\*** (h × w, w slider), **selectable heuristics** (Manhattan, Euclidean, Chebyshev, octile, 0), **bidirectional Dijkstra / A\***, **Theta\*** (any-angle paths), **beam search** | M | `src/core/paths/`; heuristics through `SearchProblem` |
 | 3.3 | Dynamic pathfinding: **D\* Lite / LPA\***, where walls can be painted *while* the search runs and the path repairs itself | L | needs events that change the grid during a run; impressive demo |
-| 3.4 | Mazes: **Wilson's**, **Aldous-Broder**, **Eller's**, **growing tree**, **sidewinder**, **binary tree**; maze solvers **wall follower** and **dead-end filling**; animate generation as its own run | M | `grid.cpp`; generation as a generator gives step playback for free |
+| 3.4 | **partly done** (Wilson's, Aldous-Broder, growing tree, sidewinder, binary tree) Mazes: **Wilson's**, **Aldous-Broder**, **Eller's**, **growing tree**, **sidewinder**, **binary tree**; maze solvers **wall follower** and **dead-end filling**; animate generation as its own run | M | `grid.cpp`; generation as a generator gives step playback for free |
 | 3.5 | Graphs: **max flow** (Edmonds-Karp, Dinic) with residual edges, **bipartite matching** (Hopcroft-Karp), **articulation points and bridges**, **Kosaraju** next to Tarjan, **Euler path** (Hierholzer), **greedy / DSatur colouring**, **bipartiteness check**, **TSP heuristics** (nearest neighbour, 2-opt) | L | `src/core/graph_algorithms/`; flow needs edge capacities and a flow label per edge |
 | 3.6 | **Grid as a graph source**: run the graph algorithms (MST, SCC) on the grid's cells | S | `Grid` already implements `SearchSpace`; needs edge ids |
 

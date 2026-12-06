@@ -4,11 +4,15 @@
 // algoviz --screenshot out.png [--mode M] [--algorithm ID] [--preset P] [--hide left|right|both] [--step N]
 //         [--scale F]
 //                                                 saves a picture of tab M (0 = sorting) at step N
+// algoviz --record out.gif [same options] [--to N] [--frames F] [--delay D]
+//                                                 saves an animated GIF of the run
+// algoviz --step-log out.txt [same options]       saves every step of the run in words
 // algoviz --version | --help | --no-settings
 #include "core/settings.hpp"
 #include "core/version.hpp"
 #include "gui/app.hpp"
 
+#include <algorithm>
 #include <cstdlib>
 #include <iostream>
 #include <optional>
@@ -59,6 +63,13 @@ Screenshots (the window opens, renders a few frames, saves the picture and close
   --hide left|right|both  collapse side panels
   --step N                jump to playback step N
   --scale F               interface scale, e.g. 1.5 (default 1)
+
+Recordings (the same options choose the tab and the run):
+  --record FILE           save an animated GIF of the window to FILE, from step --step to step --to
+  --to N                  last step of the recording (default: the end of the run)
+  --frames F              number of frames, spread evenly over the steps (default 60)
+  --delay D               hundredths of a second per frame (default 10)
+  --step-log FILE         save every step of the run in words to FILE
 )";
 
 } // namespace
@@ -89,9 +100,18 @@ int main(int argc, char* argv[]) {
 			return 2;
 		}
 		std::string value = argv[++i];
-		if (option == "--screenshot") {
+		if (option == "--screenshot" || option == "--record" || option == "--step-log") {
 			takeScreenshot = true;
 			options.file = std::filesystem::path(value);
+			options.output = option == "--record"     ? App::Screenshot::Output::Gif
+			                 : option == "--step-log" ? App::Screenshot::Output::StepLog
+			                                          : App::Screenshot::Output::Picture;
+		} else if (option == "--to") {
+			options.lastStep = static_cast<std::size_t>(std::atoll(value.c_str()));
+		} else if (option == "--frames") {
+			options.frames = std::clamp(std::atoi(value.c_str()), 1, 2000);
+		} else if (option == "--delay") {
+			options.delay = std::clamp(std::atoi(value.c_str()), 2, 1000);
 		} else if (option == "--mode") {
 			options.mode = std::atoi(value.c_str());
 		} else if (option == "--algorithm") {

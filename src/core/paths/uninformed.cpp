@@ -2,10 +2,12 @@
 #include "common.hpp"
 
 #include <algorithm>
+#include <array>
 #include <deque>
 #include <functional>
 #include <queue>
 #include <ranges>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -157,6 +159,114 @@ Generator<Event> dijkstra(GraphTracer& t, const SearchProblem& p) {
 	YIELD_FROM(noPath(t, 7));
 }
 
+// Dijkstra from both ends at once; each round the side whose queue holds the smaller distance
+// expands. Every edge scanned between the two sides is a candidate path (mu = its total cost); the
+// search stops once the two queue minimums together cannot beat mu. The distances of each side are
+// kept here (a node can be reached from both), the tracer shows the side that reached it first.
+Generator<Event> bidirectionalDijkstra(GraphTracer& t, const SearchProblem& p) {
+	if (p.start == p.goal) {
+		co_yield t.reach(p.start, -1, 0, 0);
+		YIELD_FROM(markPath(t, {p.start}, 7));
+		co_return;
+	}
+	int n = p.space.nodeCount();
+	struct Side {
+		std::vector<long long> dist;
+		std::vector<int> parent;
+		std::vector<bool> done;
+		std::priority_queue<std::pair<long long, int>, std::vector<std::pair<long long, int>>, std::greater<>>
+		    queue;
+	};
+	std::array<Side, 2> sides; // 0 = from the start, 1 = from the goal (along reversed edges)
+	for (Side& side : sides) {
+		side.dist.assign(static_cast<size_t>(n), INF_DISTANCE);
+		side.parent.assign(static_cast<size_t>(n), -1);
+		side.done.assign(static_cast<size_t>(n), false);
+	}
+	std::vector<int> owner(static_cast<size_t>(n), -1); // which side the drawing shows for a node
+	auto at = [](std::vector<long long>& v, int i) -> long long& { return v[static_cast<size_t>(i)]; };
+	at(sides[0].dist, p.start) = 0;
+	at(sides[1].dist, p.goal) = 0;
+	sides[0].queue.emplace(0, p.start);
+	sides[1].queue.emplace(0, p.goal);
+	owner[static_cast<size_t>(p.start)] = 0;
+	owner[static_cast<size_t>(p.goal)] = 1;
+	co_yield t.reach(p.start, -1, 0, 0);
+	co_yield t.reach(p.goal, -1, 0, 0, NodeMark::FrontierB);
+
+	long long mu = INF_DISTANCE;
+	int meetFrom = -1; // the best path so far: start .. meetFrom -> meetTo .. goal
+	int meetTo = -1;
+	std::vector<Arc> arcs;
+	while (true) {
+		// Drop outdated queue entries
+		for (Side& side : sides) {
+			while (!side.queue.empty() && side.done[static_cast<size_t>(side.queue.top().second)]) {
+				side.queue.pop();
+			}
+		}
+		if (sides[0].queue.empty() || sides[1].queue.empty()) {
+			break;
+		}
+		long long top0 = sides[0].queue.top().first;
+		long long top1 = sides[1].queue.top().first;
+		if (top0 + top1 >= mu) {
+			co_yield t.message("Stop: the queues' minimums " + std::to_string(top0) + " + " +
+			                       std::to_string(top1) + " cannot beat the best path " + std::to_string(mu),
+			                   6);
+			break;
+		}
+		int s = top0 <= top1 ? 0 : 1;
+		Side& side = sides[static_cast<size_t>(s)];
+		Side& other = sides[static_cast<size_t>(1 - s)];
+		int u = side.queue.top().second;
+		side.queue.pop();
+		side.done[static_cast<size_t>(u)] = true;
+		t.beginStep();
+		if (owner[static_cast<size_t>(u)] == s) {
+			co_yield t.mark(u, s == 0 ? NodeMark::Visited : NodeMark::VisitedB, 3);
+		}
+		if (s == 0) {
+			p.space.neighbors(u, arcs);
+		} else {
+			p.space.predecessors(u, arcs);
+		}
+		long long d = at(side.dist, u);
+		for (const Arc& arc : arcs) {
+			int v = arc.to;
+			if (d + arc.cost < at(side.dist, v)) {
+				at(side.dist, v) = d + arc.cost;
+				side.parent[static_cast<size_t>(v)] = u;
+				side.queue.emplace(d + arc.cost, v);
+				if (owner[static_cast<size_t>(v)] == -1 || owner[static_cast<size_t>(v)] == s) {
+					owner[static_cast<size_t>(v)] = s;
+					co_yield t.reach(v, u, d + arc.cost, 4,
+					                 s == 0 ? NodeMark::Frontier : NodeMark::FrontierB);
+				}
+			}
+			if (at(other.dist, v) < INF_DISTANCE && d + arc.cost + at(other.dist, v) < mu) {
+				mu = d + arc.cost + at(other.dist, v);
+				meetFrom = s == 0 ? u : v;
+				meetTo = s == 0 ? v : u;
+				co_yield t.message("The searches meet: a path of cost " + std::to_string(mu), 5);
+			}
+		}
+	}
+	if (meetFrom == -1) {
+		YIELD_FROM(noPath(t, 8));
+		co_return;
+	}
+	std::vector<int> nodes;
+	for (int v = meetFrom; v != -1; v = sides[0].parent[static_cast<size_t>(v)]) {
+		nodes.push_back(v);
+	}
+	std::ranges::reverse(nodes);
+	for (int v = meetTo; v != -1; v = sides[1].parent[static_cast<size_t>(v)]) {
+		nodes.push_back(v);
+	}
+	YIELD_FROM(markPath(t, std::move(nodes), 7));
+}
+
 } // namespace
 
 std::vector<PathAlgorithm> uninformedSearches() {
@@ -231,6 +341,27 @@ std::vector<PathAlgorithm> uninformedSearches() {
 	        .optimality = Optimality::Cost,
 	        .stepUnit = "expansion",
 	        .run = dijkstra,
+	    },
+	    {
+	        .id = "bidijkstra",
+	        .name = "Bidirectional Dijkstra",
+	        .family = "Uninformed",
+	        .description =
+	            "Dijkstra from the start and from the goal at the same time (orange: from the goal), "
+	            "always growing the side with the smaller distance. When the two meet, the best "
+	            "connection found is not yet final: the search stops only once the two smallest queue "
+	            "distances add up to at least its cost. Explores about half the area of Dijkstra.",
+	        .pseudocode =
+	            {"dist_f[start] = dist_b[goal] = 0; mu = infinity", "while both queues are not empty:",
+	             "  side = the queue with the smaller minimum; u = its pop_min()", "  visit u from that side",
+	             "  for each edge u -> v (reversed for the goal side): relax dist_side[v]",
+	             "    if v was reached from the other side: mu = min(mu, path through u, v)",
+	             "  stop when min_f + min_b >= mu", "path: start .. meeting edge .. goal", "no path"},
+	        .time = "O((V + E) log V)",
+	        .space = "O(V)",
+	        .optimality = Optimality::Cost,
+	        .stepUnit = "expansion",
+	        .run = bidirectionalDijkstra,
 	    },
 	};
 }

@@ -307,6 +307,185 @@ Generator<Event> bitonicSort(SortTracer& t) {
 	YIELD_FROM(finish(t));
 }
 
+// Dual-pivot quick sort (Yaroslavskiy, used by Java for primitives): two pivots p <= q split the
+// range into < p, p..q and > q. Explicit stack with RETURN entries, as in quickSort.
+Generator<Event> dualPivotQuickSort(SortTracer& t) {
+	std::vector<std::pair<int, int>> stack{{0, t.size() - 1}};
+	while (!stack.empty()) {
+		auto [lo, hi] = stack.back();
+		stack.pop_back();
+		if (std::pair{lo, hi} == RETURN) {
+			co_yield t.ret(10);
+			continue;
+		}
+		if (lo >= hi) {
+			if (lo == hi) {
+				co_yield t.markSorted(lo, 1);
+			}
+			continue;
+		}
+		t.beginStep();
+		co_yield t.call(0, lo, hi, -1, 0);
+		co_yield t.range(lo, hi, 0);
+		co_yield t.compare(lo, hi, 2);
+		if (t.greater()) {
+			co_yield t.swap(lo, hi, 2);
+		}
+		int p = t.at(lo);
+		int q = t.at(hi);
+		co_yield t.pivot(lo, 2);
+		int lt = lo + 1;
+		int gt = hi - 1;
+		int k = lo + 1;
+		while (k <= gt) {
+			co_yield t.compareValue(k, p, 4);
+			if (t.less()) {
+				if (k != lt) {
+					co_yield t.swap(k, lt, 4);
+				}
+				lt++;
+			} else {
+				co_yield t.compareValue(k, q, 5);
+				if (t.greater()) {
+					while (k < gt) {
+						co_yield t.compareValue(gt, q, 6);
+						if (!t.greater()) {
+							break;
+						}
+						gt--;
+					}
+					co_yield t.swap(k, gt, 6);
+					gt--;
+					co_yield t.compareValue(k, p, 6);
+					if (t.less()) {
+						if (k != lt) {
+							co_yield t.swap(k, lt, 6);
+						}
+						lt++;
+					}
+				}
+			}
+			k++;
+		}
+		lt--;
+		gt++;
+		if (lo != lt) {
+			co_yield t.swap(lo, lt, 8);
+		}
+		if (hi != gt) {
+			co_yield t.swap(hi, gt, 8);
+		}
+		co_yield t.markSorted(lt, 8);
+		co_yield t.markSorted(gt, 8);
+		co_yield t.pivot(-1, 8);
+		stack.push_back(RETURN);
+		stack.emplace_back(gt + 1, hi);
+		stack.emplace_back(lt + 1, gt - 1);
+		stack.emplace_back(lo, lt - 1);
+	}
+	YIELD_FROM(finish(t));
+}
+
+// Heap sort of a[lo..hi] only: the heap's root is lo (introsort's fallback)
+Generator<Event> siftDownRange(SortTracer& t, int lo, int i, int size) {
+	while (true) {
+		int child = 2 * i + 1;
+		if (child >= size) {
+			co_return;
+		}
+		if (child + 1 < size) {
+			co_yield t.compare(lo + child + 1, lo + child, 5);
+			if (t.greater()) {
+				child++;
+			}
+		}
+		co_yield t.compare(lo + child, lo + i, 5);
+		if (!t.greater()) {
+			co_return;
+		}
+		co_yield t.swap(lo + child, lo + i, 5);
+		i = child;
+	}
+}
+
+Generator<Event> heapSortRange(SortTracer& t, int lo, int hi) {
+	int n = hi - lo + 1;
+	for (int i = n / 2 - 1; i >= 0; i--) {
+		YIELD_FROM(siftDownRange(t, lo, i, n));
+	}
+	for (int end = n - 1; end > 0; end--) {
+		co_yield t.swap(lo, lo + end, 5);
+		YIELD_FROM(siftDownRange(t, lo, 0, end));
+	}
+}
+
+constexpr int INTRO_SMALL = 16; // ranges this small are left for the final insertion sort
+
+// Introsort (what std::sort does): quick sort with a median-of-three pivot, heap sort once the
+// recursion gets deeper than 2 log2 n (so never O(n^2)), and one insertion sort pass at the end over
+// the nearly sorted array.
+Generator<Event> introRange(SortTracer& t, int lo, int hi, int depth, int callLine) {
+	if (hi - lo + 1 <= INTRO_SMALL) {
+		co_return;
+	}
+	co_yield t.call(0, lo, hi, depth, 0);
+	t.beginStep();
+	co_yield t.range(lo, hi, 1);
+	if (depth == 0) {
+		co_yield t.message(
+		    "depth limit reached: heap sort on a[" + std::to_string(lo) + ".." + std::to_string(hi) + "]", 4);
+		YIELD_FROM(heapSortRange(t, lo, hi));
+		co_yield t.ret(callLine);
+		co_return;
+	}
+	// Median of three: order a[lo], a[mid], a[hi], then move the median to hi
+	int mid = lo + (hi - lo) / 2;
+	co_yield t.compare(mid, lo, 6);
+	if (t.less()) {
+		co_yield t.swap(mid, lo, 6);
+	}
+	co_yield t.compare(hi, lo, 6);
+	if (t.less()) {
+		co_yield t.swap(hi, lo, 6);
+	}
+	co_yield t.compare(mid, hi, 6);
+	if (t.less()) {
+		co_yield t.swap(mid, hi, 6);
+	}
+	co_yield t.pivot(hi, 7);
+	int i = lo;
+	for (int j = lo; j < hi; j++) {
+		co_yield t.compare(j, hi, 7);
+		if (t.less()) {
+			if (i != j) {
+				co_yield t.swap(i, j, 7);
+			}
+			i++;
+		}
+	}
+	if (i != hi) {
+		co_yield t.swap(i, hi, 7);
+	}
+	co_yield t.pivot(-1, 7);
+	YIELD_FROM(introRange(t, lo, i - 1, depth - 1, 8));
+	YIELD_FROM(introRange(t, i + 1, hi, depth - 1, 8));
+	co_yield t.ret(callLine);
+}
+
+Generator<Event> introSort(SortTracer& t) {
+	int depth = 0;
+	for (int n = t.size(); n > 1; n /= 2) {
+		depth += 2;
+	}
+	YIELD_FROM(introRange(t, 0, t.size() - 1, depth, 0));
+	if (t.rangeLo() != -1) {
+		co_yield t.range(-1, -1, 9);
+	}
+	t.beginStep();
+	YIELD_FROM(insertionRange(t, 0, t.size() - 1, 9, 9, 9));
+	YIELD_FROM(finish(t, 9));
+}
+
 } // namespace
 
 std::vector<SortAlgorithm> divideSorts() {
@@ -388,6 +567,49 @@ std::vector<SortAlgorithm> divideSorts() {
 	        .stepUnit = "partition",
 	        .calls = {{"quick3", {"lo", "hi"}}},
 	        .run = quickSort3Way,
+	    },
+	    {
+	        .id = "dual_pivot_quick",
+	        .name = "Dual-pivot quick sort",
+	        .family = "Merge and partition",
+	        .description =
+	            "Java's sort for numbers (Yaroslavskiy): two pivots p <= q split the range into three "
+	            "parts, smaller than p, between p and q, and larger than q, which are sorted the same "
+	            "way. Fewer passes over memory than quick sort with one pivot.",
+	        .pseudocode = {"dualPivot(lo, hi):", "  if lo >= hi: return",
+	                       "  if a[lo] > a[hi]: swap; p = a[lo]; q = a[hi]",
+	                       "  lt = lo + 1; gt = hi - 1; k = lo + 1; while k <= gt:",
+	                       "    if a[k] < p: swap a[k], a[lt]; lt++", "    elif a[k] > q:",
+	                       "      while a[gt] > q: gt--; swap a[k], a[gt--]; if a[k] < p: swap a[k], a[lt++]",
+	                       "    k++", "  swap a[lo], a[--lt]; swap a[hi], a[++gt]  (pivots in place)",
+	                       "  dualPivot(lo, lt-1); dualPivot(lt+1, gt-1); dualPivot(gt+1, hi)", "  return"},
+	        .complexity = {"O(n log n)", "O(n log n)", "O(n^2)", "O(log n)"},
+	        .maxSize = 1000,
+	        .stepUnit = "partition",
+	        .calls = {{"dualPivot", {"lo", "hi"}}},
+	        .run = dualPivotQuickSort,
+	    },
+	    {
+	        .id = "intro",
+	        .name = "Introsort",
+	        .family = "Merge and partition",
+	        .description =
+	            "What std::sort does: quick sort with a median-of-three pivot, but when the recursion "
+	            "gets deeper than 2 log2 n it switches to heap sort for that range, so it is never "
+	            "O(n^2). Ranges of 16 or fewer values are left alone and one insertion sort pass at the "
+	            "end finishes them.",
+	        .pseudocode = {"intro(lo, hi, depth):", "  if hi - lo + 1 <= 16: return (insertion sort later)",
+	                       "  depth limit starts at 2 log2 n", "  if depth == 0:",
+	                       "    heap sort a[lo..hi]; return", "    (sift down: the larger child moves up)",
+	                       "  median of a[lo], a[mid], a[hi] -> a[hi]",
+	                       "  partition around a[hi] (as quick sort)",
+	                       "  intro(lo, p-1, depth-1); intro(p+1, hi, depth-1)",
+	                       "insertion sort over the whole array"},
+	        .complexity = {"O(n log n)", "O(n log n)", "O(n log n)", "O(log n)"},
+	        .maxSize = 2000,
+	        .stepUnit = "partition",
+	        .calls = {{"intro", {"lo", "hi", "depth"}}},
+	        .run = introSort,
 	    },
 	    {
 	        .id = "bitonic",

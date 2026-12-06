@@ -436,6 +436,21 @@ Caption SortMode::captionFor(const Event* event) const {
 	}
 }
 
+// Quiz questions: which values are compared or swapped next
+std::string SortMode::describe(const Event& event) const {
+	if (event.type == EventType::Compare) {
+		std::string left = std::format("{}[{}]", event.flags & operand::AUX_A ? "aux" : "a", event.a);
+		std::string right = event.flags & operand::CONST_B
+		                        ? std::string("the held value")
+		                        : std::format("{}[{}]", event.flags & operand::AUX_B ? "aux" : "a", event.b);
+		return "compare " + left + " with " + right;
+	}
+	if (event.type == EventType::Swap) {
+		return std::format("swap a[{}] and a[{}]", std::min(event.a, event.b), std::max(event.a, event.b));
+	}
+	return {};
+}
+
 void SortMode::info() {
 	if (view_ == View::Race) {
 		race_.info();

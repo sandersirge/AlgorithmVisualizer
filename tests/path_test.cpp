@@ -107,6 +107,10 @@ void testSearch(const PathAlgorithm& algorithm, const Grid& grid, const std::str
 			      std::format("{}: cheapest path ({} vs reference {})", name, cost,
 			                  costs[static_cast<size_t>(grid.goal())]));
 		}
+		if (algorithm.id == "weighted_astar") {
+			// The heuristic counts twice, so the path costs at most twice the cheapest
+			check(cost <= 2 * costs[static_cast<size_t>(grid.goal())], name + ": at most twice the cheapest");
+		}
 		if (algorithm.optimality == Optimality::Hops) {
 			check(static_cast<long long>(path.size()) - 1 == hops[static_cast<size_t>(grid.goal())],
 			      name + ": fewest steps");
@@ -230,7 +234,7 @@ void testMazes() {
 } // namespace
 
 int main() {
-	check(pathAlgorithms().size() == 9, "registry lists the 9 path searches");
+	check(pathAlgorithms().size() == 11, "registry lists the 11 path searches");
 	testSearches();
 	testJumpPointSearchMore();
 	testMazes();

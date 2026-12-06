@@ -244,7 +244,10 @@ std::string GraphMode::nodeValues(int node) const {
 
 bool GraphMode::setOption(std::string_view name, std::string_view value) {
 	// query=B,D: the distance matrix entry from B to D (node names A..Z)
-	if (name != "query" || value.size() != 3 || value[1] != ',') {
+	if (name != "query") {
+		return PlayerMode::setOption(name, value);
+	}
+	if (value.size() != 3 || value[1] != ',') {
 		return false;
 	}
 	queryFrom_ = value[0] - 'A';
@@ -354,6 +357,21 @@ void GraphMode::matrixTable() {
 		}
 		ImGui::EndTable();
 	}
+}
+
+// Quiz questions: which node is visited next, which edge joins or is dropped
+std::string GraphMode::describe(const Event& event) const {
+	if (event.type == EventType::Mark && (event.value == static_cast<long long>(NodeMark::Visited) ||
+	                                      event.value == static_cast<long long>(NodeMark::VisitedB))) {
+		return "visit " + Graph::nodeName(event.a);
+	}
+	if (event.type == EventType::EdgeMark && event.value == static_cast<long long>(EdgeMark::Tree)) {
+		return "keep edge " + edgeName(event.a);
+	}
+	if (event.type == EventType::EdgeMark && event.value == static_cast<long long>(EdgeMark::Rejected)) {
+		return "drop edge " + edgeName(event.a);
+	}
+	return {};
 }
 
 void GraphMode::info() {

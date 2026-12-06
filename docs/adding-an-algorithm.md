@@ -92,7 +92,7 @@ The tests iterate the registries, so a new algorithm is already run by:
 - `gui_logic_test`: every step of the run has a caption.
 - `player_test`: the declared `stepUnit` matches the `beginStep()` calls.
 
-Update the count check at the start of the suite's `main` (e.g. "registry lists all 22 sorting
+Update the count check at the start of the suite's `main` (e.g. "registry lists all 27 sorting
 algorithms") and add checks for anything specific to the new algorithm. Then:
 
 ```sh

@@ -68,10 +68,13 @@ private:
 	// The edge drawn between u and v in the run's state (path searches: the parent link)
 	int edgeBetween(int u, int v) const;
 	std::string edgeName(int edge) const;
+	std::string_view algorithmId() const override { return entry().id(); }
+	std::string_view algorithmName() const override { return entry().name(); }
 	const std::vector<std::string_view>& pseudocode() const override { return entry().pseudocode(); }
 	std::string_view stepUnit() const override { return entry().stepUnit(); }
 	const std::vector<CallSignature>& callSignatures() const override { return entry().calls(); }
 	std::string nodeName(int node) const override { return Graph::nodeName(node); }
+	std::string describe(const Event& event) const override;
 	Caption captionFor(const Event* event) const override;
 	std::string nodeValues(int node) const;
 	void matrixTable();

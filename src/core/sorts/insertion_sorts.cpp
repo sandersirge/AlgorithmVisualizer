@@ -74,6 +74,36 @@ Generator<Event> shellSort(SortTracer& t) {
 	YIELD_FROM(finish(t));
 }
 
+// Insertion sort that finds the place with a binary search: O(n log n) comparisons, but still
+// O(n^2) moves. Searching for the first larger value keeps it stable.
+Generator<Event> binaryInsertionSort(SortTracer& t) {
+	int n = t.size();
+	for (int i = 1; i < n; i++) {
+		t.beginStep();
+		int key = t.at(i);
+		co_yield t.pivot(i, 1);
+		int lo = 0;
+		int hi = i;
+		while (lo < hi) {
+			int mid = (lo + hi) / 2;
+			co_yield t.range(lo, hi - 1, 2);
+			co_yield t.compareValue(mid, key, 3);
+			if (t.greater()) {
+				hi = mid;
+			} else {
+				lo = mid + 1;
+			}
+		}
+		for (int j = i - 1; j >= lo; j--) {
+			co_yield t.set(j + 1, t.at(j), 5);
+		}
+		if (lo != i) {
+			co_yield t.set(lo, key, 6);
+		}
+	}
+	YIELD_FROM(finish(t));
+}
+
 } // namespace
 
 std::vector<SortAlgorithm> insertionSorts() {
@@ -92,6 +122,22 @@ std::vector<SortAlgorithm> insertionSorts() {
 	        .stable = true,
 	        .stepUnit = "insertion",
 	        .run = insertionSort,
+	    },
+	    {
+	        .id = "binary_insertion",
+	        .name = "Binary insertion sort",
+	        .family = "Insertion",
+	        .description = "Insertion sort that finds each value's place with a binary search in the sorted "
+	                       "part: only O(n log n) comparisons, but the values after the place still have to "
+	                       "move one by one, so it stays O(n^2). Good when comparing is expensive.",
+	        .pseudocode = {"for i = 1 to n-1:", "  key = a[i]", "  lo = 0; hi = i; while lo < hi:",
+	                       "    mid = (lo + hi) / 2; if a[mid] > key: hi = mid; else lo = mid + 1",
+	                       "  (lo is the first value larger than key)", "  shift a[lo..i-1] right by one",
+	                       "  a[lo] = key"},
+	        .complexity = {"O(n log n)", "O(n^2)", "O(n^2)", "O(1)"},
+	        .stable = true,
+	        .stepUnit = "insertion",
+	        .run = binaryInsertionSort,
 	    },
 	    {
 	        .id = "shell",

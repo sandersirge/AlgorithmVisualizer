@@ -93,7 +93,7 @@ void testRun(const SortAlgorithm& algorithm, int size, Distribution distribution
 } // namespace
 
 int main() {
-	check(sortAlgorithms().size() == 22, "registry lists all 22 sorting algorithms");
+	check(sortAlgorithms().size() == 27, "registry lists all 27 sorting algorithms");
 	for (const SortAlgorithm& algorithm : sortAlgorithms()) {
 		check(findSort(algorithm.id) == &algorithm, std::string(algorithm.id) + ": findSort");
 		check(!algorithm.pseudocode.empty() && algorithm.run != nullptr,

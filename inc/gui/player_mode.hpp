@@ -2,6 +2,7 @@
 
 #include "core/call_stack.hpp"
 #include "core/player.hpp"
+#include "core/random.hpp"
 #include "core/settings.hpp"
 #include "gui/caption.hpp"
 #include "gui/mode.hpp"
@@ -9,7 +10,9 @@
 #include "gui/theme.hpp"
 #include "gui/ui.hpp"
 
+#include <algorithm>
 #include <format>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -22,8 +25,59 @@ template <typename State>
 class PlayerMode : public Mode {
 public:
 	void playback() override { playback::bar(player_, stepUnit()); }
-	void seek(std::size_t step) override { player_.seek(step); }
+	void seek(std::size_t step) override {
+		player_.seek(step);
+		player_.holdAtGate();
+	}
+	// quiz=on: quiz mode (used by --screenshot --option)
+	bool setOption(std::string_view name, std::string_view value) override {
+		if (name != "quiz" || (value != "on" && value != "off")) {
+			return false;
+		}
+		quiz_ = value == "on";
+		applyQuizGate();
+		return true;
+	}
 	std::size_t step() const override { return player_.cursor(); }
+	std::string exportName() const override { return std::string(algorithmId()); }
+	// One line per step: its number, the pseudocode line and the caption in words. Seeks through the
+	// run and comes back to the step shown.
+	std::string stepLog(std::size_t maxSteps) override {
+		std::size_t shown = player_.cursor();
+		bool playing = player_.playing();
+		player_.pause();
+		std::string log = std::format("{}\n", algorithmName());
+		const std::vector<std::string_view>& lines = pseudocode();
+		player_.seek(0);
+		log += std::format("{:>7}  {}\n", 0, plainText(captionFor(nullptr)));
+		std::size_t step = 1;
+		for (; step <= maxSteps; step++) {
+			player_.seek(step);
+			if (player_.cursor() < step) {
+				break;
+			}
+			const Event* event = player_.current();
+			std::string where(43, ' ');
+			if (event && event->line >= 0 && static_cast<std::size_t>(event->line) < lines.size()) {
+				std::string_view code = lines[static_cast<std::size_t>(event->line)];
+				code.remove_prefix(std::min(code.find_first_not_of(' '), code.size()));
+				where = std::format("line {:<3} {:<34}", event->line + 1, code);
+			}
+			log += std::format("{:>7}  {}  {}\n", step, where, plainText(captionFor(event)));
+		}
+		player_.prefetch(1);
+		if (step > maxSteps && !player_.atEnd()) {
+			log += std::format("(stopped after {} steps; the run goes on)\n", maxSteps);
+		} else {
+			log += std::format("(the run ends after {} steps)\n", step - 1);
+		}
+		player_.seek(shown);
+		player_.holdAtGate();
+		if (playing) {
+			player_.play();
+		}
+		return log;
+	}
 	Caption currentCaption() const override { return captionFor(player_.current()); }
 
 protected:
@@ -32,6 +86,9 @@ protected:
 		player_.setSpeed(speed);
 	}
 
+	// The selected algorithm (for the step log and exported file names)
+	virtual std::string_view algorithmId() const = 0;
+	virtual std::string_view algorithmName() const = 0;
 	// The selected algorithm's pseudocode (it must live as long as the program, like the registries')
 	// and what one coarse step of it is ("pass", "merge", ...; empty = none)
 	virtual const std::vector<std::string_view>& pseudocode() const = 0;
@@ -45,6 +102,9 @@ protected:
 		return NONE;
 	}
 	virtual std::string nodeName(int node) const { return std::to_string(node); }
+	// Quiz mode: what an event does in a few words ("compare a[3] with a[4]"), without its outcome.
+	// Events with a description are the quiz questions; empty = playback never stops there.
+	virtual std::string describe(const Event& /*event*/) const { return {}; }
 
 	// The caption of a Call or Return event (the state is the one after the event)
 	Caption callCaption(const Event& event) const {
@@ -82,13 +142,24 @@ protected:
 			breakpoints_.assign(pseudocode().size(), false);
 		}
 		player_.setBreakpoints(breakpoints_);
+		applyQuizGate();
 	}
 	// Plays and records a few steps ahead, so the step slider soon knows the total
 	void updatePlayer(double seconds) {
+		bool wasPlaying = player_.playing();
 		player_.update(seconds);
+		if (wasPlaying && player_.waitingAtGate()) {
+			resumeAfterQuiz_ = true; // the quiz stopped playing: go on after the answer
+		}
 		player_.prefetch(playback::PREFETCH_PER_FRAME);
 	}
 	bool playbackKey(const sf::Event::KeyPressed& key) {
+		// 1-4 answer the quiz question
+		if (player_.waitingAtGate() && key.code >= sf::Keyboard::Key::Num1 &&
+		    key.code <= sf::Keyboard::Key::Num4) {
+			answer(static_cast<int>(key.code) - static_cast<int>(sf::Keyboard::Key::Num1));
+			return true;
+		}
 		return playback::shortcut(player_, key, !stepUnit().empty());
 	}
 
@@ -99,6 +170,8 @@ protected:
 		counters.emplace_back("step", std::format("{} / {}{}", player_.cursor(), player_.recorded(),
 		                                          player_.finished() ? "" : "+"));
 		ui::stats(counters);
+
+		quizSection();
 
 		ui::section("Current step");
 		ui::stepCard(captionFor(player_.current()));
@@ -134,6 +207,53 @@ protected:
 		}
 	}
 
+	// Quiz mode: a checkbox, and while playback waits at a question, the question with its choices
+	void quizSection() {
+		ui::section("Quiz");
+		if (ImGui::Checkbox("Ask me what happens next", &quiz_)) {
+			applyQuizGate();
+			quizRight_ = 0;
+			quizAsked_ = 0;
+		}
+		if (!quiz_) {
+			return;
+		}
+		ImGui::SameLine();
+		ImGui::TextDisabled("%d / %d right", quizRight_, quizAsked_);
+		if (!player_.waitingAtGate()) {
+			ImGui::TextDisabled("Play or step: playback stops before each question.");
+			return;
+		}
+		prepareQuestion();
+		if (question_.options.size() < 2) {
+			// Nothing to choose from (a run with one such step): let it pass
+			player_.openGate();
+			return;
+		}
+		ui::note("What happens next?", ui::ACCENT);
+		for (int i = 0; i < static_cast<int>(question_.options.size()); i++) {
+			bool wrong = question_.wrong[static_cast<size_t>(i)];
+			if (wrong) {
+				ImGui::PushStyleColor(ImGuiCol_Button, ImVec4{0.55f, 0.2f, 0.22f, 1.f});
+			}
+			std::string label =
+			    std::format("{}  {}##quiz{}", i + 1, question_.options[static_cast<size_t>(i)], i);
+			if (ImGui::Button(label.c_str(), {-1.f, 0.f}) && !wrong) {
+				answer(i);
+			}
+			if (wrong) {
+				ImGui::PopStyleColor();
+			}
+		}
+		if (std::ranges::count(question_.wrong, true) > 0) {
+			ImGui::TextColored(ui::WARNING, "Not quite: try again.");
+			ImGui::SameLine();
+			if (ImGui::SmallButton("Show me")) {
+				answer(question_.correct, false);
+			}
+		}
+	}
+
 	void saveSpeed(Settings& settings) const { settings.setDouble(prefix_ + ".speed", player_.speed()); }
 	void loadSpeed(const Settings& settings) {
 		player_.setSpeed(settings.getDouble(prefix_ + ".speed", player_.speed(), Player<State>::MIN_SPEED,
@@ -146,6 +266,107 @@ protected:
 	int hoveredFrame_ = -1;
 
 private:
+	static std::string plainText(const Caption& caption) {
+		std::string text;
+		for (const CaptionPart& part : caption) {
+			text += part.text;
+		}
+		return text;
+	}
+
+	void applyQuizGate() {
+		if (quiz_) {
+			player_.setGate([this](const Event& event) { return !describe(event).empty(); });
+		} else {
+			player_.setGate(nullptr);
+		}
+		question_ = {};
+		resumeAfterQuiz_ = false;
+		player_.holdAtGate();
+	}
+
+	// The question for the held-back event: its description and up to three others from nearby steps
+	// of the same run (same kind of event first), shuffled
+	void prepareQuestion() {
+		std::size_t cursor = player_.cursor();
+		if (question_.cursor == cursor) {
+			return;
+		}
+		player_.prefetch(400);
+		const std::vector<Event>& history = player_.history();
+		const Event& next = history[cursor];
+		std::string right = describe(next);
+		std::vector<std::string> same;
+		std::vector<std::string> other;
+		std::size_t from = cursor > 400 ? cursor - 400 : 0;
+		std::size_t to = std::min(history.size(), cursor + 400);
+		for (std::size_t k = from; k < to; k++) {
+			std::string text = k == cursor ? std::string{} : describe(history[k]);
+			if (text.empty() || text == right) {
+				continue;
+			}
+			auto& list = history[k].type == next.type ? same : other;
+			if (std::ranges::find(list, text) == list.end()) {
+				list.push_back(text);
+			}
+		}
+		Rng rng(cursor * 2654435761ULL + 17);
+		rng.shuffle(std::span(same));
+		rng.shuffle(std::span(other));
+		std::vector<std::string> options{right};
+		for (auto* list : {&same, &other}) {
+			for (const std::string& text : *list) {
+				if (options.size() < 4) {
+					options.push_back(text);
+				}
+			}
+		}
+		rng.shuffle(std::span(options));
+		question_.cursor = cursor;
+		question_.correct = static_cast<int>(std::ranges::find(options, right) - options.begin());
+		question_.options = std::move(options);
+		question_.wrong.assign(question_.options.size(), false);
+	}
+
+	// counts = false for "Show me": the step is applied without a point
+	void answer(int choice, bool counts = true) {
+		prepareQuestion();
+		if (choice < 0 || choice >= static_cast<int>(question_.options.size())) {
+			return;
+		}
+		bool firstTry = std::ranges::count(question_.wrong, true) == 0;
+		if (choice != question_.correct) {
+			question_.wrong[static_cast<size_t>(choice)] = true;
+			if (firstTry) {
+				quizAsked_++;
+			}
+			return;
+		}
+		if (counts && firstTry) {
+			quizAsked_++;
+			quizRight_++;
+		}
+		player_.openGate();
+		player_.stepForward();
+		question_ = {};
+		if (resumeAfterQuiz_ && !player_.atEnd()) {
+			player_.play();
+		}
+		resumeAfterQuiz_ = false;
+	}
+
+	struct Question {
+		std::size_t cursor = static_cast<std::size_t>(-1); // the step it was made for
+		std::vector<std::string> options;
+		int correct = 0;
+		std::vector<bool> wrong; // choices already tried
+	};
+	bool quiz_ = false;
+	Question question_;
+	bool resumeAfterQuiz_ = false;
+	int quizRight_ = 0;
+	int quizAsked_ = 0;
+
 	std::string prefix_;
 	std::vector<bool> breakpoints_;                                 // by pseudocode line
 	const std::vector<std::string_view>* breakpointsFor_ = nullptr; // the pseudocode they belong to

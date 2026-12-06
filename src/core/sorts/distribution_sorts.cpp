@@ -65,17 +65,32 @@ int digitOf(int key, int exp) {
 	return key / exp % 10;
 }
 
-Generator<Event> radixLsdSort(SortTracer& t) {
-	for (int exp = 1; t.maxKey() / exp > 0; exp *= 10) {
+// LSD radix sort in any base: one stable counting pass per digit, the least significant first
+Generator<Event> radixLsd(SortTracer& t, int base) {
+	for (long long exp = 1; t.maxKey() / exp > 0; exp *= base) {
 		t.beginStep();
-		co_yield t.message("sorting by the digit worth " + std::to_string(exp), 0);
+		co_yield t.message("sorting by the digit worth " + std::to_string(exp) +
+		                       (base == 10 ? "" : " (base " + std::to_string(base) + ")"),
+		                   0);
 		YIELD_FROM(distribute(
-		    t, 0, t.size() - 1, 10, [&t, exp](int value) { return digitOf(t.key(value), exp); },
+		    t, 0, t.size() - 1, base,
+		    [&t, exp, base](int value) { return static_cast<int>(t.key(value) / exp % base); },
 		    {1, 2, 3, 4, 5}, false));
-		if (exp > t.maxKey() / 10) {
-			break; // the next exp would overflow for very large keys
-		}
 	}
+}
+
+Generator<Event> radixLsdSort(SortTracer& t) {
+	YIELD_FROM(radixLsd(t, 10));
+	YIELD_FROM(finish(t));
+}
+
+Generator<Event> radixLsdSort2(SortTracer& t) {
+	YIELD_FROM(radixLsd(t, 2));
+	YIELD_FROM(finish(t));
+}
+
+Generator<Event> radixLsdSort16(SortTracer& t) {
+	YIELD_FROM(radixLsd(t, 16));
 	YIELD_FROM(finish(t));
 }
 
@@ -176,6 +191,43 @@ std::vector<SortAlgorithm> distributionSorts() {
 	        .maxSize = 2000,
 	        .stepUnit = "digit",
 	        .run = radixLsdSort,
+	    },
+	    {
+	        .id = "radix_lsd_2",
+	        .name = "Radix sort (LSD, base 2)",
+	        .family = "Distribution",
+	        .description = "LSD radix sort on binary digits: each pass splits the values by one bit, zeros "
+	                       "before ones, keeping their order. Ten passes for keys up to 999 (against three "
+	                       "in base 10), but only two buckets each.",
+	        .pseudocode = {"for exp = 1, 2, 4, ... (while max / exp > 0):", "  counts[0..1] = 0",
+	                       "  for each a[i]: counts[bit(a[i], exp)]++", "  prefix sums over counts",
+	                       "  for i = n-1 down to 0: aux[--counts[bit]] = a[i]", "  copy aux back to a"},
+	        .complexity = {"O(b n)", "O(b n)", "O(b n)", "O(n + 2)"},
+	        .stable = true,
+	        .inPlace = false,
+	        .usesAux = true,
+	        .usesCounts = true,
+	        .maxSize = 2000,
+	        .stepUnit = "bit",
+	        .run = radixLsdSort2,
+	    },
+	    {
+	        .id = "radix_lsd_16",
+	        .name = "Radix sort (LSD, base 16)",
+	        .family = "Distribution",
+	        .description = "LSD radix sort on hexadecimal digits: 16 buckets per pass, so keys up to 999 "
+	                       "need only three passes. Real implementations use base 256 (one byte per pass).",
+	        .pseudocode = {"for exp = 1, 16, 256, ... (while max / exp > 0):", "  counts[0..15] = 0",
+	                       "  for each a[i]: counts[hexdigit(a[i], exp)]++", "  prefix sums over counts",
+	                       "  for i = n-1 down to 0: aux[--counts[digit]] = a[i]", "  copy aux back to a"},
+	        .complexity = {"O(d n)", "O(d n)", "O(d n)", "O(n + 16)"},
+	        .stable = true,
+	        .inPlace = false,
+	        .usesAux = true,
+	        .usesCounts = true,
+	        .maxSize = 2000,
+	        .stepUnit = "digit",
+	        .run = radixLsdSort16,
 	    },
 	    {
 	        .id = "radix_msd",

@@ -45,12 +45,14 @@ Generator<Event> greedyBestFirst(GraphTracer& t, const SearchProblem& p) {
 	YIELD_FROM(noPath(t, 5));
 }
 
-Generator<Event> aStar(GraphTracer& t, const SearchProblem& p) {
+// A* with f = g + weight * h. Weight 1 is plain A*; a larger weight trusts the estimate more: fewer
+// expansions, but the path can cost up to weight times the cheapest.
+Generator<Event> weightedAStar(GraphTracer& t, const SearchProblem& p, long long weight) {
 	MinQueue open;
 	long long order = 0;
 	co_yield t.reach(p.start, -1, 0, 0);
 	long long h0 = p.space.heuristic(p.start, p.goal);
-	open.emplace(h0, h0, order++, p.start);
+	open.emplace(weight * h0, h0, order++, p.start);
 	std::vector<Arc> arcs;
 	while (!open.empty()) {
 		int u = std::get<3>(open.top());
@@ -71,11 +73,19 @@ Generator<Event> aStar(GraphTracer& t, const SearchProblem& p) {
 			if (t.markOf(arc.to) != NodeMark::Visited && g + arc.cost < t.distanceOf(arc.to)) {
 				co_yield t.reach(arc.to, u, g + arc.cost, 6);
 				long long h = p.space.heuristic(arc.to, p.goal);
-				open.emplace(g + arc.cost + h, h, order++, arc.to);
+				open.emplace(g + arc.cost + weight * h, h, order++, arc.to);
 			}
 		}
 	}
 	YIELD_FROM(noPath(t, 7));
+}
+
+Generator<Event> aStar(GraphTracer& t, const SearchProblem& p) {
+	YIELD_FROM(weightedAStar(t, p, 1));
+}
+
+Generator<Event> weightedAStar2(GraphTracer& t, const SearchProblem& p) {
+	YIELD_FROM(weightedAStar(t, p, 2));
 }
 
 // IDA*: depth-first searches with a growing bound on f = g + h. The depth-first search is iterative
@@ -198,6 +208,26 @@ std::vector<PathAlgorithm> informedSearches() {
 	        .usesHeuristic = true,
 	        .stepUnit = "expansion",
 	        .run = aStar,
+	    },
+	    {
+	        .id = "weighted_astar",
+	        .name = "Weighted A* (w = 2)",
+	        .family = "Informed (heuristic)",
+	        .description =
+	            "A* that counts the estimate twice: f = g + 2h. It heads for the goal much more "
+	            "directly and expands far fewer nodes, but gives up the guarantee: the path can cost "
+	            "up to twice the cheapest. Between A* (w = 1) and greedy best-first (w = infinity).",
+	        .pseudocode = {"g[start] = 0; open = [(2 h(start), start)]", "while open is not empty:",
+	                       "  u = pop lowest f = g + 2 h", "  if u closed: skip (outdated entry)",
+	                       "  close u; if u == goal: follow the parents back",
+	                       "  for each neighbour v, cost w:",
+	                       "    if g[u] + w < g[v]: g[v] = g[u] + w; parent[v] = u; push", "no path"},
+	        .time = "O(E log V)",
+	        .space = "O(V)",
+	        .optimality = Optimality::None, // at most twice the cheapest cost
+	        .usesHeuristic = true,
+	        .stepUnit = "expansion",
+	        .run = weightedAStar2,
 	    },
 	    {
 	        .id = "idastar",

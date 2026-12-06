@@ -330,6 +330,34 @@ void testKeyframes() {
 	check(same, "seeking through keyframes gives the replayed states");
 }
 
+// Quiz mode's gate: stepping and playing stop before every swap until the gate is opened once;
+// seeking is never held back
+void testGate() {
+	Run run("bubble", makeData(20, Distribution::Random, 3));
+	run.player.setGate([](const Event& e) { return e.type == EventType::Swap; });
+	while (run.player.stepForward()) {
+	}
+	std::size_t at = run.player.cursor();
+	check(run.player.waitingAtGate() && run.player.peek()->type == EventType::Swap,
+	      "stepping stops before the first swap");
+	check(!run.player.stepForward() && run.player.cursor() == at, "and stays there");
+	run.player.openGate();
+	check(run.player.stepForward() && run.player.cursor() == at + 1 && !run.player.waitingAtGate(),
+	      "an opened gate lets one event through");
+	run.player.play();
+	run.player.update(1000.0);
+	check(!run.player.playing() && run.player.waitingAtGate() && run.player.peek()->type == EventType::Swap,
+	      "playing stops before the next swap");
+	std::size_t before = run.player.cursor();
+	run.player.stepUnitForward();
+	check(run.player.cursor() == before, "a coarse step stops at the gate too");
+	run.player.seek(before + 50);
+	check(run.player.cursor() == before + 50, "seeking passes the gate");
+	run.player.setGate(nullptr);
+	run.player.toEnd();
+	check(run.player.atEnd() && !run.player.waitingAtGate(), "without a gate the run ends");
+}
+
 int main() {
 	testLazyPulling();
 	testSteppingAndSeeking();
@@ -340,5 +368,6 @@ int main() {
 	testBreakpoints();
 	testStepUnitsDeclared();
 	testKeyframes();
+	testGate();
 	return test::report("player_test");
 }

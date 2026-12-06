@@ -1,5 +1,6 @@
 #include "gui/app.hpp"
 
+#include "core/settings.hpp"
 #include "core/version.hpp"
 #include "gui/caption.hpp"
 #include "gui/graph_mode.hpp"
@@ -21,11 +22,40 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <chrono>
+#include <cmath>
 #include <filesystem>
 #include <format>
+#include <fstream>
 #include <initializer_list>
 
 namespace {
+
+// The step log covers at most this many steps (bogo sort never ends)
+constexpr std::size_t STEP_LOG_LIMIT = 100'000;
+// A GIF recording stops by itself after this many frames
+constexpr int MAX_RECORDED_FRAMES = 3000;
+// Recording captures at most this often (seconds): 25 frames a second
+constexpr float RECORD_INTERVAL = 0.04f;
+// How long the last frame of a GIF shows (hundredths of a second)
+constexpr int LAST_FRAME_DELAY = 150;
+
+// A path as UTF-8 text (path::string() may throw for characters outside the code page)
+std::string displayPath(const std::filesystem::path& path) {
+	std::u8string text = path.u8string();
+	return {text.begin(), text.end()};
+}
+
+// The drawing area with its border, in whole window pixels
+sf::IntRect pixelArea(sf::FloatRect area, float border, sf::Vector2u window) {
+	int left = std::max(0, static_cast<int>(std::floor(area.position.x - border)));
+	int top = std::max(0, static_cast<int>(std::floor(area.position.y - border)));
+	int right = std::min(static_cast<int>(window.x),
+	                     static_cast<int>(std::ceil(area.position.x + area.size.x + border)));
+	int bottom = std::min(static_cast<int>(window.y),
+	                      static_cast<int>(std::ceil(area.position.y + area.size.y + border)));
+	return {{left, top}, {std::max(1, right - left), std::max(1, bottom - top)}};
+}
 
 // The first font file that exists, or nullptr
 const char* firstExisting(std::initializer_list<const char*> paths) {
@@ -349,6 +379,7 @@ void App::rightPanel(float x, float height) {
 	ImVec2 corner = ImGui::GetCursorPos();
 	ImGui::BeginChild("info", ImVec2{0.f, 0.f});
 	mode().info();
+	exportSection();
 	ImGui::Dummy(ImVec2{0.f, scale::px(8.f)});
 	ImGui::EndChild();
 	ImGui::SetCursorPos({ImGui::GetContentRegionMax().x - scale::px(22.f), corner.y});
@@ -418,6 +449,7 @@ void App::applySettings(const Settings& settings) {
 }
 
 void App::quit() {
+	stopRecording();
 	if (!settingsFile_.empty() && window_.isOpen()) {
 		// Start from the file so keys of other versions survive
 		Settings settings = Settings::load(settingsFile_);
@@ -550,6 +582,31 @@ int App::run(const std::optional<Screenshot>& screenshot, const std::filesystem:
 			}
 		}
 		mode().seek(screenshot->step);
+		if (screenshot->output == Screenshot::Output::StepLog) {
+			std::string log = mode().stepLog(STEP_LOG_LIMIT);
+			if (log.empty()) {
+				return 2;
+			}
+			std::ofstream out(screenshot->file, std::ios::binary);
+			out << log;
+			return out.good() ? 0 : 1;
+		}
+		if (screenshot->output == Screenshot::Output::Gif) {
+			std::size_t first = screenshot->step;
+			std::size_t last = screenshot->lastStep;
+			if (last == 0) {
+				mode().seek(first + STEP_LOG_LIMIT); // the end of the run, or as far as that
+				last = mode().step();
+				mode().seek(first);
+			}
+			last = std::max(first, last);
+			int frames = std::max(1, screenshot->frames);
+			for (int i = 0; i < frames; i++) {
+				recordSteps_.push_back(frames == 1 ? first
+				                                   : first + (last - first) * static_cast<std::size_t>(i) /
+				                                                 static_cast<std::size_t>(frames - 1));
+			}
+		}
 		// Nobody points at a screenshot; and a bare X server (Xvfb) may have no cursors to set
 		ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
 		scaleSetting_ = screenshot->scale; // reproducible pictures: 1 unless asked for
@@ -610,13 +667,184 @@ int App::run(const std::optional<Screenshot>& screenshot, const std::filesystem:
 		window_.draw(canvas);
 		mode().draw(window_, area);
 		ImGui::SFML::Render(window_);
-		// A few frames first: ImGui lays out windows and tabs on the frames after they appear
-		if (screenshot && ++frames == 4) {
-			sf::Texture capture(window_.getSize());
-			capture.update(window_);
-			return capture.copyToImage().saveToFile(screenshot->file) ? 0 : 1;
+		if (screenshot) {
+			if (int code = headlessFrame(*screenshot, ++frames); code >= 0) {
+				return code;
+			}
+		} else {
+			recordFrame();
 		}
 		window_.display();
 	}
 	return 0;
+}
+
+int App::headlessFrame(const Screenshot& screenshot, int frame) {
+	// A few frames first: ImGui lays out windows and tabs on the frames after they appear
+	constexpr int SETTLE = 4;
+	if (frame < SETTLE) {
+		return -1;
+	}
+	sf::Vector2u size = window_.getSize();
+	if (screenshot.output == Screenshot::Output::Picture) {
+		sf::Texture picture(size);
+		picture.update(window_);
+		return picture.copyToImage().saveToFile(screenshot.file) ? 0 : 1;
+	}
+	// A GIF: one step every other frame (the drawing settles on the frame after a seek)
+	if ((frame - SETTLE) % 2 != 0) {
+		return -1;
+	}
+	auto index = static_cast<std::size_t>((frame - SETTLE) / 2);
+	if (!headlessGif_) {
+		headlessGif_ =
+		    std::make_unique<GifWriter>(screenshot.file, static_cast<int>(size.x), static_cast<int>(size.y));
+	}
+	bool last = index + 1 >= recordSteps_.size();
+	headlessGif_->addFrame(capture({{0, 0}, sf::Vector2i(size)}), last ? LAST_FRAME_DELAY : screenshot.delay);
+	if (last) {
+		return headlessGif_->finish() ? 0 : 1;
+	}
+	mode().seek(recordSteps_[index + 1]);
+	return -1;
+}
+
+std::vector<std::uint8_t> App::capture(sf::IntRect rect) {
+	if (captureTexture_.getSize() != window_.getSize() && !captureTexture_.resize(window_.getSize())) {
+		return {};
+	}
+	captureTexture_.update(window_);
+	sf::Image image = captureTexture_.copyToImage();
+	const std::uint8_t* pixels = image.getPixelsPtr();
+	auto width = static_cast<std::size_t>(image.getSize().x);
+	auto rowBytes = static_cast<std::size_t>(rect.size.x) * 4;
+	std::vector<std::uint8_t> rgba(rowBytes * static_cast<std::size_t>(rect.size.y));
+	for (int y = 0; y < rect.size.y; y++) {
+		const std::uint8_t* row = pixels + (static_cast<std::size_t>(rect.position.y + y) * width +
+		                                    static_cast<std::size_t>(rect.position.x)) *
+		                                       4;
+		std::copy_n(row, rowBytes,
+		            rgba.begin() + static_cast<std::ptrdiff_t>(static_cast<std::size_t>(y) * rowBytes));
+	}
+	return rgba;
+}
+
+std::filesystem::path App::exportFile(std::string_view extension) {
+	auto now = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+	std::string name = std::format("algoviz-{}-{:%Y%m%d-%H%M%S}", mode().exportName(), now);
+	std::filesystem::path folder = defaultExportFolder();
+	std::error_code error;
+	std::filesystem::create_directories(folder, error);
+	std::filesystem::path file = folder / std::format("{}.{}", name, extension);
+	for (int i = 2; std::filesystem::exists(file, error); i++) {
+		file = folder / std::format("{}-{}.{}", name, i, extension);
+	}
+	return file;
+}
+
+void App::saveStepLog() {
+	std::string log = mode().stepLog(STEP_LOG_LIMIT);
+	if (log.empty()) {
+		exportMessage_ = "This tab has no steps to save.";
+		return;
+	}
+	std::filesystem::path file = exportFile("txt");
+	std::ofstream out(file, std::ios::binary);
+	out << log;
+	exportMessage_ = out.good() ? std::format("Saved the step log to {}", displayPath(file))
+	                            : std::format("Could not write {}", displayPath(file));
+}
+
+void App::startRecording() {
+	sf::IntRect area = pixelArea(canvasArea(), scale::px(8.f), window_.getSize());
+	std::filesystem::path file = exportFile("gif");
+	auto gif = std::make_unique<GifWriter>(file, area.size.x, area.size.y);
+	if (!gif->ok()) {
+		exportMessage_ = std::format("Could not write {}", displayPath(file));
+		return;
+	}
+	Recording& recording = recording_.emplace();
+	recording.gif = std::move(gif);
+	recording.file = file;
+	recording.area = area;
+	exportMessage_.clear();
+}
+
+void App::stopRecording() {
+	if (!recording_) {
+		return;
+	}
+	Recording& recording = *recording_;
+	if (!recording.pending.empty()) {
+		recording.gif->addFrame(recording.pending, LAST_FRAME_DELAY);
+	}
+	int frames = recording.gif->frames();
+	bool written = recording.gif->finish();
+	std::error_code error;
+	auto bytes = std::filesystem::file_size(recording.file, error);
+	exportMessage_ = written ? std::format("Saved {} frames ({} KB) to {}", frames, bytes / 1024,
+	                                       displayPath(recording.file))
+	                         : std::format("Could not write {}", displayPath(recording.file));
+	recording_.reset();
+}
+
+void App::recordFrame() {
+	if (!recording_) {
+		return;
+	}
+	Recording& recording = *recording_;
+	float now = recording.clock.getElapsedTime().asSeconds();
+	if (recording.lastCapture >= 0.f && now - recording.lastCapture < RECORD_INTERVAL) {
+		return;
+	}
+	if (pixelArea(canvasArea(), scale::px(8.f), window_.getSize()) != recording.area) {
+		stopRecording();
+		exportMessage_ += " (the drawing area changed size, so the recording stopped)";
+		return;
+	}
+	recording.lastCapture = now;
+	std::vector<std::uint8_t> pixels = capture(recording.area);
+	if (pixels == recording.pending) {
+		return; // nothing moved: the pending frame shows longer
+	}
+	if (!recording.pending.empty()) {
+		int delay = static_cast<int>(std::lround((now - recording.pendingSince) * 100.f));
+		recording.gif->addFrame(recording.pending, std::max(2, delay));
+	}
+	recording.pending = std::move(pixels);
+	recording.pendingSince = now;
+	if (recording.gif->frames() + 1 >= MAX_RECORDED_FRAMES) {
+		stopRecording();
+	}
+}
+
+void App::exportSection() {
+	ui::section("Export");
+	float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2.f;
+	if (ImGui::Button("Save step log", {half, 0.f})) {
+		saveStepLog();
+	}
+	ImGui::SetItemTooltip("Every step of the run in words, as a text file");
+	ImGui::SameLine();
+	if (recording_) {
+		ImGui::PushStyleColor(ImGuiCol_Button, ImVec4{0.62f, 0.2f, 0.22f, 1.f});
+		std::string label = std::format("Stop: {} frames###record", recording_->gif->frames());
+		if (ImGui::Button(label.c_str(), {half, 0.f})) {
+			stopRecording();
+		}
+		ImGui::PopStyleColor();
+		ImGui::SetItemTooltip("Saves the GIF");
+	} else {
+		if (ImGui::Button("Record GIF###record", {half, 0.f})) {
+			startRecording();
+		}
+		ImGui::SetItemTooltip("Records the drawing area while you play, step or edit; click again to save");
+	}
+	if (!exportMessage_.empty()) {
+		ImGui::PushStyleColor(ImGuiCol_Text, ui::MUTED);
+		ImGui::TextWrapped("%s", exportMessage_.c_str());
+		ImGui::PopStyleColor();
+	} else {
+		ImGui::TextDisabled("Saved in %s", displayPath(defaultExportFolder()).c_str());
+	}
 }

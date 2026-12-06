@@ -58,10 +58,13 @@ private:
 	// Distances: steps for BFS/DFS/bidirectional BFS, cost / 10 otherwise
 	std::string formatDistance(long long distance) const;
 	std::string cellName(int cell) const;
+	std::string_view algorithmId() const override { return algorithm().id; }
+	std::string_view algorithmName() const override { return algorithm().name; }
 	const std::vector<std::string_view>& pseudocode() const override { return algorithm().pseudocode; }
 	std::string_view stepUnit() const override { return algorithm().stepUnit; }
 	const std::vector<CallSignature>& callSignatures() const override { return algorithm().calls; }
 	std::string nodeName(int node) const override { return cellName(node); }
+	std::string describe(const Event& event) const override;
 	Caption captionFor(const Event* event) const override;
 	// "g = 8.4   h = 6.0   f = 14.4" (or steps / distance) for a node of the current run
 	std::string numbersFor(int cell, long long distance) const;

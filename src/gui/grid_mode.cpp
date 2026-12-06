@@ -560,6 +560,15 @@ Caption GridMode::captionFor(const Event* event) const {
 	}
 }
 
+// Quiz questions: which cell is expanded next
+std::string GridMode::describe(const Event& event) const {
+	if (event.type == EventType::Mark && (event.value == static_cast<long long>(NodeMark::Visited) ||
+	                                      event.value == static_cast<long long>(NodeMark::VisitedB))) {
+		return "expand " + cellName(event.a);
+	}
+	return {};
+}
+
 void GridMode::info() {
 	if (view_ == View::Race) {
 		race_.info();

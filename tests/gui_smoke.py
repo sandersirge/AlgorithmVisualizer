@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """GUI smoke test: starts the app once per tab with --screenshot and checks that each picture shows
-something (not a blank or single-colour window). Needs a display; on Linux CI run it under xvfb-run:
+something (not a blank or single-colour window), then saves a step log and a GIF recording. Needs a
+display; on Linux CI run it under xvfb-run:
 
     xvfb-run -a python3 tests/gui_smoke.py build/bin/algoviz [output folder]
 
@@ -30,6 +31,18 @@ CASES = [
     ("call-stack-tarjan", ["--mode", "2", "--algorithm", "tarjan", "--step", "25"]),
     ("call-stack-idastar", ["--mode", "1", "--algorithm", "idastar", "--step", "400"]),
     ("graph-path-query", ["--mode", "2", "--preset", "3", "--algorithm", "floyd_warshall", "--option", "query=E,J", "--step", "200"]),
+    ("sort-introsort", ["--mode", "0", "--algorithm", "intro", "--step", "80"]),
+    ("sort-dual-pivot", ["--mode", "0", "--algorithm", "dual_pivot_quick", "--step", "60"]),
+    ("grid-wilson-bidijkstra", ["--mode", "1", "--preset", "4", "--algorithm", "bidijkstra", "--step", "500"]),
+    ("grid-sidewinder-weighted-astar", ["--mode", "1", "--preset", "7", "--algorithm", "weighted_astar", "--step", "200"]),
+    ("quiz-sort", ["--mode", "0", "--algorithm", "insertion", "--option", "quiz=on", "--step", "30"]),
+    ("quiz-graph", ["--mode", "2", "--algorithm", "kruskal", "--option", "quiz=on", "--step", "10"]),
+]
+
+# Exports: (name, output option, extra arguments)
+EXPORTS = [
+    ("step-log", "--step-log", ["--mode", "0", "--algorithm", "merge"]),
+    ("recording", "--record", ["--mode", "1", "--algorithm", "astar", "--hide", "both", "--frames", "8"]),
 ]
 
 MIN_COLOURS = 64          # anti-aliased text and shapes give hundreds
@@ -96,6 +109,23 @@ def check_picture(path):
     return problems
 
 
+def check_export(path, option):
+    """Returns a list of problems with a step log or a GIF recording."""
+    with open(path, "rb") as f:
+        data = f.read()
+    if option == "--step-log":
+        lines = data.decode("utf-8").splitlines()
+        if len(lines) < 20 or not lines[-1].startswith("(the run ends after"):
+            return [f"a step log of {len(lines)} lines without its last line"]
+        return []
+    frames = data.count(b"\x21\xf9\x04")  # one graphic control extension per frame (a rough count)
+    if data[:6] != b"GIF89a" or data[-1:] != b"\x3b":
+        return ["not a complete GIF file"]
+    if frames < 2:
+        return [f"only {frames} frames"]
+    return []
+
+
 def main():
     if len(sys.argv) < 2:
         print(__doc__)
@@ -126,7 +156,19 @@ def main():
             failed += 1
         else:
             print(f"ok     {name}  ({picture})")
-    print(f"gui_smoke: {len(CASES) + 1 - failed} / {len(CASES) + 1} passed")
+    for name, option, arguments in EXPORTS:
+        target = os.path.join(folder, name + (".txt" if option == "--step-log" else ".gif"))
+        if os.path.exists(target):
+            os.remove(target)
+        result = subprocess.run([app, option, target, *arguments], capture_output=True, text=True, timeout=300)
+        problems = [f"exit code {result.returncode}"] if result.returncode != 0 or not os.path.exists(target)             else check_export(target, option)
+        if problems:
+            print(f"FAILED {name}: " + "; ".join(problems))
+            failed += 1
+        else:
+            print(f"ok     {name}  ({target})")
+    total = len(CASES) + len(EXPORTS) + 1
+    print(f"gui_smoke: {total - failed} / {total} passed")
     return 1 if failed else 0
 
 

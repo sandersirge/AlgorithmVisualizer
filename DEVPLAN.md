@@ -6,7 +6,7 @@ item says what to do, why, roughly how big it is (**S** = an evening, **M** = a 
 
 ## Progress
 
-Items marked **done** below are released: phase 1 in v1.1.0, 2.1, 2.2, 2.4 and 2.5 in v1.2.0. Notes:
+Items marked **done** below are released: phase 1 in v1.1.0, 2.1, 2.2, 2.4 and 2.5 in v1.2.0 (2.9 after it). Notes:
 
 - 1.2: `cppcoreguidelines-avoid-reference-coroutine-parameters` is *not* enabled. Every algorithm
   takes its long-lived tracer (and graph or problem) by reference, so the check would flag ~60
@@ -66,7 +66,7 @@ Features that help a learner follow what happens, not just watch it.
 | 2.6 | **Sound** (optional): a tone per compare/write, pitch = value | A well-loved feature of sorting visualizers; makes patterns audible | M | SFML Audio (`SFML_BUILD_AUDIO ON`), a synthesizer of short sine buffers |
 | 2.7 | **Quiz mode**: pause before a step and ask "which two indices are compared next?" / "which cell is visited next?" | Active recall instead of passive watching | M | uses the recorded history: the next event is the answer |
 | 2.8 | **Real code view**: show the C++ (or Python) implementation next to the pseudocode, with the same line highlighted | Bridges pseudocode and code students write | M | per-algorithm source snippets with a line map in the registries |
-| 2.9 | **Floyd-Warshall next-hop matrix and path query**: click a matrix cell to show its shortest path on the graph | The matrix gives distances but not the routes | S | a second matrix in `GraphState`, click handling in `matrixTable()` |
+| 2.9 | **done** **Floyd-Warshall next-hop matrix and path query**: click a matrix cell to show its shortest path on the graph | The matrix gives distances but not the routes | S | a second matrix in `GraphState`, click handling in `matrixTable()` |
 | 2.10 | **Export**: GIF/MP4 of a run (frames via the existing screenshot path) and a text log of all steps | Useful for slides, reports and sharing | M | `--record` option, `sf::Texture::copyToImage` per frame, an encoder (gif.h) |
 
 ## Phase 3 (v1.3): more algorithms

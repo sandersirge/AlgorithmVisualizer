@@ -40,6 +40,8 @@ struct GraphState {
 	std::vector<EdgeMark> edgeMarks;
 	int matrixSize = 0;
 	std::vector<long long> matrix; // row-major, matrixSize x matrixSize
+	// The first step of the best known path from row to column (-1 = none yet), for path queries
+	std::vector<int> next;
 
 	long long visited = 0;  // Mark events to Visited / VisitedB
 	long long reached = 0;  // Reach events (discoveries and distance improvements)
@@ -53,8 +55,16 @@ struct GraphState {
 		              static_cast<size_t>(column)];
 	}
 
+	int nextAt(int row, int column) const {
+		return next[static_cast<size_t>(row) * static_cast<size_t>(matrixSize) + static_cast<size_t>(column)];
+	}
+
 	bool operator==(const GraphState&) const = default;
 };
+
+// The best known path from `from` to `to` in an all-pairs state, by following the next-hop matrix:
+// from, ..., to. Empty when there is none (yet), or when the hops loop (a negative cycle).
+std::vector<int> matrixPath(const GraphState& state, int from, int to);
 
 void apply(GraphState& state, const Event& event);
 void undo(GraphState& state, const Event& event);

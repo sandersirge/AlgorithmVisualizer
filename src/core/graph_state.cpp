@@ -14,9 +14,9 @@ NodeMark newMarkOf(const Event& event) {
 	return static_cast<NodeMark>(event.flags >> 4);
 }
 
-long long& cell(GraphState& state, const Event& event) {
-	return state.matrix[static_cast<size_t>(event.a) * static_cast<size_t>(state.matrixSize) +
-	                    static_cast<size_t>(event.b)];
+size_t cellIndex(const GraphState& state, const Event& event) {
+	return static_cast<size_t>(event.a) * static_cast<size_t>(state.matrixSize) +
+	       static_cast<size_t>(event.b);
 }
 
 } // namespace
@@ -33,6 +33,7 @@ GraphState GraphState::initial(int nodes, int edges, bool matrix) {
 	if (matrix) {
 		state.matrixSize = nodes;
 		state.matrix.assign(n * n, INF_DISTANCE);
+		state.next.assign(n * n, -1);
 	}
 	return state;
 }
@@ -57,7 +58,8 @@ void apply(GraphState& state, const Event& event) {
 		state.accepted += static_cast<EdgeMark>(event.value) == EdgeMark::Tree;
 		break;
 	case EventType::MatrixSet:
-		cell(state, event) = event.value;
+		state.matrix[cellIndex(state, event)] = event.value;
+		state.next[cellIndex(state, event)] = event.c;
 		state.matrixWrites++;
 		break;
 	case EventType::NodeLabel:
@@ -89,7 +91,8 @@ void undo(GraphState& state, const Event& event) {
 		state.accepted -= static_cast<EdgeMark>(event.value) == EdgeMark::Tree;
 		break;
 	case EventType::MatrixSet:
-		cell(state, event) = event.old;
+		state.matrix[cellIndex(state, event)] = event.old;
+		state.next[cellIndex(state, event)] = static_cast<int>(event.flags) - 1;
 		state.matrixWrites--;
 		break;
 	case EventType::NodeLabel:
@@ -101,4 +104,20 @@ void undo(GraphState& state, const Event& event) {
 	default:
 		break;
 	}
+}
+
+std::vector<int> matrixPath(const GraphState& state, int from, int to) {
+	int n = state.matrixSize;
+	if (from < 0 || to < 0 || from >= n || to >= n || state.matrixAt(from, to) >= INF_DISTANCE) {
+		return {};
+	}
+	std::vector<int> path{from};
+	for (int at = from; at != to;) {
+		at = state.nextAt(at, to);
+		if (at < 0 || static_cast<int>(path.size()) > n) {
+			return {}; // no hop recorded, or the hops go round in a circle
+		}
+		path.push_back(at);
+	}
+	return path;
 }

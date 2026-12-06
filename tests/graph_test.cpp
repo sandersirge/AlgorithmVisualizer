@@ -314,6 +314,43 @@ void testAllPairs() {
 				}
 			}
 			check(same, name + ": matrix = Bellman-Ford from every node");
+			// The next-hop matrix gives a real path for every entry, and its cost is the entry
+			bool pathsOk = true;
+			for (int from = 0; from < g.nodeCount(); from++) {
+				for (int to = 0; to < g.nodeCount(); to++) {
+					std::vector<int> path = matrixPath(tracer->state(), from, to);
+					long long distance = tracer->matrixAt(from, to);
+					if (distance >= INF_DISTANCE) {
+						pathsOk = pathsOk && path.empty();
+						continue;
+					}
+					pathsOk = pathsOk && !path.empty() && path.front() == from && path.back() == to &&
+					          pathCost(g, path) == distance;
+				}
+			}
+			check(pathsOk, name + ": every matrix entry has a path of exactly that cost");
+
+			// While Floyd-Warshall runs, the next hops agree with the distances at the end of every round
+			// (within a round, rows updated later still point the old way; Johnson fills whole rows one
+			// source at a time, so its routes are complete only at the end)
+			if (id == "floyd_warshall") {
+				GraphTracer replay(g.nodeCount(), g.edgeCount(), true);
+				bool roundsOk = true;
+				for (const Event& event : algorithm.run(replay, g)) {
+					bool roundEnds = event.type == EventType::Mark &&
+					                 static_cast<NodeMark>(event.value) == NodeMark::Visited;
+					for (int from = 0; roundEnds && from < g.nodeCount(); from++) {
+						for (int to = 0; to < g.nodeCount(); to++) {
+							long long distance = replay.matrixAt(from, to);
+							std::vector<int> path = matrixPath(replay.state(), from, to);
+							roundsOk = roundsOk && (distance >= INF_DISTANCE
+							                            ? path.empty()
+							                            : !path.empty() && pathCost(g, path) == distance);
+						}
+					}
+				}
+				check(roundsOk, name + ": after every round each entry's path costs exactly the entry");
+			}
 		}
 		check(cycles >= 20,
 		      std::format("{}: {} of 300 rounds had a negative cycle (want at least 20)", id, cycles));

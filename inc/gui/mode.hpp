@@ -35,6 +35,8 @@ public:
 	// Switches what the tab shows ("benchmark" for the sorting tab's chart; used by --screenshot).
 	// Returns false if the mode has no such view.
 	virtual bool selectView(std::string_view /*view*/) { return false; }
+	// A tab-specific setting by name (used by --screenshot --option name=value). False if unknown.
+	virtual bool setOption(std::string_view /*name*/, std::string_view /*value*/) { return false; }
 	// Generates the input from a preset (graph presets, grid mazes) by index (used by --screenshot)
 	virtual bool selectPreset(int /*index*/) { return false; }
 	virtual void mouseEvent(const sf::Event& /*event*/, sf::Vector2f /*mouse*/, sf::FloatRect /*area*/) {}

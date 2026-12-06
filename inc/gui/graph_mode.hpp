@@ -72,6 +72,11 @@ private:
 	Caption captionFor(const Event* event) const override;
 	std::string nodeValues(int node) const;
 	void matrixTable();
+	// The path of the clicked matrix cell, by the next-hop matrix (empty: none, or not known yet)
+	std::vector<int> queryPath() const;
+	// The text above the matrix: how to query, or the queried path and its cost
+	void queryText();
+	bool setOption(std::string_view name, std::string_view value) override;
 	void popups();
 
 	Graph graph_;
@@ -92,6 +97,8 @@ private:
 	int hoverEdge_ = -1;
 	int popupNode_ = -1;
 	int popupEdge_ = -1;
+	int queryFrom_ = -1; // the clicked distance matrix cell (row, column), -1 = none
+	int queryTo_ = -1;
 	bool openNodePopup_ = false;
 	bool openEdgePopup_ = false;
 	sf::FloatRect lastArea_;

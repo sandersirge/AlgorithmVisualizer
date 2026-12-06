@@ -13,14 +13,14 @@ namespace {
 Generator<Event> floydWarshall(GraphTracer& t, const Graph& g) {
 	int n = g.nodeCount();
 	for (int i = 0; i < n; i++) {
-		co_yield t.setMatrix(i, i, 0, 0);
+		co_yield t.setMatrix(i, i, 0, i, 0);
 	}
 	std::vector<Arc> arcs;
 	for (int u = 0; u < n; u++) {
 		g.neighbors(u, arcs);
 		for (const Arc& arc : arcs) {
 			if (arc.cost < t.matrixAt(u, arc.to)) {
-				co_yield t.setMatrix(u, arc.to, arc.cost, 0);
+				co_yield t.setMatrix(u, arc.to, arc.cost, arc.to, 0);
 			}
 		}
 	}
@@ -36,7 +36,7 @@ Generator<Event> floydWarshall(GraphTracer& t, const Graph& g) {
 			for (int j = 0; j < n; j++) {
 				long long kj = t.matrixAt(k, j);
 				if (kj < INF_DISTANCE && ik + kj < t.matrixAt(i, j)) {
-					co_yield t.setMatrix(i, j, ik + kj, 3);
+					co_yield t.setMatrix(i, j, ik + kj, t.state().nextAt(i, k), 3);
 				}
 			}
 		}
@@ -89,6 +89,7 @@ Generator<Event> johnson(GraphTracer& t, const Graph& g) {
 		t.beginStep();
 		co_yield t.mark(s, NodeMark::Frontier, 3);
 		std::vector<long long> dist(static_cast<size_t>(n), INF_DISTANCE);
+		std::vector<int> parent(static_cast<size_t>(n), -1);
 		using Entry = std::pair<long long, int>;
 		std::priority_queue<Entry, std::vector<Entry>, std::greater<>> queue;
 		dist[static_cast<size_t>(s)] = 0;
@@ -104,13 +105,20 @@ Generator<Event> johnson(GraphTracer& t, const Graph& g) {
 				long long reweighted = arc.cost + t.labelOf(u) - t.labelOf(arc.to);
 				if (d + reweighted < dist[static_cast<size_t>(arc.to)]) {
 					dist[static_cast<size_t>(arc.to)] = d + reweighted;
+					parent[static_cast<size_t>(arc.to)] = u;
 					queue.emplace(d + reweighted, arc.to);
 				}
 			}
 		}
 		for (int v = 0; v < n; v++) {
 			if (dist[static_cast<size_t>(v)] < INF_DISTANCE) {
-				co_yield t.setMatrix(s, v, dist[static_cast<size_t>(v)] - t.labelOf(s) + t.labelOf(v), 4);
+				// The next hop: walk the Dijkstra tree back from v to the node right after s
+				int hop = v;
+				while (hop != s && parent[static_cast<size_t>(hop)] != s) {
+					hop = parent[static_cast<size_t>(hop)];
+				}
+				co_yield t.setMatrix(s, v, dist[static_cast<size_t>(v)] - t.labelOf(s) + t.labelOf(v), hop,
+				                     4);
 			}
 		}
 		co_yield t.mark(s, NodeMark::Visited, 3);

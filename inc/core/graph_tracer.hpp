@@ -33,7 +33,8 @@ public:
 	Event reach(int node, int parent, long long distance, int line, NodeMark mark = NodeMark::Frontier);
 	Event mark(int node, NodeMark mark, int line);
 	Event markEdge(int edge, EdgeMark mark, int line);
-	Event setMatrix(int row, int column, long long value, int line);
+	// Distance matrix entry and the first step (next hop) of the path it belongs to
+	Event setMatrix(int row, int column, long long value, int next, int line);
 	Event label(int node, long long value, int line);
 	Event group(int node, int group, int line);
 	Event message(std::string text, int line = -1);

@@ -42,13 +42,16 @@ Event GraphTracer::markEdge(int edge, EdgeMark mark, int line) {
 	               .old = static_cast<long long>(state_.edgeMarks[static_cast<size_t>(edge)])});
 }
 
-Event GraphTracer::setMatrix(int row, int column, long long value, int line) {
+Event GraphTracer::setMatrix(int row, int column, long long value, int next, int line) {
+	int oldNext = state_.nextAt(row, column);
 	return record({.type = EventType::MatrixSet,
+	               .flags = static_cast<std::uint8_t>(oldNext + 1),
 	               .a = row,
 	               .b = column,
 	               .line = line,
 	               .value = value,
-	               .old = state_.matrixAt(row, column)});
+	               .old = state_.matrixAt(row, column),
+	               .c = next});
 }
 
 Event GraphTracer::label(int node, long long value, int line) {

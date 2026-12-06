@@ -27,6 +27,7 @@ CASES = [
     ("benchmark", ["--mode", "0", "--view", "benchmark", "--algorithm", "merge"]),
     ("race", ["--mode", "0", "--view", "race", "--step", "150"]),
     ("grid-race", ["--mode", "1", "--view", "race", "--step", "120"]),
+    ("graph-path-query", ["--mode", "2", "--preset", "3", "--algorithm", "floyd_warshall", "--option", "query=E,J", "--step", "200"]),
 ]
 
 MIN_COLOURS = 64          # anti-aliased text and shapes give hundreds

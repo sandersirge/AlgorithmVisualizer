@@ -630,6 +630,62 @@ std::string GraphMode::nodeValues(int node) const {
 	return text;
 }
 
+bool GraphMode::setOption(std::string_view name, std::string_view value) {
+	// query=B,D: the distance matrix entry from B to D (node names A..Z)
+	if (name != "query" || value.size() != 3 || value[1] != ',') {
+		return false;
+	}
+	queryFrom_ = value[0] - 'A';
+	queryTo_ = value[2] - 'A';
+	return true;
+}
+
+std::vector<int> GraphMode::queryPath() const {
+	const GraphState& state = player_.state();
+	if (queryFrom_ < 0 || queryFrom_ >= state.matrixSize || queryTo_ < 0 || queryTo_ >= state.matrixSize) {
+		return {};
+	}
+	return matrixPath(state, queryFrom_, queryTo_);
+}
+
+void GraphMode::queryText() {
+	const GraphState& state = player_.state();
+	if (queryFrom_ < 0 || queryFrom_ >= state.matrixSize || queryTo_ < 0 || queryTo_ >= state.matrixSize) {
+		ImGui::TextDisabled("Click an entry to see its path on the graph.");
+		return;
+	}
+	std::string pair = std::format("{} \u2192 {}", Graph::nodeName(queryFrom_), Graph::nodeName(queryTo_));
+	long long distance = state.matrixAt(queryFrom_, queryTo_);
+	std::vector<int> path = queryPath();
+	ImGui::PushTextWrapPos(0.f);
+	if (distance >= INF_DISTANCE) {
+		ImGui::TextColored(ui::MUTED, "%s: no path known (yet)", pair.c_str());
+	} else if (path.empty()) {
+		ImGui::TextColored(ui::MUTED, "%s: distance %lld; the route is not complete yet", pair.c_str(),
+		                   distance);
+		ImGui::TextDisabled("Its next hops are in rows that are not filled in yet.");
+	} else {
+		std::string route;
+		for (int node : path) {
+			route += (route.empty() ? "" : " \u2192 ") + Graph::nodeName(node);
+		}
+		long long cost = 0;
+		for (std::size_t i = 1; i < path.size(); i++) {
+			int e = runGraph_->findEdge(path[i - 1], path[i]);
+			cost += e >= 0 ? runGraph_->edges()[static_cast<size_t>(e)].weight : 0;
+		}
+		ImGui::TextColored(ImVec4{0.98f, 0.84f, 0.31f, 1.f}, "%s", route.c_str());
+		ImGui::SameLine();
+		ImGui::TextColored(ui::MUTED, "cost %lld", cost);
+		if (cost != distance) {
+			ImGui::TextDisabled("The next hops of this round are still being updated: the route settles "
+			                    "(cost %lld) when the round ends.",
+			                    distance);
+		}
+	}
+	ImGui::PopTextWrapPos();
+}
+
 void GraphMode::matrixTable() {
 	const GraphState& state = player_.state();
 	int n = state.matrixSize;
@@ -637,6 +693,7 @@ void GraphMode::matrixTable() {
 		return;
 	}
 	ui::section("Distance matrix (row = from)");
+	queryText();
 	const Event* current = player_.current();
 	int k = -1;
 	for (int v = 0; v < n; v++) {
@@ -669,11 +726,18 @@ void GraphMode::matrixTable() {
 					ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, toU32(theme::FRONTIER, 45));
 				}
 				long long value = state.matrixAt(r, c);
-				if (value >= INF_DISTANCE) {
-					ImGui::TextDisabled("∞");
-				} else {
-					ImGui::Text("%lld", value);
+				// A click shows (or hides) this entry's path on the graph
+				std::string text = value >= INF_DISTANCE ? std::string("∞") : std::to_string(value);
+				bool queried = r == queryFrom_ && c == queryTo_;
+				ImGui::PushID(r * n + c);
+				ImGui::PushStyleColor(ImGuiCol_Text,
+				                      value >= INF_DISTANCE ? ui::MUTED : ImVec4{0.9f, 0.91f, 0.95f, 1.f});
+				if (ImGui::Selectable(text.c_str(), queried)) {
+					queryFrom_ = queried ? -1 : r;
+					queryTo_ = queried ? -1 : c;
 				}
+				ImGui::PopStyleColor();
+				ImGui::PopID();
 			}
 		}
 		ImGui::EndTable();
@@ -777,6 +841,15 @@ void GraphMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 			edgeWidth[static_cast<size_t>(e)] = onPath ? 6.f : 3.5f;
 		}
 	}
+	// The clicked matrix entry's path, in the path colour
+	std::vector<int> query = queryPath();
+	for (std::size_t i = 1; i < query.size(); i++) {
+		int e = runGraph_->findEdge(query[i - 1], query[i]);
+		if (e >= 0) {
+			edgeColor[static_cast<size_t>(e)] = theme::PATH;
+			edgeWidth[static_cast<size_t>(e)] = 7.f;
+		}
+	}
 	int currentEdge = -1;
 	if (current && current->type == EventType::EdgeMark) {
 		currentEdge = current->a;
@@ -874,6 +947,9 @@ void GraphMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 		if (isCurrent) {
 			circle.setOutlineColor(theme::CURRENT);
 			circle.setOutlineThickness(px(4.f));
+		} else if (std::ranges::find(query, v) != query.end()) {
+			circle.setOutlineColor(theme::PATH);
+			circle.setOutlineThickness(px(3.5f));
 		} else if (endpoint && v == graph_.start()) {
 			circle.setOutlineColor(theme::START);
 			circle.setOutlineThickness(px(3.5f));

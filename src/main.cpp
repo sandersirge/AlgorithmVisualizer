@@ -52,7 +52,9 @@ Screenshots (the window opens, renders a few frames, saves the picture and close
   --screenshot FILE       save a PNG of the window to FILE
   --mode M                tab: 0 sorting, 1 grid, 2 graph
   --algorithm ID          algorithm id, e.g. merge, astar, floyd_warshall
-  --view V                sorting tab: animation, race, or benchmark (measures, then shows the chart)
+  --view V                sorting tab: animation, race, or benchmark (measures, then shows the chart);
+                          grid tab: animation or race
+  --option NAME=VALUE     a tab setting, e.g. query=A,J (graph tab: the distance matrix entry A to J)
   --preset P              grid maze or graph preset by index
   --hide left|right|both  collapse side panels
   --step N                jump to playback step N
@@ -96,6 +98,11 @@ int main(int argc, char* argv[]) {
 			options.algorithm = value;
 		} else if (option == "--view") {
 			options.view = value;
+		} else if (option == "--option") {
+			std::size_t equals = value.find('=');
+			options.options.emplace_back(value.substr(0, equals), equals == std::string::npos
+			                                                          ? std::string{}
+			                                                          : value.substr(equals + 1));
 		} else if (option == "--preset") {
 			options.preset = std::atoi(value.c_str());
 		} else if (option == "--hide") {

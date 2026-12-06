@@ -20,7 +20,8 @@ enum class EventType : std::uint8_t {
 	           // old = previous distance, c = previous parent
 	Mark,      // node a gets mark value (NodeMark); old = previous mark
 	EdgeMark,  // edge a gets mark value (EdgeMark); old = previous mark
-	MatrixSet, // distance matrix [a][b] = value; old = previous value (all-pairs algorithms)
+	MatrixSet, // distance matrix [a][b] = value, next hop [a][b] = c; old = previous value,
+	           // flags = previous next hop + 1 (all-pairs algorithms; graphs have at most 26 nodes)
 	NodeLabel, // node a shows the number value (in-degree, low-link, potential); old = previous
 	NodeGroup, // node a belongs to group value (component colour); old = previous group
 	// Any algorithm

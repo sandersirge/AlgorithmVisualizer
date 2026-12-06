@@ -105,6 +105,11 @@ mesh, DAG, negative weights (no negative cycle), a negative cycle, two component
 | Minimum spanning tree | **Prim**, **Kruskal**, **Borůvka** (component colours, candidate/tree/dropped edges) |
 | Directed graphs | **topological sort** (Kahn, in-degrees on the nodes), **Tarjan SCC** (index/low-link, component colours) |
 
+**Path query:** in Floyd-Warshall and Johnson, click a distance matrix entry to see its path drawn
+on the graph, with the route and its cost. The algorithms keep a next-hop matrix next to the
+distances (the first step of each best known path), so this also works while they run: Floyd-Warshall
+shows the best route known so far, and says when a route is still being updated within a round.
+
 On graphs A* uses the straight-line distance times the smallest weight per length of any edge, so
 its estimate never overestimates.
 

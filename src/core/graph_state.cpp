@@ -68,6 +68,10 @@ void apply(GraphState& state, const Event& event) {
 	case EventType::NodeGroup:
 		state.group[i] = static_cast<int>(event.value);
 		break;
+	case EventType::Call:
+	case EventType::Return:
+		applyFrame(state.frames, state.calls, event);
+		break;
 	default:
 		break;
 	}
@@ -100,6 +104,10 @@ void undo(GraphState& state, const Event& event) {
 		break;
 	case EventType::NodeGroup:
 		state.group[i] = static_cast<int>(event.old);
+		break;
+	case EventType::Call:
+	case EventType::Return:
+		undoFrame(state.frames, state.calls, event);
 		break;
 	default:
 		break;

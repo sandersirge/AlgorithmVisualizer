@@ -1,0 +1,197 @@
+// The graph tab's editor: hit testing, mouse editing and the node and edge popups
+#include "gui/graph_mode.hpp"
+
+#include "graph_mode_shared.hpp"
+
+#include "core/random.hpp"
+#include "gui/playback.hpp"
+#include "gui/scale.hpp"
+#include "gui/theme.hpp"
+#include "gui/ui.hpp"
+
+#include <SFML/Graphics/CircleShape.hpp>
+#include <SFML/Graphics/VertexArray.hpp>
+#include <imgui.h>
+
+#include <algorithm>
+#include <cmath>
+#include <format>
+
+using namespace graph_view;
+
+sf::FloatRect GraphMode::graphArea(sf::FloatRect area) {
+	float m = margin();
+	return {{area.position.x + m, area.position.y + caption::height() + m / 2.f},
+	        {area.size.x - 2 * m, area.size.y - caption::height() - 1.5f * m}};
+}
+
+sf::Vector2f GraphMode::positionOf(int node, sf::FloatRect area) const {
+	sf::FloatRect box = graphArea(area);
+	const GraphNode& n = graph_.nodes()[static_cast<size_t>(node)];
+	return {box.position.x + n.x * box.size.x, box.position.y + n.y * box.size.y};
+}
+
+std::optional<int> GraphMode::nodeAt(sf::Vector2f point, sf::FloatRect area) const {
+	for (int node = graph_.nodeCount() - 1; node >= 0; node--) {
+		sf::Vector2f p = positionOf(node, area);
+		if (std::hypot(point.x - p.x, point.y - p.y) <= nodeRadius() + px(3.f)) {
+			return node;
+		}
+	}
+	return std::nullopt;
+}
+
+std::optional<int> GraphMode::edgeAt(sf::Vector2f point, sf::FloatRect area) const {
+	int best = -1;
+	float bestDistance = px(7.f);
+	for (int e = 0; e < graph_.edgeCount(); e++) {
+		const GraphEdge& edge = graph_.edges()[static_cast<size_t>(e)];
+		float d = distanceToSegment(point, positionOf(edge.from, area), positionOf(edge.to, area));
+		if (d < bestDistance) {
+			bestDistance = d;
+			best = e;
+		}
+	}
+	return best == -1 ? std::nullopt : std::optional<int>{best};
+}
+
+int GraphMode::edgeBetween(int u, int v) const {
+	int e = runGraph_->findEdge(u, v);
+	return e != -1 ? e : runGraph_->findEdge(v, u);
+}
+
+std::string GraphMode::edgeName(int edge) const {
+	const GraphEdge& e = runGraph_->edges()[static_cast<size_t>(edge)];
+	return std::format("{}{}{} ({})", Graph::nodeName(e.from), runGraph_->directed() ? "→" : "–",
+	                   Graph::nodeName(e.to), e.weight);
+}
+
+void GraphMode::mouseEvent(const sf::Event& event, sf::Vector2f mouse, sf::FloatRect area) {
+	mouse_ = mouse;
+	lastArea_ = area;
+	if (const auto* pressed = event.getIf<sf::Event::MouseButtonPressed>()) {
+		if (dragNode_ != -1 || edgeFrom_ != -1) {
+			return; // one thing at a time
+		}
+		auto node = nodeAt(mouse, area);
+		if (pressed->button == sf::Mouse::Button::Left) {
+			if (node) {
+				dragNode_ = *node;
+				dragged_ = false;
+			} else if (auto edge = edgeAt(mouse, area)) {
+				popupEdge_ = *edge;
+				openEdgePopup_ = true;
+			} else if (graphArea(area).contains(mouse)) {
+				sf::FloatRect box = graphArea(area);
+				graph_.addNode((mouse.x - box.position.x) / box.size.x,
+				               (mouse.y - box.position.y) / box.size.y);
+				restartRun();
+			}
+		} else if (pressed->button == sf::Mouse::Button::Right) {
+			if (node) {
+				edgeFrom_ = *node;
+			} else if (auto edge = edgeAt(mouse, area)) {
+				popupEdge_ = *edge;
+				openEdgePopup_ = true;
+			}
+		}
+	} else if (event.is<sf::Event::MouseMoved>()) {
+		auto node = nodeAt(mouse, area);
+		hoverNode_ = node.value_or(-1);
+		hoverEdge_ = node ? -1 : edgeAt(mouse, area).value_or(-1);
+		if (dragNode_ != -1) {
+			sf::FloatRect box = graphArea(area);
+			graph_.moveNode(dragNode_, (mouse.x - box.position.x) / box.size.x,
+			                (mouse.y - box.position.y) / box.size.y);
+			dragged_ = true;
+		}
+	} else if (const auto* released = event.getIf<sf::Event::MouseButtonReleased>()) {
+		if (released->button == sf::Mouse::Button::Left && dragNode_ != -1) {
+			if (dragged_) {
+				restartRun(); // positions change the A* heuristic
+			}
+			dragNode_ = -1;
+		} else if (released->button == sf::Mouse::Button::Right && edgeFrom_ != -1) {
+			auto node = nodeAt(mouse, area);
+			if (node && *node != edgeFrom_) {
+				long long weight =
+				    std::max<long long>(1, std::llround(graph_.length(edgeFrom_, *node) / 4.0));
+				graph_.addEdge(edgeFrom_, *node, weight);
+				restartRun();
+			} else if (node) {
+				popupNode_ = *node;
+				openNodePopup_ = true;
+			}
+			edgeFrom_ = -1;
+		}
+	} else if (event.is<sf::Event::FocusLost>()) {
+		// The release may never come: end what the mouse was doing
+		if (dragNode_ != -1 && dragged_) {
+			restartRun();
+		}
+		dragNode_ = edgeFrom_ = -1;
+	}
+}
+
+void GraphMode::popups() {
+	if (openNodePopup_) {
+		ImGui::OpenPopup("node");
+		openNodePopup_ = false;
+	}
+	if (openEdgePopup_) {
+		ImGui::OpenPopup("edge");
+		openEdgePopup_ = false;
+	}
+	if (ImGui::BeginPopup("node")) {
+		if (popupNode_ >= 0 && popupNode_ < graph_.nodeCount()) {
+			ImGui::TextDisabled("Node %s", Graph::nodeName(popupNode_).c_str());
+			if (ImGui::MenuItem("Start here")) {
+				graph_.setStart(popupNode_);
+				restartRun();
+			}
+			if (ImGui::MenuItem("Goal here")) {
+				graph_.setGoal(popupNode_);
+				restartRun();
+			}
+			if (ImGui::MenuItem("Delete node")) {
+				graph_.removeNode(popupNode_);
+				popupNode_ = -1;
+				forgetPointers();
+				restartRun();
+			}
+		} else {
+			ImGui::CloseCurrentPopup(); // the node is gone (undo, generate)
+		}
+		ImGui::EndPopup();
+	}
+	if (ImGui::BeginPopup("edge")) {
+		if (popupEdge_ >= 0 && popupEdge_ < graph_.edgeCount()) {
+			const GraphEdge& e = graph_.edges()[static_cast<size_t>(popupEdge_)];
+			ImGui::TextDisabled("Edge %s%s%s", Graph::nodeName(e.from).c_str(),
+			                    graph_.directed() ? " -> " : " - ", Graph::nodeName(e.to).c_str());
+			int weight = static_cast<int>(e.weight);
+			ImGui::SetNextItemWidth(px(120.f));
+			if (ImGui::InputInt("Weight", &weight)) {
+				graph_.setWeight(popupEdge_, std::clamp(weight, -99, 999));
+				restartRun();
+			}
+			if (graph_.directed() && ImGui::MenuItem("Reverse direction")) {
+				GraphEdge reversed{e.to, e.from, e.weight};
+				graph_.removeEdge(popupEdge_);
+				forgetPointers(); // the edges after the removed one moved down
+				popupEdge_ = graph_.addEdge(reversed.from, reversed.to, reversed.weight);
+				restartRun();
+			}
+			if (ImGui::MenuItem("Delete edge")) {
+				graph_.removeEdge(popupEdge_);
+				popupEdge_ = -1;
+				forgetPointers();
+				ImGui::CloseCurrentPopup();
+				restartRun();
+			}
+		} else {
+			ImGui::CloseCurrentPopup(); // the edge is gone (undo, generate)
+		}
+		ImGui::EndPopup();
+	}
+}

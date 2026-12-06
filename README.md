@@ -12,6 +12,10 @@ for the panels.
 
 ![Bubble sort halfway](docs/screenshot.png)
 
+| Sorting | Grid | Graph |
+|---|---|---|
+| ![Merge sort](docs/sorting.gif) | ![A* in a maze](docs/grid.gif) | ![Prim's spanning tree](docs/graph.gif) |
+
 ## Status
 
 | Milestone | Contents | State |
@@ -36,6 +40,10 @@ for the panels.
   as a line, and a fading glow on the cells changed by the last steps.
 - **Breakpoints:** click a pseudocode line (a red dot appears) and playing pauses each time that line
   runs, e.g. on every swap or every merge. Click it again to remove it.
+- **Call stack:** recursive algorithms (merge, quick and 3-way quick sort, stooge, bitonic, MSD
+  radix, IDA*, Tarjan) list their active calls, innermost on top: `mergeSort(0, 14)` inside
+  `mergeSort(0, 29)`. Hover a row to see what that call works on (its range under the bars, or its
+  cell or node). Merge sort's copies to and from `aux` fly between the two strips.
 - **Whole steps:** `<<` and `>>` (or Shift+arrows) jump a whole pass, merge, partition or node
   expansion at a time; the tooltip says what one step is for the selected algorithm.
 - Everything can be switched off under **View**; the info panel keeps the pseudocode and counters.
@@ -169,7 +177,8 @@ if (t.greater()) {
 ```
 
 The `Player` pulls events only when they are needed, records them, and applies them to the visual
-state; every event stores what it overwrote, so stepping back undoes it. The tests check every
+state; every event stores what it overwrote, so stepping back undoes it. Copies of the state at
+regular steps (keyframes) make jumping anywhere on the step slider quick even on long runs. The tests check every
 algorithm's result (and stability), that replaying its events gives the same result and that
 undoing all of them restores the input. Path searches are compared with a reference Dijkstra/BFS
 on random grids, and the mazes are checked to be perfect (connected, no loops).
@@ -177,8 +186,14 @@ on random grids, and the mazes are checked to be perfect (connected, no loops).
 Path searches are written against a small `SearchSpace` interface (nodes, moves with costs, a
 heuristic), so the grid and the graph view share them. The graph tests compare every graph
 algorithm with simple reference implementations (Bellman-Ford, Kruskal, Kosaraju) on random graphs,
-including negative weights and negative cycles.
+including negative weights and negative cycles. A fuzz test sends random inputs of random sizes
+through every algorithm (more rounds every night, under the sanitizers), and `gui_logic_test`
+checks that every step of every algorithm gets a caption.
+
+[docs/adding-an-algorithm.md](docs/adding-an-algorithm.md) shows how to add an algorithm: tracer,
+generator, registry entry and tests.
 
 `algoviz --screenshot out.png --mode 2 --preset 3 --algorithm floyd_warshall --step 60` saves a
 picture of a tab (0 sorting, 1 grid, 2 graph) with an input preset at a given step; the algorithm ids are in `src/core/sorts/*.cpp`,
-`src/core/paths/*.cpp` and `src/core/graph_algorithms/*.cpp`. The screenshots above were made this way.
+`src/core/paths/*.cpp` and `src/core/graph_algorithms/*.cpp`. The screenshots above were made this way, and the GIFs with
+[docs/make_gifs.py](docs/make_gifs.py).

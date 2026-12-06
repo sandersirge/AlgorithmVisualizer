@@ -51,6 +51,11 @@ void stepCard(const Caption& parts);
 // toggles its entry (a red dot on the number). Returns true when a breakpoint changed.
 bool pseudocode(const std::vector<std::string_view>& lines, int current,
                 std::vector<bool>* breakpoints = nullptr);
+// The call stack of a recursive algorithm: one row per active call ("mergeSort(0, 14)", outermost
+// first in `frames`), drawn innermost on top like a debugger, with the depth in front. Long stacks show
+// their innermost rows and a count of the rest. Returns the index (into frames) of the hovered row, -1
+// for none.
+int callStack(const std::vector<std::string>& frames);
 // A colour square and a label; two per row when `sameLine` is set for the second
 void legend(sf::Color color, const char* label);
 // Key caps followed by an explanation, e.g. keys("Space", "play / pause")

@@ -27,6 +27,8 @@ CASES = [
     ("benchmark", ["--mode", "0", "--view", "benchmark", "--algorithm", "merge"]),
     ("race", ["--mode", "0", "--view", "race", "--step", "150"]),
     ("grid-race", ["--mode", "1", "--view", "race", "--step", "120"]),
+    ("call-stack-tarjan", ["--mode", "2", "--algorithm", "tarjan", "--step", "25"]),
+    ("call-stack-idastar", ["--mode", "1", "--algorithm", "idastar", "--step", "400"]),
     ("graph-path-query", ["--mode", "2", "--preset", "3", "--algorithm", "floyd_warshall", "--option", "query=E,J", "--step", "200"]),
 ]
 

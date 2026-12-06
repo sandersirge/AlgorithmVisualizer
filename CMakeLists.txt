@@ -125,9 +125,13 @@ target_include_directories(algoviz_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/inc $
 algoviz_target_options(algoviz_core)
 
 if(ALGOVIZ_BUILD_GUI)
+    # The tabs and panels as a library, so gui_logic_test can use them without a window
     file(GLOB GUI_SOURCES CONFIGURE_DEPENDS src/gui/*.cpp)
-    add_executable(algoviz src/main.cpp ${GUI_SOURCES})
-    target_link_libraries(algoviz PRIVATE algoviz_core ImGui-SFML::ImGui-SFML SFML::Graphics)
+    add_library(algoviz_gui STATIC ${GUI_SOURCES})
+    target_link_libraries(algoviz_gui PUBLIC algoviz_core ImGui-SFML::ImGui-SFML SFML::Graphics)
+    algoviz_target_options(algoviz_gui)
+    add_executable(algoviz src/main.cpp)
+    target_link_libraries(algoviz PRIVATE algoviz_gui)
     algoviz_target_options(algoviz)
 
     # The icon (drawn by res/make_icons.py). Linux and macOS: the window icon is compiled in as PNG bytes.
@@ -170,10 +174,18 @@ endif()
 # Tests (no window needed): ctest --test-dir <build folder>
 include(CTest)
 if(BUILD_TESTING)
-    foreach(name sort_test player_test path_test graph_test editor_test benchmark_test race_test)
+    foreach(name sort_test player_test path_test graph_test editor_test benchmark_test race_test fuzz_test)
         add_executable(${name} tests/${name}.cpp)
         target_link_libraries(${name} PRIVATE algoviz_core)
         algoviz_target_options(${name})
         add_test(NAME ${name} COMMAND ${name})
     endforeach()
+    if(ALGOVIZ_BUILD_GUI)
+        # The tabs' logic (captions, options) without opening a window
+        add_executable(gui_logic_test tests/gui_logic_test.cpp)
+        target_link_libraries(gui_logic_test PRIVATE algoviz_gui)
+        algoviz_target_options(gui_logic_test)
+        copy_runtime_dlls(gui_logic_test)
+        add_test(NAME gui_logic_test COMMAND gui_logic_test)
+    endif()
 endif()

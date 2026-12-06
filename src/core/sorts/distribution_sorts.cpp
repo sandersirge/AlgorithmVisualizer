@@ -84,6 +84,7 @@ Generator<Event> radixMsd(SortTracer& t, int lo, int hi, int exp) {
 		co_return;
 	}
 	t.beginStep();
+	co_yield t.call(0, lo, hi, exp, 0);
 	co_yield t.range(lo, hi, 0);
 	YIELD_FROM(distribute(
 	    t, lo, hi, 10, [&t, exp](int value) { return digitOf(t.key(value), exp); }, {2, 2, 3, 4, 4}, false));
@@ -97,6 +98,7 @@ Generator<Event> radixMsd(SortTracer& t, int lo, int hi, int exp) {
 		int end = d == 9 ? hi : starts[static_cast<size_t>(d) + 1] - 1;
 		YIELD_FROM(radixMsd(t, start, end, exp / 10));
 	}
+	co_yield t.ret(5);
 }
 
 Generator<Event> radixMsdSort(SortTracer& t) {
@@ -194,6 +196,7 @@ std::vector<SortAlgorithm> distributionSorts() {
 	        .usesCounts = true,
 	        .maxSize = 2000,
 	        .stepUnit = "bucket",
+	        .calls = {{"msd", {"lo", "hi", "exp"}}},
 	        .run = radixMsdSort,
 	    },
 	    {

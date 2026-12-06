@@ -25,6 +25,8 @@ enum class EventType : std::uint8_t {
 	NodeLabel, // node a shows the number value (in-degree, low-link, potential); old = previous
 	NodeGroup, // node a belongs to group value (component colour); old = previous group
 	// Any algorithm
+	Call,    // a recursive call starts: push frame {kind = value, args = a, b, c} (see call_stack.hpp)
+	Return,  // the top frame returns: pop it (the event repeats the frame, for undo)
 	Message, // a = index into the tracer's message list (shown in the info panel)
 };
 
@@ -35,19 +37,26 @@ inline constexpr std::uint8_t AUX_B = 2;   // b is an index into aux
 inline constexpr std::uint8_t CONST_B = 4; // b is not an index: the compared value is in "old"
 } // namespace operand
 
+// 32 bytes, laid out so no padding is needed: a run of two million steps takes 64 MB of history.
 struct Event {
 	EventType type = EventType::Message;
 	std::uint8_t flags = 0;
 	// The first event of a larger step (a pass, a merge, a partition, a node expansion): the player's
 	// coarse steps go from one of these to the next. Set by the tracers' beginStep().
 	bool begins = false;
+	std::int8_t line = -1; // pseudocode line to highlight (0-based), -1 = none; see toLine()
 	int a = -1;
 	int b = -1;
-	int line = -1; // pseudocode line to highlight (0-based), -1 = none
+	int c = -1; // a third index when a and b are not enough (Reach: the previous parent)
 	long long value = 0;
 	long long old = 0;
-	int c = -1; // a third index when a and b are not enough (Reach: the previous parent)
 };
+static_assert(sizeof(Event) == 32, "Event should stay 32 bytes (the player keeps millions of them)");
+
+// A pseudocode line index as stored in an Event (pseudocode has far fewer than 128 lines)
+constexpr std::int8_t toLine(int line) {
+	return static_cast<std::int8_t>(line);
+}
 
 // Two ints in one long long (for undoing a Range event)
 constexpr long long packPair(int first, int second) {

@@ -15,7 +15,7 @@ BUILD_TYPE ?= Release
 CMAKE ?= cmake
 CLANG_FORMAT ?= clang-format
 CLANG_TIDY ?= clang-tidy
-SOURCES = $(wildcard src/*.cpp src/*/*.cpp src/*/*/*.cpp src/*/*/*.hpp inc/*/*.hpp tests/*.cpp tests/*.hpp)
+SOURCES = $(wildcard src/*.cpp src/*/*.cpp src/*/*.hpp src/*/*/*.cpp src/*/*/*.hpp inc/*/*.hpp tests/*.cpp tests/*.hpp)
 
 all: $(BUILD_DIR)/CMakeCache.txt
 	$(CMAKE) --build $(BUILD_DIR) --parallel

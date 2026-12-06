@@ -1,10 +1,12 @@
 #pragma once
 
+#include "core/call_stack.hpp"
 #include "core/player.hpp"
 #include "core/settings.hpp"
 #include "gui/caption.hpp"
 #include "gui/mode.hpp"
 #include "gui/playback.hpp"
+#include "gui/theme.hpp"
 #include "gui/ui.hpp"
 
 #include <format>
@@ -21,6 +23,8 @@ class PlayerMode : public Mode {
 public:
 	void playback() override { playback::bar(player_, stepUnit()); }
 	void seek(std::size_t step) override { player_.seek(step); }
+	std::size_t step() const override { return player_.cursor(); }
+	Caption currentCaption() const override { return captionFor(player_.current()); }
 
 protected:
 	// settingsPrefix: "sort", "grid", ... for the keys this class saves
@@ -34,6 +38,33 @@ protected:
 	virtual std::string_view stepUnit() const = 0;
 	// What the current step does, in words (the caption above the drawing and in the info panel)
 	virtual Caption captionFor(const Event* event) const = 0;
+	// The selected algorithm's recursive functions (empty = no call stack section) and how a node
+	// argument of a call is written
+	virtual const std::vector<CallSignature>& callSignatures() const {
+		static const std::vector<CallSignature> NONE;
+		return NONE;
+	}
+	virtual std::string nodeName(int node) const { return std::to_string(node); }
+
+	// The caption of a Call or Return event (the state is the one after the event)
+	Caption callCaption(const Event& event) const {
+		const std::vector<CallSignature>& signatures = callSignatures();
+		Frame frame = frameOf(event);
+		if (frame.kind < 0 || static_cast<size_t>(frame.kind) >= signatures.size()) {
+			return {};
+		}
+		std::string call = formatCall(signatures[static_cast<size_t>(frame.kind)], frame,
+		                              [this](int node) { return nodeName(node); });
+		auto depth = player_.state().frames.size();
+		const sf::Color MUTED{150, 158, 180};
+		if (event.type == EventType::Call) {
+			return {{"Call "}, {call, theme::COMPARE}, {std::format("   depth {}", depth), MUTED}};
+		}
+		return {{"Return from "},
+		        {call, theme::SORTED},
+		        {depth == 0 ? std::string("   back at the top") : std::format("   back to depth {}", depth),
+		         MUTED}};
+	}
 
 	// Drops the run's generator, keeping the speed. Call it before replacing what the run reads.
 	void stopRun() {
@@ -72,6 +103,20 @@ protected:
 		ui::section("Current step");
 		ui::stepCard(captionFor(player_.current()));
 
+		hoveredFrame_ = -1;
+		const std::vector<CallSignature>& signatures = callSignatures();
+		if (!signatures.empty()) {
+			const std::vector<Frame>& frames = player_.state().frames;
+			ui::section("Call stack");
+			std::vector<std::string> rows;
+			rows.reserve(frames.size());
+			for (const Frame& frame : frames) {
+				rows.push_back(formatCall(signatures[static_cast<size_t>(frame.kind)], frame,
+				                          [this](int node) { return nodeName(node); }));
+			}
+			hoveredFrame_ = ui::callStack(rows);
+		}
+
 		ui::section("Pseudocode");
 		if (ui::pseudocode(pseudocode(), player_.current() ? player_.current()->line : -1, &breakpoints_)) {
 			player_.setBreakpoints(breakpoints_);
@@ -96,6 +141,9 @@ protected:
 	}
 
 	Player<State> player_;
+	// The call stack row under the mouse (index into the state's frames), -1 = none; the drawing can
+	// highlight what that call works on
+	int hoveredFrame_ = -1;
 
 private:
 	std::string prefix_;

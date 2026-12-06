@@ -286,6 +286,50 @@ void testStepUnitsDeclared() {
 
 } // namespace
 
+// Seeking far on a long run goes through keyframes; the states must still equal a plain replay, and
+// the number of keyframes stays bounded
+void testKeyframes() {
+	std::vector<int> input = makeData(400, Distribution::Random, 5);
+	Run run("bubble", input);
+	run.player.toEnd();
+	std::size_t total = run.player.recorded();
+	check(total > 50'000, std::format("a long run ({} steps)", total));
+	check(run.player.keyframeCount() <= Player<SortState>::MAX_KEYFRAMES, "keyframes stay bounded");
+	check(run.player.keyframeSpacing() > Player<SortState>::FIRST_KEYFRAME_SPACING,
+	      "the spacing grew for a long run");
+
+	Rng rng(9);
+	std::vector<std::size_t> targets{
+	    0, 1, total, total - 1, run.player.keyframeSpacing(), run.player.keyframeSpacing() - 1};
+	for (int i = 0; i < 40; i++) {
+		targets.push_back(static_cast<std::size_t>(rng.uniform(0, static_cast<int>(total))));
+	}
+	// Reference states by stepping a fresh player forward one event at a time
+	std::vector<std::size_t> sorted = targets;
+	std::ranges::sort(sorted);
+	Run reference("bubble", input);
+	std::vector<std::pair<std::size_t, SortState>> expected;
+	for (std::size_t step : sorted) {
+		while (reference.player.cursor() < step) {
+			reference.player.stepForward();
+		}
+		expected.emplace_back(step, reference.player.state());
+	}
+	bool same = true;
+	for (std::size_t step : targets) {
+		run.player.seek(step);
+		auto it = std::ranges::find_if(expected, [step](const auto& e) { return e.first == step; });
+		same = same && run.player.cursor() == step && run.player.state() == it->second;
+		// A step back and forth from there still works
+		if (step > 0) {
+			run.player.stepBack();
+			run.player.stepForward();
+			same = same && run.player.state() == it->second;
+		}
+	}
+	check(same, "seeking through keyframes gives the replayed states");
+}
+
 int main() {
 	testLazyPulling();
 	testSteppingAndSeeking();
@@ -295,5 +339,6 @@ int main() {
 	testCoarseSteps();
 	testBreakpoints();
 	testStepUnitsDeclared();
+	testKeyframes();
 	return test::report("player_test");
 }

@@ -44,10 +44,12 @@ Generator<Event> mergeSortRange(SortTracer& t, int lo, int hi) {
 	if (hi - lo < 1) {
 		co_return;
 	}
+	co_yield t.call(0, lo, hi, -1, 0);
 	int mid = (lo + hi) / 2;
 	YIELD_FROM(mergeSortRange(t, lo, mid));
 	YIELD_FROM(mergeSortRange(t, mid + 1, hi));
 	YIELD_FROM(mergeRuns(t, lo, mid, hi, 4, 7));
+	co_yield t.ret(3); // back at the caller's line
 }
 
 Generator<Event> mergeSort(SortTracer& t) {
@@ -167,12 +169,20 @@ Generator<Event> timSort(SortTracer& t) {
 	YIELD_FROM(finish(t, 5));
 }
 
-// Recursion on sorted input would be n levels deep, so the ranges wait on an explicit stack
+// Recursion on sorted input would be n levels deep, so the ranges wait on an explicit stack. A
+// RETURN entry under a call's two parts pops its frame once both are done, which gives the call
+// stack panel the same frames real recursion would have.
+constexpr std::pair<int, int> RETURN{-1, -2};
+
 Generator<Event> quickSort(SortTracer& t) {
 	std::vector<std::pair<int, int>> stack{{0, t.size() - 1}};
 	while (!stack.empty()) {
 		auto [lo, hi] = stack.back();
 		stack.pop_back();
+		if (std::pair{lo, hi} == RETURN) {
+			co_yield t.ret(8);
+			continue;
+		}
 		if (lo >= hi) {
 			if (lo == hi) {
 				co_yield t.markSorted(lo, 1);
@@ -180,6 +190,7 @@ Generator<Event> quickSort(SortTracer& t) {
 			continue;
 		}
 		t.beginStep();
+		co_yield t.call(0, lo, hi, -1, 0);
 		co_yield t.range(lo, hi, 0);
 		co_yield t.pivot(hi, 2);
 		int i = lo;
@@ -197,6 +208,7 @@ Generator<Event> quickSort(SortTracer& t) {
 		}
 		co_yield t.markSorted(i, 7);
 		// The left part is sorted first, so it goes on the stack last
+		stack.push_back(RETURN);
 		stack.emplace_back(i + 1, hi);
 		stack.emplace_back(lo, i - 1);
 	}
@@ -208,6 +220,10 @@ Generator<Event> quickSort3Way(SortTracer& t) {
 	while (!stack.empty()) {
 		auto [lo, hi] = stack.back();
 		stack.pop_back();
+		if (std::pair{lo, hi} == RETURN) {
+			co_yield t.ret(8);
+			continue;
+		}
 		if (lo >= hi) {
 			if (lo == hi) {
 				co_yield t.markSorted(lo, 1);
@@ -215,6 +231,7 @@ Generator<Event> quickSort3Way(SortTracer& t) {
 			continue;
 		}
 		t.beginStep();
+		co_yield t.call(0, lo, hi, -1, 0);
 		co_yield t.range(lo, hi, 0);
 		int pivot = t.at(lo);
 		int lt = lo;
@@ -238,6 +255,7 @@ Generator<Event> quickSort3Way(SortTracer& t) {
 		for (int k = lt; k <= gt; k++) {
 			co_yield t.markSorted(k, 7);
 		}
+		stack.push_back(RETURN);
 		stack.emplace_back(gt + 1, hi);
 		stack.emplace_back(lo, lt - 1);
 	}
@@ -257,6 +275,7 @@ Generator<Event> bitonicMerge(SortTracer& t, int lo, int n, bool up) {
 	if (n <= 1) {
 		co_return;
 	}
+	co_yield t.call(1, lo, n, up ? 1 : 0, 5);
 	int m = powerOfTwoBelow(n);
 	for (int i = lo; i < lo + n - m; i++) {
 		co_yield t.compare(i, i + m, 8);
@@ -266,18 +285,21 @@ Generator<Event> bitonicMerge(SortTracer& t, int lo, int n, bool up) {
 	}
 	YIELD_FROM(bitonicMerge(t, lo, m, up));
 	YIELD_FROM(bitonicMerge(t, lo + m, n - m, up));
+	co_yield t.ret(8);
 }
 
 Generator<Event> bitonicSortRange(SortTracer& t, int lo, int n, bool up) {
 	if (n <= 1) {
 		co_return;
 	}
+	co_yield t.call(0, lo, n, up ? 1 : 0, 0);
 	int m = n / 2;
 	YIELD_FROM(bitonicSortRange(t, lo, m, !up));
 	YIELD_FROM(bitonicSortRange(t, lo + m, n - m, up));
 	t.beginStep();
 	co_yield t.range(lo, lo + n - 1, 4);
 	YIELD_FROM(bitonicMerge(t, lo, n, up));
+	co_yield t.ret(3);
 }
 
 Generator<Event> bitonicSort(SortTracer& t) {
@@ -307,6 +329,7 @@ std::vector<SortAlgorithm> divideSorts() {
 	        .usesAux = true,
 	        .maxSize = 2000,
 	        .stepUnit = "merge",
+	        .calls = {{"mergeSort", {"lo", "hi"}}},
 	        .run = mergeSort,
 	    },
 	    {
@@ -344,6 +367,7 @@ std::vector<SortAlgorithm> divideSorts() {
 	        .complexity = {"O(n log n)", "O(n log n)", "O(n^2)", "O(log n)"},
 	        .maxSize = 1000,
 	        .stepUnit = "partition",
+	        .calls = {{"quickSort", {"lo", "hi"}}},
 	        .run = quickSort,
 	    },
 	    {
@@ -362,6 +386,7 @@ std::vector<SortAlgorithm> divideSorts() {
 	        .complexity = {"O(n)", "O(n log n)", "O(n^2)", "O(log n)"},
 	        .maxSize = 1000,
 	        .stepUnit = "partition",
+	        .calls = {{"quick3", {"lo", "hi"}}},
 	        .run = quickSort3Way,
 	    },
 	    {
@@ -379,6 +404,8 @@ std::vector<SortAlgorithm> divideSorts() {
 	        .complexity = {"O(n log^2 n)", "O(n log^2 n)", "O(n log^2 n)", "O(1)"},
 	        .maxSize = 1024,
 	        .stepUnit = "merge",
+	        .calls = {{"bitonicSort", {"lo", "n", "up"}, 0, CallRange::LoLength},
+	                  {"bitonicMerge", {"lo", "n", "up"}, 0, CallRange::LoLength}},
 	        .run = bitonicSort,
 	    },
 	};

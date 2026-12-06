@@ -15,6 +15,8 @@ inline const sf::Color WRITE{245, 150, 60};
 inline const sf::Color PIVOT{190, 110, 235};
 inline const sf::Color SORTED{90, 190, 120};
 inline const sf::Color AUX{90, 150, 160};
+// What the call stack row under the mouse works on (the panels' accent colour)
+inline const sf::Color CALL_HOVER{120, 163, 255};
 
 // Grid and graph views
 inline const sf::Color CELL_OPEN{58, 63, 78};

@@ -91,6 +91,7 @@ Generator<Event> tarjan(GraphTracer& t, const Graph& g) {
 			return t.reach(v, parent, counter, 1);
 		};
 		t.beginStep();
+		co_yield t.call(0, root, -1, -1, 0);
 		co_yield enter(root, -1);
 		co_yield t.label(root, counter++, 1);
 		while (!frames.empty()) {
@@ -100,6 +101,7 @@ Generator<Event> tarjan(GraphTracer& t, const Graph& g) {
 				int w = arc.to;
 				if (index(w) >= INF_DISTANCE) {
 					t.beginStep();
+					co_yield t.call(0, w, -1, -1, 3);
 					co_yield enter(w, v);
 					co_yield t.label(w, counter++, 3);
 				} else if (onStack[static_cast<size_t>(w)] && index(w) < t.labelOf(v)) {
@@ -121,6 +123,7 @@ Generator<Event> tarjan(GraphTracer& t, const Graph& g) {
 				} while (x != v);
 				components++;
 			}
+			co_yield t.ret(frames.empty() ? 0 : 3);
 			if (!frames.empty()) {
 				int parent = frames.back().node;
 				if (t.labelOf(v) < t.labelOf(parent)) {
@@ -173,6 +176,7 @@ std::vector<GraphAlgorithm> directedGraphAlgorithms() {
 	        .distanceName = "index",
 	        .labelName = "low",
 	        .stepUnit = "visit",
+	        .calls = {{"visit", {"v"}, 1, CallRange::None}},
 	        .run = tarjan,
 	    },
 	};

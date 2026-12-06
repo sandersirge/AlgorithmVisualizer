@@ -325,6 +325,48 @@ bool pseudocode(const std::vector<std::string_view>& lines, int current, std::ve
 	return changed;
 }
 
+int callStack(const std::vector<std::string>& frames) {
+	constexpr int MAX_ROWS = 12;
+	int hovered = -1;
+	if (beginCard("callstack", ImVec4{0.5f, 0.55f, 0.7f, 1.f})) {
+		if (frames.empty()) {
+			ImGui::TextDisabled("No call is active.");
+		}
+		FontScope font(currentFonts.mono);
+		ImDrawList* draw = ImGui::GetWindowDrawList();
+		float width = ImGui::GetContentRegionAvail().x;
+		int count = static_cast<int>(frames.size());
+		float depthWidth = ImGui::CalcTextSize(std::to_string(count).c_str()).x + px(12.f);
+		for (int i = count - 1; i >= std::max(0, count - MAX_ROWS); i--) {
+			ImVec2 p = ImGui::GetCursorScreenPos();
+			float startX = ImGui::GetCursorPosX();
+			float height = ImGui::GetTextLineHeight();
+			ImVec2 rowMin{p.x - px(6.f), p.y - px(2.f)};
+			ImVec2 rowMax{p.x + width + px(6.f), p.y + height + px(2.f)};
+			bool top = i == count - 1;
+			if (top) {
+				draw->AddRectFilled(rowMin, rowMax, u32(ACCENT, 0.22f), px(4.f));
+				draw->AddRectFilled(rowMin, {p.x - px(3.f), rowMax.y}, u32(ACCENT), px(2.f));
+			} else if (ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(rowMin, rowMax)) {
+				draw->AddRectFilled(rowMin, rowMax, u32(MUTED, 0.10f), px(4.f));
+			}
+			if (ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(rowMin, rowMax)) {
+				hovered = i;
+			}
+			ImGui::TextColored(top ? ACCENT : ImVec4{0.42f, 0.45f, 0.53f, 1.f}, "%d", i + 1);
+			ImGui::SameLine(startX + depthWidth);
+			ImGui::TextColored(top ? ImVec4{1.f, 1.f, 1.f, 1.f} : ImVec4{0.80f, 0.82f, 0.88f, 1.f}, "%s",
+			                   frames[static_cast<size_t>(i)].c_str());
+		}
+		if (count > MAX_ROWS) {
+			FontScope small(currentFonts.small);
+			ImGui::TextDisabled("+ %d outer call%s", count - MAX_ROWS, count - MAX_ROWS == 1 ? "" : "s");
+		}
+	}
+	endCard();
+	return hovered;
+}
+
 void legend(sf::Color color, const char* label) {
 	ImVec2 p = ImGui::GetCursorScreenPos();
 	float h = ImGui::GetTextLineHeight();

@@ -550,6 +550,9 @@ Caption GridMode::captionFor(const Event* event) const {
 			return {{"Mark "}, {cellName(cell)}};
 		}
 	}
+	case EventType::Call:
+	case EventType::Return:
+		return callCaption(*event);
 	case EventType::Message:
 		return {{tracer_->messages()[static_cast<size_t>(event->a)]}};
 	default:
@@ -753,6 +756,17 @@ void GridMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 		outline.setFillColor(sf::Color::Transparent);
 		outline.setOutlineColor(theme::CURRENT);
 		outline.setOutlineThickness(-std::max(1.f, layout.cell * 0.1f));
+		target.draw(outline);
+	}
+
+	// The cell of the call stack row under the mouse
+	if (hoveredFrame_ >= 0 && static_cast<size_t>(hoveredFrame_) < state.frames.size()) {
+		sf::FloatRect rect = rectOf(state.frames[static_cast<size_t>(hoveredFrame_)].args[0], 0.f);
+		sf::RectangleShape outline(rect.size);
+		outline.setPosition(rect.position);
+		outline.setFillColor(sf::Color::Transparent);
+		outline.setOutlineColor(theme::CALL_HOVER);
+		outline.setOutlineThickness(-std::max(2.f, layout.cell * 0.18f));
 		target.draw(outline);
 	}
 

@@ -115,6 +115,7 @@ Generator<Event> iterativeDeepeningAStar(GraphTracer& t, const SearchProblem& p)
 			stack.push_back(std::move(frame));
 			return t.reach(node, parent, g, 8);
 		};
+		co_yield t.call(0, p.start, 0, static_cast<int>(bound), 2);
 		co_yield enter(p.start, -1, 0);
 		while (!stack.empty()) {
 			Frame& top = stack.back();
@@ -132,6 +133,7 @@ Generator<Event> iterativeDeepeningAStar(GraphTracer& t, const SearchProblem& p)
 				// All neighbours tried: back up
 				stack.pop_back();
 				co_yield t.mark(u, NodeMark::Visited, 9);
+				co_yield t.ret(stack.empty() ? 2 : 8);
 				continue;
 			}
 			Arc arc = top.arcs[top.next++];
@@ -144,6 +146,7 @@ Generator<Event> iterativeDeepeningAStar(GraphTracer& t, const SearchProblem& p)
 			if (g >= bestG[static_cast<size_t>(arc.to)]) {
 				continue; // reached before in this iteration at least as cheaply (or it is on the path)
 			}
+			co_yield t.call(0, arc.to, static_cast<int>(g), static_cast<int>(bound), 8);
 			co_yield enter(arc.to, u, g);
 		}
 		if (nextBound == INF_DISTANCE) {
@@ -213,6 +216,7 @@ std::vector<PathAlgorithm> informedSearches() {
 	        .optimality = Optimality::Cost,
 	        .usesHeuristic = true,
 	        .stepUnit = "iteration",
+	        .calls = {{"search", {"u", "g", "bound"}, 1, CallRange::None}},
 	        .run = iterativeDeepeningAStar,
 	    },
 	};

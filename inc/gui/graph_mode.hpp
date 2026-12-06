@@ -44,6 +44,7 @@ private:
 			return path ? path->pseudocode : graph->pseudocode;
 		}
 		std::string_view stepUnit() const { return path ? path->stepUnit : graph->stepUnit; }
+		const std::vector<CallSignature>& calls() const { return path ? path->calls : graph->calls; }
 		std::string_view family() const {
 			return path ? std::string_view{"Shortest path (start to goal)"} : graph->family;
 		}
@@ -69,6 +70,8 @@ private:
 	std::string edgeName(int edge) const;
 	const std::vector<std::string_view>& pseudocode() const override { return entry().pseudocode(); }
 	std::string_view stepUnit() const override { return entry().stepUnit(); }
+	const std::vector<CallSignature>& callSignatures() const override { return entry().calls(); }
+	std::string nodeName(int node) const override { return Graph::nodeName(node); }
 	Caption captionFor(const Event* event) const override;
 	std::string nodeValues(int node) const;
 	void matrixTable();

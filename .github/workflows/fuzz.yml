@@ -1,0 +1,38 @@
+name: Fuzz
+
+# Every night: the core's fuzz test (tests/fuzz_test.cpp) with many more rounds than in ctest and a
+# new seed each run, under AddressSanitizer and UndefinedBehaviorSanitizer. A failing run prints its
+# seed; reproduce it with: build/bin/fuzz_test <rounds> <seed>
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+    inputs:
+      rounds:
+        description: Rounds per compiler
+        default: "20000"
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    name: Fuzz (${{ matrix.compiler }})
+    runs-on: ubuntu-26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [g++, clang++]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build with sanitizers
+        env:
+          CXX: ${{ matrix.compiler }}
+        run: |
+          sudo apt-get update && sudo apt-get install -y ninja-build clang
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DALGOVIZ_BUILD_GUI=OFF -DALGOVIZ_SANITIZE=ON
+          cmake --build build --target fuzz_test
+
+      - name: Fuzz
+        run: build/bin/fuzz_test "${{ github.event.inputs.rounds || '20000' }}" "${{ github.run_number }}${{ strategy.job-index }}"

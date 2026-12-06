@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/call_stack.hpp"
 #include "core/event.hpp"
 #include "core/generator.hpp"
 #include "core/graph_tracer.hpp"
@@ -33,6 +34,9 @@ struct PathAlgorithm {
 	// What one coarse step is ("expansion", "round", ...): the run marks where each starts
 	// (Event::begins). Empty = no coarse steps.
 	std::string_view stepUnit = {};
+	// The recursive functions whose calls the run pushes and pops (Frame::kind indexes this list);
+	// empty = no call stack panel
+	std::vector<CallSignature> calls = {};
 	Generator<Event> (*run)(GraphTracer&, const SearchProblem&) = nullptr;
 };
 

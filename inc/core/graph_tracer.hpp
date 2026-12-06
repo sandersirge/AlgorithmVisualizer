@@ -38,6 +38,10 @@ public:
 	Event label(int node, long long value, int line);
 	Event group(int node, int group, int line);
 	Event message(std::string text, int line = -1);
+	// Recursive calls for the call stack panel (see SortTracer::call); depth() = frames on the stack
+	Event call(int kind, int a, int b = -1, int c = -1, int line = -1);
+	Event ret(int line = -1);
+	int depth() const { return static_cast<int>(state_.frames.size()); }
 
 	// Results for the tests
 	// The nodes from start to goal (path searches) or the order found (topological sort); empty = none

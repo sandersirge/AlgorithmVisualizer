@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/settings.hpp"
+#include "gui/caption.hpp"
 
 #include <SFML/Graphics/Rect.hpp>
 #include <SFML/Graphics/RenderTarget.hpp>
@@ -30,6 +31,9 @@ public:
 	virtual bool keyPressed(const sf::Event::KeyPressed& key) = 0;
 	// Jumps the playback to a step (used by --screenshot)
 	virtual void seek(std::size_t /*step*/) {}
+	// The playback step shown now, and the caption of that step (used by the tests)
+	virtual std::size_t step() const { return 0; }
+	virtual Caption currentCaption() const { return {}; }
 	// Selects an algorithm by its id (used by --screenshot). Returns false if the mode has no such id.
 	virtual bool selectAlgorithm(std::string_view /*id*/) { return false; }
 	// Switches what the tab shows ("benchmark" for the sorting tab's chart; used by --screenshot).

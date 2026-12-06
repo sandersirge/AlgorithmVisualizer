@@ -1,5 +1,6 @@
 // Every registered sorting algorithm: correct result, stability, and that its recorded steps
 // replay (and undo) to the same states the algorithm went through.
+#include "call_check.hpp"
 #include "check.hpp"
 #include "core/random.hpp"
 #include "core/sort_state.hpp"
@@ -64,6 +65,23 @@ void testRun(const SortAlgorithm& algorithm, int size, Distribution distribution
 	      name + ": all marked sorted");
 	check(state.pivot == -1 && state.rangeLo == -1 && state.rangeHi == -1, name + ": markers cleared at end");
 	check(state.comparisons == comparisons, name + ": comparison counter");
+
+	// Call stack: balanced, empty at the end, as deep as the recursion can be
+	test::CallStats calls = test::checkCalls(events, algorithm.calls, name);
+	check(calls.openAtEnd == 0 && state.frames.empty(), name + ": every call returns");
+	check(state.calls == calls.calls, name + ": call counter");
+	if (algorithm.id == "merge") {
+		// One call per range of two or more values: n - 1, at most ceil(log2 n) deep
+		int depth = 0;
+		while ((1 << depth) < size) {
+			depth++;
+		}
+		check(calls.calls == std::max(0, size - 1), name + ": merge sort makes n - 1 calls");
+		check(calls.maxDepth <= depth, name + ": merge sort depth is at most ceil(log2 n)");
+	}
+	if (algorithm.id == "quick" || algorithm.id == "quick3") {
+		check(calls.maxDepth <= std::max(0, size - 1), name + ": quicksort depth below n");
+	}
 
 	// Undoing every event goes back to the input
 	for (auto it = events.rbegin(); it != events.rend(); ++it) {

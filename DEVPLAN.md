@@ -60,7 +60,7 @@ Features that help a learner follow what happens, not just watch it.
 |---|---|---|---|---|
 | 2.1 | **done** **Breakpoints on pseudocode lines**: click a line to stop playback there ("run until the next swap" / "until the next merge") | Long runs (merge sort on 500 values) are hard to stop at the interesting moment | M | `Player` (stop predicate), `ui::pseudocode` clickable |
 | 2.2 | **done** **Coarse steps**: step by pass / partition / merge / node expansion instead of by single event | Single events are great for detail but slow for the big picture; both levels are useful | M | events get a `group` id (or a "macro step" marker event); `Player::stepGroup` |
-| 2.3 | **Call stack panel** for recursive algorithms (merge, quick, stooge, Tarjan, IDA*): show the active `mergeSort(lo, hi)` frames | The range bracket shows only the innermost call | M | a new `Frame` event (push/pop) applied to a stack in the state |
+| 2.3 | **done** **Call stack panel** for recursive algorithms (merge, quick, stooge, Tarjan, IDA*): show the active `mergeSort(lo, hi)` frames | The range bracket shows only the innermost call | M | a new `Frame` event (push/pop) applied to a stack in the state |
 | 2.4 | **done** (sorting and grid races; `Race<State>` in `core/race.hpp`) **Side-by-side / race mode**: the same input run by two or more algorithms in split canvases, played in sync | Comparing bubble vs insertion vs merge sort on the same data is the classic lesson | L | `SortMode` with several players; same for grid searches |
 | 2.5 | **done** **Benchmark chart**: comparisons/swaps/visited for n = 8…2000 per algorithm, plotted on log axes next to n, n log n, n² | Turns the counters into the complexity classes from the info panel | M | runs the generators without a GUI (they are already headless), ImGui plot or ImPlot |
 | 2.6 | **Sound** (optional): a tone per compare/write, pitch = value | A well-loved feature of sorting visualizers; makes patterns audible | M | SFML Audio (`SFML_BUILD_AUDIO ON`), a synthesizer of short sine buffers |
@@ -93,24 +93,26 @@ Features that help a learner follow what happens, not just watch it.
 
 ## Internal improvements (any time)
 
-- **Keyframes for seeking**: seeking now applies or undoes events one by one (fine up to the
-  2 000 000-step limit, which is about 80 MB of history). Snapshots every few thousand steps would
-  make seeking O(1)-ish and allow raising the limit for O(n²) sorts on big inputs. (`Player`)
-- **Smaller events**: `Event` is 40 bytes; most events need 16–24. A tagged, packed layout would
-  halve the history's memory. (`event.hpp`)
-- **Animate copies**, not only swaps: in merge sort a value written from `aux` could fly from its
-  `aux` bar to its target bar (the source index is already recorded in the event). (`SortMode::animate`)
+- **done** **Keyframes for seeking**: the `Player` keeps copies of the state at regular steps (at
+  most 48; the spacing doubles when they run out), so a seek applies at most one spacing of events.
+- **done** **Smaller events**: `Event` is 32 bytes instead of 40 (the pseudocode line is a byte, the
+  fields are ordered without padding). A tagged layout could go to 16-24 bytes but would make every
+  event type harder to read; not worth it at two million events (64 MB).
+- **done** **Animate copies**, not only swaps: a value copied between the array and `aux` flies from
+  its source bar to its target bar (`SortMode::Flight`).
 - **done** **Shared mode base** (`PlayerMode<State>` in `inc/gui/player_mode.hpp`: player, playback bar, keys,
-  breakpoints, counters/step/pseudocode sections): `SortMode`, `GridMode` and `GraphMode` repeat restart/player/caption/info
-  code; a `ModeBase<State>` template would remove ~150 lines each and keep their panels consistent.
-- **Split `graph_mode.cpp`** (830 lines) into editor, drawing and panels.
-- **Tests for the GUI logic** that does not need a window: captions (`captionFor`) and grid/graph
-  edit operations. (Custom-number parsing, settings and the undo history moved to the core and are
-  tested in `editor_test`.)
-- **Fuzz the core**: random inputs of random sizes through every algorithm with the replay/undo
-  checks, run nightly with sanitizers (builds on 1.1).
-- **Documentation**: an animated GIF per tab in the README, and a short "how to add an algorithm"
-  guide (tracer → generator → registry entry → test) for contributors.
+  breakpoints, counters/step/pseudocode/call stack sections).
+- **done** **Split `graph_mode.cpp`** into `graph_mode.cpp` (runs, settings, undo), `graph_mode_editor.cpp`,
+  `graph_mode_panels.cpp` and `graph_mode_draw.cpp`, with the shared helpers in `graph_mode_shared.hpp`.
+- **done** **Tests for the GUI logic** that does not need a window: `gui_logic_test` (the tabs are built
+  as the `algoviz_gui` library) steps through every algorithm in every tab and checks each caption,
+  the views and the path query option. Custom-number parsing, settings and the undo history are in
+  the core and tested in `editor_test`. Still open: the grid/graph mouse editing itself.
+- **done** **Fuzz the core**: `fuzz_test` (random inputs of random sizes through every algorithm with
+  the replay/undo/call-stack checks and player seeks); 150 rounds in ctest, 20 000 per compiler every
+  night under the sanitizers (`.github/workflows/fuzz.yml`).
+- **done** **Documentation**: animated GIFs per tab in the README (`docs/make_gifs.py`) and
+  [docs/adding-an-algorithm.md](docs/adding-an-algorithm.md).
 
 ## Suggested order
 

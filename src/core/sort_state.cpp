@@ -53,6 +53,10 @@ void apply(SortState& state, const Event& event) {
 		state.rangeLo = event.a;
 		state.rangeHi = event.b;
 		break;
+	case EventType::Call:
+	case EventType::Return:
+		applyFrame(state.frames, state.calls, event);
+		break;
 	default: // messages and graph events do not change a sorting state
 		break;
 	}
@@ -88,6 +92,10 @@ void undo(SortState& state, const Event& event) {
 	case EventType::Range:
 		state.rangeLo = pairFirst(event.old);
 		state.rangeHi = pairSecond(event.old);
+		break;
+	case EventType::Call:
+	case EventType::Return:
+		undoFrame(state.frames, state.calls, event);
 		break;
 	default: // messages and graph events do not change a sorting state
 		break;

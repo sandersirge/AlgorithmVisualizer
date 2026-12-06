@@ -426,6 +426,9 @@ Caption SortMode::captionFor(const Event* event) const {
 		return {{"Now working on "},
 		        {std::format("a[{}..{}]", event->a, event->b), theme::BAR},
 		        {std::format("  ({} values)", event->b - event->a + 1), MUTED}};
+	case EventType::Call:
+	case EventType::Return:
+		return callCaption(*event);
 	case EventType::Message:
 		return {{tracer_->messages()[static_cast<size_t>(event->a)]}};
 	default: // graph events do not occur in sorting
@@ -533,8 +536,21 @@ void SortMode::animate(double seconds) {
 		shownCursor_ = cursor;
 		return;
 	}
+	// About one step long while playing; a quarter second when stepping by hand
+	double duration = player_.playing() ? std::min(0.3, 0.8 / player_.speed()) : 0.25;
 	if (cursor != shownCursor_) {
 		std::size_t steps = cursor > shownCursor_ ? cursor - shownCursor_ : shownCursor_ - cursor;
+		// One step forward that copies a value between the array and aux: let a bar fly
+		flight_.reset();
+		if (smoothMotion_ && duration >= 0.03 && cursor == shownCursor_ + 1) {
+			const Event& event = player_.history()[cursor - 1];
+			if ((event.type == EventType::Set || event.type == EventType::AuxSet) && event.b >= 0) {
+				flight_ = Flight{.fromAux = event.type == EventType::Set,
+				                 .from = event.b,
+				                 .to = event.a,
+				                 .value = static_cast<int>(event.value)};
+			}
+		}
 		if (!smoothMotion_ || steps > 16) {
 			snap();
 		} else {
@@ -560,11 +576,16 @@ void SortMode::animate(double seconds) {
 		}
 		shownCursor_ = cursor;
 	}
-	// About one step long while playing; a quarter second when stepping by hand
-	double duration = player_.playing() ? std::min(0.3, 0.8 / player_.speed()) : 0.25;
 	if (!smoothMotion_ || duration < 0.03) {
 		snap();
+		flight_.reset();
 		return;
+	}
+	if (flight_) {
+		flight_->progress += static_cast<float>(seconds / duration);
+		if (flight_->progress >= 1.f) {
+			flight_.reset();
+		}
 	}
 	auto alpha = static_cast<float>(1.0 - std::exp(-seconds * 5.0 / duration));
 	for (std::size_t i = 0; i < n; i++) {
@@ -686,6 +707,8 @@ void SortMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 	ImDrawList* text = ImGui::GetBackgroundDrawList();
 	float fontSize = ImGui::GetFontSize();
 	sf::VertexArray shapes(sf::PrimitiveType::Triangles);
+	std::optional<BarRow> valuesRow; // where the array and aux bars are, for a flying copy
+	std::optional<BarRow> auxRow;
 	float y = area.position.y;
 	for (const auto& [strip, weight] : strips) {
 		float stripHeight = available * weight / weights + (strip == Strip::Values ? POINTER_ROW : 0.f);
@@ -731,6 +754,11 @@ void SortMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 		barsArea.position.y += LABEL_ROOM;
 		barsArea.size.y -= LABEL_ROOM + (strip == Strip::Values ? POINTER_ROW : 0.f);
 		BarRow row{barsArea, count, maxValue};
+		if (strip == Strip::Values) {
+			valuesRow = row;
+		} else if (strip == Strip::Aux) {
+			auxRow = row;
+		}
 
 		sf::VertexArray bars(sf::PrimitiveType::Triangles);
 		for (std::size_t i = 0; i < count; i++) {
@@ -803,6 +831,19 @@ void SortMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 			addRect(shapes, {{x0, base + px(16.f)}, {thick, px(5.f)}}, theme::BAR);
 			addRect(shapes, {{x1 - thick, base + px(16.f)}, {thick, px(5.f)}}, theme::BAR);
 		}
+		// The call stack row under the mouse: the range that call works on, in the accent colour
+		if (hoveredFrame_ >= 0 && static_cast<size_t>(hoveredFrame_) < state.frames.size()) {
+			const Frame& frame = state.frames[static_cast<size_t>(hoveredFrame_)];
+			auto [lo, hi] = algo.calls[static_cast<size_t>(frame.kind)].rangeOf(frame);
+			if (lo >= 0 && hi >= lo && hi < static_cast<int>(count)) {
+				float x0 = row.left(static_cast<float>(lo));
+				float x1 = row.left(static_cast<float>(hi)) + slot;
+				float thick = std::max(2.f, px(3.f));
+				addRect(shapes, {{x0, base + px(23.f)}, {x1 - x0, thick}}, theme::CALL_HOVER);
+				addRect(shapes, {{x0, base + px(14.f)}, {thick, px(12.f)}}, theme::CALL_HOVER);
+				addRect(shapes, {{x1 - thick, base + px(14.f)}, {thick, px(12.f)}}, theme::CALL_HOVER);
+			}
+		}
 		if (state.pivot >= 0) {
 			pointer(state.pivot, theme::PIVOT, slot >= px(40.f) ? "pivot" : "");
 		}
@@ -840,4 +881,25 @@ void SortMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 		}
 	}
 	target.draw(shapes);
+
+	// The copied value on its way from aux to the array (or back), drawn over both strips
+	if (flight_ && valuesRow && auxRow) {
+		const BarRow& source = flight_->fromAux ? *auxRow : *valuesRow;
+		const BarRow& goal = flight_->fromAux ? *valuesRow : *auxRow;
+		auto v = static_cast<float>(flight_->value);
+		sf::FloatRect from{{source.left(static_cast<float>(flight_->from)), source.top(v)},
+		                   {source.slot() - source.gap(), source.height(v)}};
+		sf::FloatRect to{{goal.left(static_cast<float>(flight_->to)), goal.top(v)},
+		                 {goal.slot() - goal.gap(), goal.height(v)}};
+		float t = std::clamp(flight_->progress, 0.f, 1.f);
+		t = t * t * (3.f - 2.f * t); // ease in and out
+		auto lerp = [t](float a, float b) { return a + (b - a) * t; };
+		sf::FloatRect rect{{lerp(from.position.x, to.position.x), lerp(from.position.y, to.position.y)},
+		                   {lerp(from.size.x, to.size.x), lerp(from.size.y, to.size.y)}};
+		sf::VertexArray ghost(sf::PrimitiveType::Triangles);
+		sf::Color color = theme::WRITE;
+		color.a = 170;
+		addRect(ghost, rect, color);
+		target.draw(ghost);
+	}
 }

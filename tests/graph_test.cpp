@@ -444,6 +444,8 @@ void testDirected() {
 		check(samePartition(s->state().group, ref), name + ": components = Kosaraju's");
 		check(std::ranges::all_of(s->state().group, [](int c) { return c >= 0; }),
 		      name + ": every node in one");
+		check(s->state().frames.empty() && s->state().calls == g.nodeCount(),
+		      name + ": one visit call per node, all returned");
 	}
 	// Undirected graphs are refused by the topological sort, but Tarjan finds the connected parts
 	Graph g = randomGraph(rng, 6, 0.3, 1, 5, false);

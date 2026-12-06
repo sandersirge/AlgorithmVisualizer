@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/call_stack.hpp"
 #include "core/event.hpp"
 
 #include <cstdint>
@@ -42,11 +43,13 @@ struct GraphState {
 	std::vector<long long> matrix; // row-major, matrixSize x matrixSize
 	// The first step of the best known path from row to column (-1 = none yet), for path queries
 	std::vector<int> next;
+	std::vector<Frame> frames; // the call stack of recursive algorithms (IDA*, Tarjan), outermost first
 
 	long long visited = 0;  // Mark events to Visited / VisitedB
 	long long reached = 0;  // Reach events (discoveries and distance improvements)
 	long long accepted = 0; // edges marked Tree
 	long long matrixWrites = 0;
+	long long calls = 0; // Call events
 
 	static GraphState initial(int nodes, int edges = 0, bool matrix = false);
 

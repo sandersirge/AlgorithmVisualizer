@@ -11,6 +11,7 @@
 
 #include <array>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -42,6 +43,7 @@ private:
 	bool applyCustomInput();
 	const std::vector<std::string_view>& pseudocode() const override { return algorithm().pseudocode; }
 	std::string_view stepUnit() const override { return algorithm().stepUnit; }
+	const std::vector<CallSignature>& callSignatures() const override { return algorithm().calls; }
 	Caption captionFor(const Event* event) const override;
 	// Moves the drawn bars towards the state: swapped bars slide, written bars grow or shrink
 	void animate(double seconds);
@@ -77,4 +79,14 @@ private:
 	std::vector<float> shownValue_;
 	std::vector<float> shownAux_;
 	std::size_t shownCursor_ = 0;
+	// A value being copied between the array and aux (merge sort and friends): a bar flies from its
+	// source to its target over one animation step
+	struct Flight {
+		bool fromAux; // aux -> array (Set), otherwise array -> aux (AuxSet)
+		int from;
+		int to;
+		int value;
+		float progress = 0.f; // 0..1
+	};
+	std::optional<Flight> flight_;
 };

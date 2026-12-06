@@ -150,7 +150,7 @@ jobs:
       - name: Run clang-tidy
         run: |
           clang-tidy --version
-          find src/core tests -name '*.cpp' | xargs -P "$(nproc)" -n 1 clang-tidy -p build --quiet
+          find src/core tests -name '*.cpp' ! -name 'gui_*' | xargs -P "$(nproc)" -n 1 clang-tidy -p build --quiet
 
   format:
     # clang-format is pinned (versions format a few constructs differently); format locally with the

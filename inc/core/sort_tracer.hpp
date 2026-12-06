@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/call_stack.hpp"
 #include "core/event.hpp"
 
 #include <string>
@@ -58,6 +59,11 @@ public:
 	Event pivot(int i, int line);
 	Event range(int lo, int hi, int line);
 	Event message(std::string text, int line = -1);
+	// Recursive calls for the call stack panel: call() pushes a frame (kind = index into the
+	// algorithm's SortAlgorithm::calls), ret() pops the top one. Every call() needs its ret().
+	Event call(int kind, int a, int b = -1, int c = -1, int line = -1);
+	Event ret(int line = -1);
+	int depth() const { return static_cast<int>(frames_.size()); }
 
 	// The next event starts a larger step (a pass, a merge, ...); see Event::begins
 	void beginStep() { beginNext_ = true; }
@@ -73,6 +79,7 @@ private:
 	std::vector<int> counts_;
 	std::vector<std::uint8_t> sorted_;
 	std::vector<std::string> messages_;
+	std::vector<Frame> frames_;
 	int keyDivisor_;
 	int maxKey_ = 0;
 	int result_ = 0;

@@ -14,6 +14,11 @@
 // they are needed (or by prefetch()) and recorded, so stepping back undoes recorded events.
 //
 // State needs free functions apply(State&, const Event&) and undo(State&, const Event&).
+//
+// Keyframes: copies of the state at regular steps, made the first time playback passes them, so a
+// seek far away starts from the nearest copy instead of applying or undoing every event in between.
+// There are at most MAX_KEYFRAMES; when they run out the spacing doubles and every other one goes, so
+// memory stays bounded whatever the run's length and a seek applies at most one spacing of events.
 template <typename State>
 class Player {
 public:
@@ -21,10 +26,15 @@ public:
 	static constexpr std::size_t DEFAULT_LIMIT = 2'000'000;
 	static constexpr double MIN_SPEED = 0.5;
 	static constexpr double MAX_SPEED = 20'000.0;
+	static constexpr std::size_t FIRST_KEYFRAME_SPACING = 1024;
+	static constexpr std::size_t MAX_KEYFRAMES = 48;
 
 	void load(State initial, Generator<Event> generator, std::size_t limit = DEFAULT_LIMIT) {
 		generator_ = std::move(generator);
 		state_ = std::move(initial);
+		keyframes_.clear();
+		keyframes_.push_back({0, state_});
+		keyframeSpacing_ = FIRST_KEYFRAME_SPACING;
 		history_.clear();
 		cursor_ = 0;
 		limit_ = limit;
@@ -45,6 +55,9 @@ public:
 		}
 		apply(state_, history_[cursor_]);
 		cursor_++;
+		if (cursor_ % keyframeSpacing_ == 0 && cursor_ > keyframes_.back().step) {
+			addKeyframe();
+		}
 		return true;
 	}
 
@@ -90,13 +103,29 @@ public:
 		return !playing_ && breakCursor_ == cursor_ && cursor_ > 0 && onBreakpoint(history_[cursor_ - 1]);
 	}
 
-	// Goes to the state after `step` events (pulls more events if needed; stops at the end)
+	// Goes to the state after `step` events (pulls more events if needed; stops at the end). Starts
+	// from the nearest keyframe at or before `step` when that is closer than the current step.
 	void seek(std::size_t step) {
+		const Keyframe* best = nullptr;
+		for (const Keyframe& keyframe : keyframes_) {
+			if (keyframe.step <= step) {
+				best = &keyframe;
+			}
+		}
+		std::size_t distance = cursor_ > step ? cursor_ - step : step - cursor_;
+		if (best && step - best->step < distance && best->step != cursor_) {
+			state_ = best->state;
+			cursor_ = best->step;
+		}
 		while (cursor_ > step && stepBack()) {
 		}
 		while (cursor_ < step && stepForward()) {
 		}
 	}
+
+	// Keyframes held now and their spacing (for the tests)
+	std::size_t keyframeCount() const { return keyframes_.size(); }
+	std::size_t keyframeSpacing() const { return keyframeSpacing_; }
 
 	void restart() {
 		pause();
@@ -176,6 +205,23 @@ private:
 	// True when another event can be applied (pulls it from the generator if needed)
 	bool hasNext() { return cursor_ < history_.size() || pull(); }
 
+	struct Keyframe {
+		std::size_t step;
+		State state;
+	};
+
+	void addKeyframe() {
+		if (keyframes_.size() >= MAX_KEYFRAMES) {
+			// Double the spacing: keep the keyframes at multiples of the new spacing
+			keyframeSpacing_ *= 2;
+			std::erase_if(keyframes_, [this](const Keyframe& k) { return k.step % keyframeSpacing_ != 0; });
+			if (cursor_ % keyframeSpacing_ != 0) {
+				return;
+			}
+		}
+		keyframes_.push_back({cursor_, state_});
+	}
+
 	bool onBreakpoint(const Event& event) const {
 		return event.line >= 0 && static_cast<std::size_t>(event.line) < breakpoints_.size() &&
 		       breakpoints_[static_cast<std::size_t>(event.line)];
@@ -202,6 +248,8 @@ private:
 	Generator<Event> generator_;
 	State state_{};
 	std::vector<Event> history_;
+	std::vector<Keyframe> keyframes_; // by step; the first is step 0
+	std::size_t keyframeSpacing_ = FIRST_KEYFRAME_SPACING;
 	std::size_t cursor_ = 0;
 	std::size_t limit_ = DEFAULT_LIMIT;
 	bool finished_ = true;

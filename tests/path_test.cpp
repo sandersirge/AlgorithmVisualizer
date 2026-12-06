@@ -1,6 +1,7 @@
 // Path searches on random grids: they find a path exactly when one exists, the path is valid,
 // the optimal ones match a reference Dijkstra / BFS, and the recorded steps replay and undo.
 // Also: the maze generators give connected mazes.
+#include "call_check.hpp"
 #include "check.hpp"
 #include "core/grid.hpp"
 #include "core/paths.hpp"
@@ -84,7 +85,8 @@ void testSearch(const PathAlgorithm& algorithm, const Grid& grid, const std::str
 	std::vector<Event> events;
 	for (const Event& event : algorithm.run(tracer, problem)) {
 		events.push_back(event);
-		if (events.size() > 3'000'000) {
+		// IDA* on weighted grids re-expands a lot, and each expansion is a call and a return as well
+		if (events.size() > 6'000'000) {
 			check(false, name + ": too many steps");
 			return;
 		}
@@ -135,6 +137,11 @@ void testSearch(const PathAlgorithm& algorithm, const Grid& grid, const std::str
 		undo(state, *it);
 	}
 	check(state == start, name + ": undoing all steps restores the start");
+
+	// Call stack (IDA*): balanced; when the goal is found the open frames are the path
+	test::CallStats calls = test::checkCalls(events, algorithm.calls, name);
+	check(calls.openAtEnd == static_cast<int>(algorithm.calls.empty() ? 0 : path.size()),
+	      name + ": open calls at the end = the path");
 }
 
 void testSearches() {

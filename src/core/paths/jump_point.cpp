@@ -204,7 +204,10 @@ Generator<Event> jumpPointSearch(GraphTracer& t, const SearchProblem& p) {
 			YIELD_FROM(markPath(t, fillIn(g, chainTo(t, u)), 3));
 			co_return;
 		}
-		for (auto [nx, ny] : prunedNeighbors(g, u, t.parentOf(u))) {
+		// A named vector, not a temporary range: temporaries in a coroutine frame are what GCC
+		// sometimes fails to destroy (see Components::merge)
+		std::vector<std::pair<int, int>> directions = prunedNeighbors(g, u, t.parentOf(u));
+		for (auto [nx, ny] : directions) {
 			scanned.clear();
 			int jumpPoint = jumper.jump(nx, ny, g.xOf(u), g.yOf(u));
 			for (int cell : scanned) {

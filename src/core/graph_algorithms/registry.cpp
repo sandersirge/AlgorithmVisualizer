@@ -21,23 +21,24 @@ int Components::find(int node) {
 	return node;
 }
 
-std::pair<int, std::vector<int>> Components::merge(int a, int b) {
+int Components::merge(int a, int b, std::vector<int>& moved) {
+	moved.clear();
 	int ra = find(a);
 	int rb = find(b);
 	if (ra == rb) {
-		return {ra, {}};
+		return ra;
 	}
 	// The smaller set joins the larger one
 	if (members_[static_cast<size_t>(ra)].size() < members_[static_cast<size_t>(rb)].size()) {
 		std::swap(ra, rb);
 	}
-	std::vector<int> moved = std::move(members_[static_cast<size_t>(rb)]);
+	moved = std::move(members_[static_cast<size_t>(rb)]);
 	members_[static_cast<size_t>(rb)].clear();
 	auto& target = members_[static_cast<size_t>(ra)];
 	target.insert(target.end(), moved.begin(), moved.end());
 	parent_[static_cast<size_t>(rb)] = ra;
 	count_--;
-	return {ra, moved};
+	return ra;
 }
 
 } // namespace graphs

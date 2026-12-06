@@ -17,8 +17,10 @@ class Components {
 public:
 	explicit Components(int nodes);
 	int find(int node);
-	// Merges the sets of a and b; returns the root that remains and the nodes that changed set
-	std::pair<int, std::vector<int>> merge(int a, int b);
+	// Merges the sets of a and b; returns the root that remains and puts the nodes that changed set
+	// into `moved`. (An out-parameter, not a returned pair: the callers are coroutines, and GCC does not
+	// always destroy a structured binding's hidden object in a coroutine frame, which leaked the vector.)
+	int merge(int a, int b, std::vector<int>& moved);
 	int count() const { return count_; }
 
 private:

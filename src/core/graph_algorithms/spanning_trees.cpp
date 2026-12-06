@@ -109,6 +109,7 @@ Generator<Event> kruskal(GraphTracer& t, const Graph& g) {
 	std::ranges::sort(order, [&g](int a, int b) { return lighter(g, a, b); });
 	co_yield t.message("Sorted " + std::to_string(order.size()) + " edges by weight", 0);
 	Components components(n);
+	std::vector<int> moved; // the nodes of the last merge (filled by Components::merge)
 	for (int v = 0; v < n; v++) {
 		co_yield t.group(v, v, 1);
 	}
@@ -122,7 +123,7 @@ Generator<Event> kruskal(GraphTracer& t, const Graph& g) {
 		co_yield t.markEdge(e, EdgeMark::Candidate, 2);
 		if (components.find(edge.from) != components.find(edge.to)) {
 			co_yield t.markEdge(e, EdgeMark::Tree, 3);
-			auto [root, moved] = components.merge(edge.from, edge.to);
+			int root = components.merge(edge.from, edge.to, moved);
 			YIELD_FROM(recolour(t, root, moved, 3));
 			accepted++;
 		} else {
@@ -134,6 +135,7 @@ Generator<Event> kruskal(GraphTracer& t, const Graph& g) {
 Generator<Event> boruvka(GraphTracer& t, const Graph& g) {
 	int n = g.nodeCount();
 	Components components(n);
+	std::vector<int> moved; // the nodes of the last merge (filled by Components::merge)
 	for (int v = 0; v < n; v++) {
 		co_yield t.group(v, v, 0);
 	}
@@ -172,7 +174,7 @@ Generator<Event> boruvka(GraphTracer& t, const Graph& g) {
 			const GraphEdge& edge = g.edges()[static_cast<size_t>(e)];
 			if (components.find(edge.from) != components.find(edge.to)) {
 				co_yield t.markEdge(e, EdgeMark::Tree, 3);
-				auto [root, moved] = components.merge(edge.from, edge.to);
+				int root = components.merge(edge.from, edge.to, moved);
 				YIELD_FROM(recolour(t, root, moved, 4));
 				merged = true;
 			}

@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cstdlib>
 #include <format>
 #include <span>
 #include <string>
@@ -35,10 +36,11 @@ public:
 	// (used by --screenshot --option)
 	bool setOption(std::string_view name, std::string_view value) override {
 		if (name == "progress") {
-			double fraction = -1.0;
-			auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), fraction);
-			if (error != std::errc{} || end != value.data() + value.size() || fraction < 0.0 ||
-			    fraction > 1.0) {
+			// strtod, not from_chars: floating-point from_chars needs macOS 26 (the package targets older)
+			std::string text(value);
+			char* end = nullptr;
+			double fraction = std::strtod(text.c_str(), &end);
+			if (text.empty() || end != text.c_str() + text.size() || !(fraction >= 0.0 && fraction <= 1.0)) {
 				return false;
 			}
 			motion_.hold(fraction);

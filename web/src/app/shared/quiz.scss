@@ -1,0 +1,71 @@
+.toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.score {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.question {
+  margin: 10px 0 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  color: var(--accent);
+  animation: appear 0.3s ease-out;
+}
+
+.option {
+  display: flex;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  margin-bottom: 4px;
+  animation: appear 0.3s ease-out backwards;
+
+  @for $i from 1 through 4 {
+    &:nth-of-type(#{$i}) {
+      animation-delay: #{$i * 0.05}s;
+    }
+  }
+
+  &.wrong {
+    background: #8c3338;
+    animation: shake 0.35s;
+  }
+}
+
+.key {
+  color: var(--muted);
+}
+
+.retry {
+  color: var(--write);
+  font-size: 13px;
+}
+
+.hint {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+@keyframes shake {
+  25% {
+    transform: translateX(-4px);
+  }
+  75% {
+    transform: translateX(4px);
+  }
+}

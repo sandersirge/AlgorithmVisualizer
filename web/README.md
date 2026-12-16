@@ -1,0 +1,34 @@
+# Algorithm Visualizer for the web
+
+The browser version of [Algorithm Visualizer](../README.md): sorting, grid path searches and graph
+algorithms, step by step, with the same algorithms, pseudocode, captions, breakpoints, coarse steps,
+call stack and quiz as the desktop app.
+
+## Run
+
+Needs Node.js 24 or newer.
+
+```sh
+npm ci
+npm start                    # dev server at http://localhost:4200
+npx ng test --watch=false    # unit tests (vitest)
+npx ng build                 # production build in dist/algoviz-web/browser
+npx prettier --check "src/**/*.{ts,html,scss}"
+```
+
+## Layout
+
+| Folder | What |
+|---|---|
+| `src/app/core` | The algorithms and the playback engine, ported from `src/core` (no Angular in here) |
+| `src/app/core/sorts`, `paths`, `graph-algorithms` | One file per C++ file of the desktop app |
+| `src/app/shared` | The run controller (player + requestAnimationFrame + quiz), playback bar, panels, canvas, export |
+| `src/app/sorting`, `grid`, `graph` | The three tabs: a page component and a canvas renderer each |
+
+Algorithms are generator functions that `yield` one event per step (`yield*` where the C++ code uses
+`YIELD_FROM`). The player pulls them lazily, records the events in typed arrays, and steps back by
+undoing events, with keyframes for fast seeking, exactly as in the desktop app. The random numbers
+are the same SplitMix64, so a seed gives the same array, maze or graph in both versions.
+
+The renderers keep a little state between frames to animate what changed: a step's animation runs
+for at most 320 ms (shorter at high speeds), and jumps (seeks, coarse steps) land at once.

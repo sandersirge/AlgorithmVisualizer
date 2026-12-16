@@ -1,0 +1,204 @@
+<aside class="controls">
+  <app-section title="Algorithm">
+    <select (change)="selectAlgorithm($any($event.target).value)" aria-label="Algorithm">
+      @for (family of families; track family) {
+        <optgroup [label]="family">
+          @for (a of algorithms; track a.id) {
+            @if (a.family === family) {
+              <option [value]="a.id" [selected]="a.id === algorithm().id">{{ a.name }}</option>
+            }
+          }
+        </optgroup>
+      }
+    </select>
+    @if (algorithm().gridOnly && !diagonal()) {
+      <p class="hint">Jump point search works with and without diagonal moves.</p>
+    }
+  </app-section>
+
+  <app-section title="Edit">
+    <div class="segmented tools">
+      @for (t of tools; track t.id) {
+        <button
+          [class.active]="tool() === t.id"
+          (click)="tool.set(t.id)"
+          [title]="t.label + ' (' + t.key + ')'"
+        >
+          {{ t.label }}
+        </button>
+      }
+    </div>
+    @if (tool() === 'weight') {
+      <label class="field">
+        <span>Weight</span>
+        <input
+          type="range"
+          min="1"
+          max="9"
+          [value]="brushWeight()"
+          (input)="brushWeight.set($any($event.target).valueAsNumber)"
+        />
+        <output>{{ brushWeight() }}</output>
+      </label>
+    }
+    <p class="hint">Drag on the grid to paint; right-drag erases. Drag S and G to move them.</p>
+    <div class="segmented">
+      <button (click)="undo()" [disabled]="!canUndo()" title="Undo (Ctrl+Z)">↶ Undo</button>
+      <button (click)="undo(true)" [disabled]="!canRedo()" title="Redo (Ctrl+Y)">↷ Redo</button>
+    </div>
+    <div class="segmented" style="margin-top: 6px">
+      <button (click)="clearWalls()">Clear walls</button>
+      <button (click)="clearWeights()">Clear weights</button>
+    </div>
+  </app-section>
+
+  <app-section title="Maze">
+    <select (change)="maze.set(+$any($event.target).value)" aria-label="Maze">
+      @for (m of mazes; track m.kind) {
+        <option [value]="m.kind" [selected]="m.kind === maze()">{{ m.name }}</option>
+      }
+    </select>
+    <label class="field" style="margin-top: 6px">
+      <span>Seed</span>
+      <input
+        type="number"
+        min="0"
+        [value]="seed()"
+        (change)="seed.set($any($event.target).valueAsNumber || 0)"
+      />
+    </label>
+    <div class="segmented">
+      <button (click)="generate(false)">Generate</button>
+      <button (click)="generate(true)" title="M">New seed (M)</button>
+    </div>
+  </app-section>
+
+  <app-section title="Grid">
+    <label class="field">
+      <span>Columns</span>
+      <input
+        type="range"
+        min="5"
+        max="120"
+        [value]="columns()"
+        (change)="resize($any($event.target).valueAsNumber, rows())"
+      />
+      <output>{{ columns() }}</output>
+    </label>
+    <label class="field">
+      <span>Rows</span>
+      <input
+        type="range"
+        min="5"
+        max="80"
+        [value]="rows()"
+        (change)="resize(columns(), $any($event.target).valueAsNumber)"
+      />
+      <output>{{ rows() }}</output>
+    </label>
+    <label class="check"
+      ><input
+        type="checkbox"
+        [checked]="diagonal()"
+        (change)="setDiagonal($any($event.target).checked)"
+      />
+      Diagonal moves (D)</label
+    >
+    <label class="check"
+      ><input
+        type="checkbox"
+        [checked]="showNumbers()"
+        (change)="showNumbers.set($any($event.target).checked)"
+      />
+      Distances in cells</label
+    >
+    <label class="check"
+      ><input
+        type="checkbox"
+        [checked]="showTree()"
+        (change)="showTree.set($any($event.target).checked)"
+      />
+      Search tree</label
+    >
+  </app-section>
+
+  <app-section title="Colours">
+    <ul class="legend">
+      <li><i [style.background]="'#3cafb9'"></i>frontier</li>
+      <li><i [style.background]="'#4669c8'"></i>visited</li>
+      <li><i [style.background]="'#e69646'"></i>frontier (goal side)</li>
+      <li><i [style.background]="'#af5f3c'"></i>visited (goal side)</li>
+      <li><i [style.background]="'#7d87af'"></i>scanned (JPS)</li>
+      <li><i [style.background]="'#fad750'"></i>path</li>
+      <li><i [style.background]="'#966937'"></i>heavy cell</li>
+      <li><i [style.background]="'#0e0f13'" style="outline: 1px solid #444"></i>wall</li>
+    </ul>
+  </app-section>
+
+  <app-section title="Keys">
+    <dl class="keys">
+      <dt>Space</dt>
+      <dd>play / pause</dd>
+      <dt>← →</dt>
+      <dd>step back / forward</dd>
+      <dt>Shift+← →</dt>
+      <dd>a whole {{ unit() || 'step' }}</dd>
+      <dt>W E H S G</dt>
+      <dd>wall, erase, weight, start, goal</dd>
+      <dt>1 – 9</dt>
+      <dd>weight brush</dd>
+      <dt>M / D</dt>
+      <dd>new maze / diagonal</dd>
+      <dt>Ctrl+Z / Y</dt>
+      <dd>undo / redo</dd>
+    </dl>
+  </app-section>
+</aside>
+
+<main class="stage">
+  <div class="caption"><app-caption [parts]="caption()" /></div>
+  <app-stage-canvas
+    #stage
+    class="canvas editable"
+    [draw]="drawFn"
+    [ctrl]="ctrl"
+    (pointerdown)="pointerDown($event)"
+    (pointermove)="pointerMove($event)"
+    (pointerup)="pointerUp()"
+    (pointercancel)="pointerUp()"
+    (pointerleave)="pointerLeave()"
+    (contextmenu)="$event.preventDefault()"
+  />
+  <div class="status">{{ hoverText() }}</div>
+  <app-playback-bar [ctrl]="ctrl" [unit]="unit()" />
+</main>
+
+<aside class="info">
+  <h2>{{ algorithm().name }}</h2>
+  <span class="chip">{{ algorithm().family }}</span>
+  <p class="description">{{ algorithm().description }}</p>
+
+  <app-section title="Properties"><app-stats [items]="properties()" /></app-section>
+  <app-section title="Counters"><app-stats [items]="counters()" /></app-section>
+  <app-section title="Quiz"><app-quiz [ctrl]="ctrl" /></app-section>
+  <app-section title="Current step"
+    ><div class="step-card"><app-caption [parts]="caption()" /></div
+  ></app-section>
+  @if (algorithm().calls?.length) {
+    <app-section title="Call stack"
+      ><app-call-stack [rows]="callRows()" (hover)="hoveredFrame.set($event)"
+    /></app-section>
+  }
+  <app-section title="Pseudocode">
+    <app-pseudocode
+      [lines]="algorithm().pseudocode"
+      [current]="currentLine()"
+      [breakpoints]="ctrl.breakpoints()"
+      (toggle)="ctrl.toggleBreakpoint($event)"
+      (clear)="ctrl.clearBreakpoints()"
+    />
+  </app-section>
+  <app-section title="Export">
+    <app-export-panel [stage]="stage" [stepLog]="stepLog" [name]="algorithm().id" />
+  </app-section>
+</aside>

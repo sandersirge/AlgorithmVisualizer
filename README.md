@@ -10,6 +10,10 @@ Written in C++23 with [SFML 3.1](https://www.sfml-dev.org/) for drawing and
 [Dear ImGui](https://github.com/ocornut/imgui) (through [ImGui-SFML](https://github.com/SFML/imgui-sfml))
 for the panels.
 
+**Web version:** the same algorithms run in the browser, with smoother animations, in
+[`web/`](web/README.md) (Angular and TypeScript; published to GitHub Pages by
+[pages.yml](.github/workflows/pages.yml)).
+
 ![Bubble sort halfway](docs/screenshot.png)
 
 | Sorting | Grid | Graph |
@@ -151,6 +155,22 @@ AppImage and a plain program for Linux, and `Algorithm Visualizer.app` for macOS
 the first time with right-click > Open). `SHA256SUMS.txt` lists their checksums. SFML 3.1 is used when installed (MSYS2:
 `pacman -S mingw-w64-ucrt-x86_64-sfml`, Homebrew: `brew install sfml`) and downloaded and built
 otherwise. Configure with `-DALGOVIZ_BUILD_GUI=OFF` to build only the algorithms and tests.
+
+## Web version
+
+[`web/`](web/README.md) is an Angular 22 app with all three tabs and every algorithm, ported to
+TypeScript (generator functions in place of the C++ coroutines; the same seeds give the same inputs,
+mazes and graphs). It adds animations the desktop app does not have: swaps arc over each other, values
+fly between the array and the helper array, grid cells blend and pop as they change, edges carry a
+moving pulse, and found paths glow with marching dashes. Export there is a step log, a PNG or a video
+of the drawing (WebM/MP4).
+
+```sh
+cd web
+npm ci
+npm start              # http://localhost:4200
+npx ng test --watch=false
+```
 
 ## Keys
 

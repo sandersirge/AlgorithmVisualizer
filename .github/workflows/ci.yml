@@ -165,3 +165,30 @@ jobs:
           pipx install clang-format==21.1.8
           clang-format --version
           find src inc tests -name '*.cpp' -o -name '*.hpp' | xargs clang-format --dry-run --Werror
+  web:
+    # The Angular web version in web/ (TypeScript port of the core)
+    name: Web (Angular)
+    runs-on: ubuntu-26.04
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Check formatting
+        run: npx prettier --check "src/**/*.{ts,html,scss}"
+
+      - name: Test
+        run: npx ng test --watch=false
+
+      - name: Build
+        run: npx ng build

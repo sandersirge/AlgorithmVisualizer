@@ -39,6 +39,13 @@ Items marked **done** below are released: phase 1 in v1.1.0, 2.1, 2.2, 2.4 and 2
 - 3.1 / 3.2 / 3.4 so far: introsort, dual-pivot quick sort, binary insertion sort, radix LSD in base
   2 and 16; weighted A\* (fixed w = 2, no slider yet) and bidirectional Dijkstra (reverse costs from
   `Grid::predecessors`); Wilson's, Aldous-Broder, growing tree, sidewinder and binary tree mazes.
+- 4.4: not WebAssembly but a port: the core (events, player, tracers, 27 sorts, 11 path searches, 11
+  mazes, 7 graph algorithms, presets) is TypeScript in `web/src/app/core`, with generators in place
+  of the coroutines and SplitMix64 on BigInt so seeds give the same data as the desktop app (graph
+  presets were compared against `graph.cpp` output). The UI is Angular with canvas drawing and its
+  own animations. Not ported: the race and benchmark views, saved settings and the command line. The
+  web tests (vitest) mirror the core tests at smaller sizes; CI builds and tests `web/`, and
+  `pages.yml` publishes it.
 - Also fixed on the way: grid drags could get stuck when the mouse was released over a panel;
   a stale hovered node/edge index in the graph editor could erase past the end of the node list
   (Delete after deleting a node from its popup, or while dragging); `--preset` did nothing for the grid
@@ -97,7 +104,7 @@ Features that help a learner follow what happens, not just watch it.
 | 4.1 | **Data structures tab**: binary heap, BST / AVL / red-black tree insert and delete with rotations, hash table with chaining and probing, union-find | L | a tree layout view; the event/player core is reused unchanged |
 | 4.2 | **Save and load** inputs: arrays, grids and graphs as JSON; share a scenario as a file or a short code | M | a tiny JSON writer/reader; also used for presets and tests |
 | 4.3 | **Larger graphs** than 26 nodes: names beyond A–Z, zoom and pan, force-directed layout, import of edge lists | M | `Graph::nodeName`, a view transform in `GraphMode` |
-| 4.4 | **Web version** (WebAssembly) so it runs in a browser without installing | L | SFML has no web backend: the core compiles as is, the GUI would move to ImGui + SDL3/GLFW with WebGL via Emscripten |
+| 4.4 | **done** (not released) **Web version** so it runs in a browser without installing | L | done as a TypeScript port of the core with an Angular UI in `web/` instead of WebAssembly; see the note above |
 | 4.5 | **Estonian translation** (and a language switch) | M | all UI strings and descriptions through one table; the algorithm texts are the bulk |
 | 4.6 | **Accessibility**: a colour-blind-safe palette, a light theme, larger-text option, patterns as well as colours for marks | M | `theme.hpp`, `ui::applyTheme` |
 

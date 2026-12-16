@@ -1,0 +1,96 @@
+import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import { Player } from '../core/player';
+import { RunController } from './run-controller';
+
+const LOG_MIN = Math.log(Player.MIN_SPEED);
+const LOG_MAX = Math.log(Player.MAX_SPEED);
+
+/** Play, pause, step (one event or a whole coarse step), speed and the step slider */
+@Component({
+  selector: 'app-playback-bar',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    @let c = ctrl();
+    <div class="row">
+      <div class="buttons">
+        <button title="Restart (Home)" (click)="c.restart()">⏮</button>
+        @if (unit()) {
+          <button [title]="'Back one ' + unit() + ' (Shift+←)'" (click)="c.stepUnitBack()">
+            ⏪
+          </button>
+        }
+        <button title="Step back (←)" (click)="c.stepBack()">◀</button>
+        <button
+          class="play"
+          [class.playing]="playing()"
+          title="Play / pause (Space)"
+          (click)="c.togglePlay()"
+        >
+          {{ playing() ? '❚❚ Pause' : '▶ Play' }}
+        </button>
+        <button title="Step forward (→)" (click)="c.stepForward()">▶</button>
+        @if (unit()) {
+          <button [title]="'Forward one ' + unit() + ' (Shift+→)'" (click)="c.stepUnitForward()">
+            ⏩
+          </button>
+        }
+        <button title="Jump to the end (End)" (click)="c.toEnd()">⏭</button>
+      </div>
+      <label class="speed" title="Steps per second (+ / -)">
+        <input
+          type="range"
+          min="0"
+          max="1000"
+          [value]="speedPosition()"
+          (input)="setSpeed($any($event.target).valueAsNumber)"
+        />
+        <span>{{ speedText() }}</span>
+      </label>
+    </div>
+    <div class="scrub">
+      <input
+        type="range"
+        min="0"
+        [max]="total()"
+        [value]="cursor()"
+        (input)="c.seek($any($event.target).valueAsNumber)"
+        aria-label="Step"
+      />
+      <span class="step">step {{ cursor() }} / {{ total() }}{{ finished() ? '' : '+' }}</span>
+    </div>
+  `,
+  styleUrl: './playback-bar.scss',
+})
+export class PlaybackBar {
+  readonly ctrl = input.required<RunController<unknown>>();
+  /** What one coarse step is ("pass", "merge", ...); empty = no coarse step buttons */
+  readonly unit = input<string>('');
+
+  protected readonly playing = computed(() => {
+    this.ctrl().version();
+    return this.ctrl().player.playing;
+  });
+  protected readonly cursor = computed(() => {
+    this.ctrl().version();
+    return this.ctrl().player.cursor;
+  });
+  protected readonly total = computed(() => {
+    this.ctrl().version();
+    return this.ctrl().player.recorded;
+  });
+  protected readonly finished = computed(() => {
+    this.ctrl().version();
+    return this.ctrl().player.finished;
+  });
+  protected readonly speedPosition = computed(
+    () => ((Math.log(this.ctrl().speed()) - LOG_MIN) / (LOG_MAX - LOG_MIN)) * 1000,
+  );
+  protected readonly speedText = computed(() => {
+    const s = this.ctrl().speed();
+    return `${s < 10 ? s.toFixed(1) : Math.round(s)} steps/s`;
+  });
+
+  protected setSpeed(position: number): void {
+    this.ctrl().setSpeed(Math.exp(LOG_MIN + (position / 1000) * (LOG_MAX - LOG_MIN)));
+  }
+}

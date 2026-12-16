@@ -218,7 +218,7 @@ Generator<Event> twoOpt(GraphTracer& t, const Graph& g) {
 					continue; // the two legs meet at the start node
 				}
 				int a = tour[static_cast<size_t>(i)];
-				int b = tour[static_cast<size_t>(i + 1)];
+				int b = tour[static_cast<size_t>(i) + 1];
 				int c = tour[static_cast<size_t>(j)];
 				int d = tour[static_cast<size_t>((j + 1) % n)];
 				long long delta = m.at(a, c) + m.at(b, d) - m.at(a, b) - m.at(c, d);

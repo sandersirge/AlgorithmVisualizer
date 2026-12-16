@@ -60,7 +60,7 @@ Generator<Event> gridPrim(GraphTracer& t, const SearchProblem& p) {
 	if (p.grid != nullptr) {
 		graph.emplace(*p.grid);
 	}
-	if (!usable(t, p, graph ? &*graph : nullptr)) {
+	if (!graph || !usable(t, p, &*graph)) {
 		co_yield t.message("Needs the grid and its cell graph", -1);
 		co_return;
 	}
@@ -133,7 +133,7 @@ Generator<Event> gridKruskal(GraphTracer& t, const SearchProblem& p) {
 	if (p.grid != nullptr) {
 		graph.emplace(*p.grid);
 	}
-	if (!usable(t, p, graph ? &*graph : nullptr)) {
+	if (!graph || !usable(t, p, &*graph)) {
 		co_yield t.message("Needs the grid and its cell graph", -1);
 		co_return;
 	}
@@ -171,7 +171,7 @@ Generator<Event> gridBoruvka(GraphTracer& t, const SearchProblem& p) {
 	if (p.grid != nullptr) {
 		graph.emplace(*p.grid);
 	}
-	if (!usable(t, p, graph ? &*graph : nullptr)) {
+	if (!graph || !usable(t, p, &*graph)) {
 		co_yield t.message("Needs the grid and its cell graph", -1);
 		co_return;
 	}
@@ -232,7 +232,7 @@ Generator<Event> gridComponents(GraphTracer& t, const SearchProblem& p) {
 	if (p.grid != nullptr) {
 		graph.emplace(*p.grid);
 	}
-	if (!usable(t, p, graph ? &*graph : nullptr)) {
+	if (!graph || !usable(t, p, &*graph)) {
 		co_yield t.message("Needs the grid and its cell graph", -1);
 		co_return;
 	}

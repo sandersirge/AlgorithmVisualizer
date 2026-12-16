@@ -37,6 +37,7 @@ Generator<Event> deadEndFilling(GraphTracer& t, const SearchProblem& p) {
 	};
 	// Round 1 looks at every cell, later rounds at the neighbours of the cells just filled
 	std::vector<int> candidates;
+	candidates.reserve(static_cast<size_t>(n));
 	for (int cell = 0; cell < n; cell++) {
 		candidates.push_back(cell);
 	}

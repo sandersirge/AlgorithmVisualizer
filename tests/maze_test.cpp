@@ -147,7 +147,7 @@ void testRuns() {
 				for (const Event& event : events) {
 					known = known && (event.type == EventType::CellWeight || event.type == EventType::Mark ||
 					                  event.type == EventType::NodeGroup);
-					auto line = static_cast<size_t>(event.line);
+					auto line = static_cast<size_t>(static_cast<int>(event.line));
 					lines = lines && event.line >= 0 && line < info.pseudocode.size() &&
 					        !info.captions[line].empty();
 					if (event.type == EventType::CellWeight) {

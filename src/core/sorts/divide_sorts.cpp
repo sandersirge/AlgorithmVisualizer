@@ -846,8 +846,7 @@ std::vector<SortAlgorithm> divideSorts() {
 	                       "for width = 8, 16, 32, ...: symMerge each pair of neighbouring runs",
 	                       "symMerge(lo, hi, mid):  (merge a[lo..mid-1] and a[mid..hi])",
 	                       "  if a run has one value: binary search its place, swap it there",
-	                       "  binary search the cut: a[start..mid-1] > a[mid..cut-1], symmetric around "
-	                       "the middle",
+	                       "  binary search the cut: a[start..mid-1] > a[mid..cut-1] (symmetric)",
 	                       "  rotate them: reverse both, then reverse a[start..cut-1]",
 	                       "  symMerge(lo, middle-1, start); symMerge(middle, hi, cut)"},
 	        .complexity = {"O(n)", "O(n log^2 n)", "O(n log^2 n)", "O(log n)"},

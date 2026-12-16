@@ -76,7 +76,7 @@ export const ANY_ANGLE_SEARCHES: PathAlgorithm[] = [
       '  u = pop lowest f = g + h (skip outdated entries)',
       '  close u; if u == goal: follow the parents back',
       '  for each neighbour v of u that is not closed:',
-      "    if parent[u] sees v: g' = g[parent[u]] + line(parent[u], v); parent' = parent[u]",
+      "    if p = parent[u] sees v: g' = g[p] + line(p, v); parent' = p",
       "    else: g' = g[u] + w(u, v); parent' = u",
       "    if g' < g[v]: g[v] = g'; parent[v] = parent'; push v",
       'no path',

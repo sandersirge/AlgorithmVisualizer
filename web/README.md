@@ -23,7 +23,7 @@ npx prettier --check "src/**/*.{ts,html,scss}"
 | `src/app/core` | The algorithms and the playback engine, ported from `src/core` (no Angular in here) |
 | `src/app/core/sorts`, `paths`, `graph-algorithms` | One file per C++ file of the desktop app |
 | `src/app/shared` | The run controller (player + requestAnimationFrame + quiz), playback bar, panels, canvas, export |
-| `src/app/sorting`, `grid`, `graph` | The three tabs: a page component and a canvas renderer each |
+| `src/app/sorting`, `grid`, `graph` | The three tabs: a page component and a canvas renderer each; the sorting tab's race and benchmark and the grid tab's race as models next to them |
 
 Algorithms are generator functions that `yield` one event per step (`yield*` where the C++ code uses
 `YIELD_FROM`). The player pulls them lazily, records the events in typed arrays, and steps back by
@@ -32,3 +32,15 @@ are the same SplitMix64, so a seed gives the same array, maze or graph in both v
 
 The renderers keep a little state between frames to animate what changed: a step's animation runs
 for at most 320 ms (shorter at high speeds), and jumps (seeks, coarse steps) land at once.
+
+## Same as the desktop app
+
+`src/app/core/parity.spec.ts` runs every algorithm on fixed inputs and compares the number of events
+and a hash of them with `parity-fixture.ts`, which `tests/parity_test.cpp` writes from the C++ runs
+(and checks the C++ runs against). If an algorithm changes on purpose, change it in both versions and
+regenerate the fixture: `build/bin/parity_test web/src/app/core/parity-fixture.ts --write`.
+
+Settings are saved in localStorage with the desktop app's keys (`sort.algorithm`, `race.speed`, ...).
+The address takes the desktop command line options: `#/sorting?algorithm=quick&view=race&step=120`,
+`#/grid?preset=3&seed=9`, `#/graph?algorithm=floyd_warshall&query=A,J`, any settings key
+(`?grid.columns=60`) and `no-settings`.

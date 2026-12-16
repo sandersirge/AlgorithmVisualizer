@@ -1,9 +1,10 @@
-// The graph tab's drawing: edges, nodes and their labels
+// The graph tab's drawing: edges, nodes and their labels, and the step animations
 #include "gui/graph_mode.hpp"
 
 #include "graph_mode_shared.hpp"
 
 #include "core/random.hpp"
+#include "gui/motion.hpp"
 #include "gui/playback.hpp"
 #include "gui/scale.hpp"
 #include "gui/theme.hpp"
@@ -16,8 +17,79 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <numbers>
+#include <utility>
 
 using namespace graph_view;
+
+namespace {
+
+// How long a node or edge takes to change colour (seconds, at slow speeds)
+constexpr double FADE = 0.3;
+
+// The fill of a node with a mark and a group (-1 = none)
+sf::Color nodeFill(NodeMark mark, int group) {
+	sf::Color fill = NODE;
+	switch (mark) {
+	case NodeMark::Frontier:
+		fill = theme::FRONTIER;
+		break;
+	case NodeMark::Visited:
+		fill = theme::VISITED;
+		break;
+	case NodeMark::Path:
+		fill = theme::PATH;
+		break;
+	case NodeMark::FrontierB:
+		fill = theme::FRONTIER_B;
+		break;
+	case NodeMark::VisitedB:
+		fill = theme::VISITED_B;
+		break;
+	case NodeMark::Scanned:
+		fill = theme::SCANNED;
+		break;
+	default:
+		break;
+	}
+	// The group shows unless the mark says more than "seen" (as in the web version). A node on the path
+	// keeps its group colour and gets a ring in the path colour (pathRing).
+	if (group >= 0 && (mark == NodeMark::Unseen || mark == NodeMark::Visited || mark == NodeMark::Path)) {
+		fill = groupColor(group);
+	}
+	return fill;
+}
+
+sf::Color edgeMarkColor(EdgeMark mark) {
+	switch (mark) {
+	case EdgeMark::Candidate:
+		return theme::FRONTIER;
+	case EdgeMark::Tree:
+		return theme::SORTED;
+	case EdgeMark::Rejected:
+		return REJECTED;
+	case EdgeMark::Cut:
+		return theme::GOAL;
+	case EdgeMark::None:
+		break;
+	}
+	return EDGE;
+}
+
+// An edge with flow: blue, wider with more flow, orange when full
+sf::Color flowColor(long long flow, long long capacity) {
+	if (flow <= 0) {
+		return EDGE;
+	}
+	return flow >= capacity ? theme::WRITE : theme::VISITED;
+}
+
+float flowWidth(long long flow, long long capacity) {
+	return flow <= 0 || capacity <= 0 ? 2.f
+	                                  : 2.5f + 4.f * static_cast<float>(flow) / static_cast<float>(capacity);
+}
+
+} // namespace
 
 void GraphMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 	lastArea_ = area;
@@ -30,28 +102,35 @@ void GraphMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 	if (!sameShape) {
 		return; // a restart is pending
 	}
+	syncMotion();
+	double now = motion_.time();
+	bool lively = motion_.enabled(); // glows and marching dashes (not when smooth motion is off)
+	// Pulses and marching dashes: for a while after each change (see StepClock::liveliness())
+	auto live = static_cast<float>(motion_.liveliness());
+	double liveTime = motion_.liveTime();
+	const Event* moving = animatedEvent();
 
 	// Edge colours: the algorithm's edge marks, or for path searches the parent links and the path
 	int n = graph_.nodeCount();
-	std::vector<sf::Color> edgeColor(static_cast<size_t>(graph_.edgeCount()), EDGE);
-	std::vector<float> edgeWidth(static_cast<size_t>(graph_.edgeCount()), 2.f);
-	for (int e = 0; e < graph_.edgeCount(); e++) {
-		switch (state.edgeMarks[static_cast<size_t>(e)]) {
-		case EdgeMark::Candidate:
-			edgeColor[static_cast<size_t>(e)] = theme::FRONTIER;
-			edgeWidth[static_cast<size_t>(e)] = 3.f;
-			break;
-		case EdgeMark::Tree:
-			edgeColor[static_cast<size_t>(e)] = theme::SORTED;
-			edgeWidth[static_cast<size_t>(e)] = 5.f;
-			break;
-		case EdgeMark::Rejected:
-			edgeColor[static_cast<size_t>(e)] = REJECTED;
-			break;
-		case EdgeMark::None:
-			break;
+	auto m = static_cast<std::size_t>(graph_.edgeCount());
+	std::vector<sf::Color> edgeColor(m, EDGE);
+	std::vector<float> edgeWidth(m, 2.f);
+	for (std::size_t e = 0; e < m; e++) {
+		EdgeMark mark = state.edgeMarks[e];
+		edgeColor[e] = edgeMarkColor(mark);
+		edgeWidth[e] = mark == EdgeMark::Candidate                       ? 3.f
+		               : mark == EdgeMark::Tree || mark == EdgeMark::Cut ? 5.f
+		                                                                 : 2.f;
+		// Flow algorithms: an edge without a mark shows how much flows through it
+		long long flow = state.edgeLabel[e];
+		if (mark == EdgeMark::None && flow != NO_LABEL) {
+			long long capacity = std::max(0LL, graph_.edges()[e].weight);
+			edgeColor[e] = flowColor(flow, capacity);
+			edgeWidth[e] = flowWidth(flow, capacity);
 		}
 	}
+	// The path's edges, each from the end nearer the start: they glow, and dashes march along them
+	std::vector<std::pair<int, int>> glowing;
 	if (entry().path) {
 		for (int v = 0; v < n; v++) {
 			int p = state.parent[static_cast<size_t>(v)];
@@ -69,6 +148,9 @@ void GraphMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 			           : (mark == NodeMark::FrontierB || mark == NodeMark::VisitedB ? theme::FRONTIER_B
 			                                                                        : theme::VISITED);
 			edgeWidth[static_cast<size_t>(e)] = onPath ? 6.f : 3.5f;
+			if (onPath) {
+				glowing.emplace_back(p, v);
+			}
 		}
 	}
 	// The clicked matrix entry's path, in the path colour
@@ -78,16 +160,137 @@ void GraphMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 		if (e >= 0) {
 			edgeColor[static_cast<size_t>(e)] = theme::PATH;
 			edgeWidth[static_cast<size_t>(e)] = 7.f;
+			glowing.emplace_back(query[i - 1], query[i]);
 		}
 	}
 	int currentEdge = -1;
-	if (current && current->type == EventType::EdgeMark) {
+	if (current && (current->type == EventType::EdgeMark || current->type == EventType::EdgeLabel)) {
 		currentEdge = current->a;
 	} else if (current && current->type == EventType::Reach && current->b >= 0) {
 		currentEdge = edgeBetween(current->b, current->a);
 	}
 
+	// Node colours
+	std::vector<sf::Color> nodeColor(static_cast<size_t>(n));
+	for (int v = 0; v < n; v++) {
+		nodeColor[static_cast<size_t>(v)] =
+		    nodeFill(state.marks[static_cast<size_t>(v)], state.group[static_cast<size_t>(v)]);
+	}
+
+	// Nodes and edges whose colour a step changed fade from the colour they had; a jump puts all at rest
+	auto fadeT = [&](double start) { return fadeLength_ > 0.0 ? (now - start) / fadeLength_ : 1.0; };
+	auto shownColor = [&](sf::Color from, double start, sf::Color to) {
+		double t = fadeT(start);
+		return t < 1.0 && from.a > 0
+		           ? motion::mix(from, to, motion::easeInOut(static_cast<float>(std::max(0.0, t))))
+		           : to;
+	};
+	auto nn = static_cast<std::size_t>(n);
+	if (nodeTarget_.size() != nn || edgeTarget_.size() != m || fadeEpoch_ != motion_.epoch()) {
+		nodeTarget_ = nodeColor;
+		nodeFadeFrom_.assign(nn, sf::Color::Transparent);
+		nodeFadeStart_.assign(nn, -1e9);
+		edgeTarget_ = edgeColor;
+		edgeFadeFrom_.assign(m, sf::Color::Transparent);
+		edgeFadeStart_.assign(m, -1e9);
+		fadeEpoch_ = motion_.epoch();
+		// A screenshot of a step half-way: the node or edge of the step is caught mid-fade
+		if (motion_.holding() && current && current->a >= 0) {
+			double start = now - motion_.progress() * FADE;
+			fadeLength_ = FADE;
+			auto a = static_cast<std::size_t>(current->a);
+			if (a < nn && (current->type == EventType::Mark || current->type == EventType::Reach ||
+			               current->type == EventType::NodeGroup)) {
+				NodeMark mark = current->type == EventType::Mark ? static_cast<NodeMark>(current->old)
+				                : current->type == EventType::Reach
+				                    ? static_cast<NodeMark>(current->flags & 0x0F)
+				                    : state.marks[a];
+				int group =
+				    current->type == EventType::NodeGroup ? static_cast<int>(current->old) : state.group[a];
+				nodeFadeFrom_[a] = nodeFill(mark, group);
+				nodeFadeStart_[a] = start;
+			} else if (a < m && current->type == EventType::EdgeMark) {
+				edgeFadeFrom_[a] = edgeMarkColor(static_cast<EdgeMark>(current->old));
+				edgeFadeStart_[a] = start;
+			} else if (a < m && current->type == EventType::EdgeLabel && current->old != NO_LABEL) {
+				edgeFadeFrom_[a] = flowColor(current->old, std::max(0LL, graph_.edges()[a].weight));
+				edgeFadeStart_[a] = start;
+			}
+		}
+	} else {
+		for (std::size_t v = 0; v < nn; v++) {
+			if (nodeColor[v] != nodeTarget_[v]) {
+				nodeFadeFrom_[v] = shownColor(nodeFadeFrom_[v], nodeFadeStart_[v], nodeTarget_[v]);
+				nodeFadeStart_[v] = now;
+				nodeTarget_[v] = nodeColor[v];
+			}
+		}
+		for (std::size_t e = 0; e < m; e++) {
+			if (edgeColor[e] != edgeTarget_[e]) {
+				edgeFadeFrom_[e] = shownColor(edgeFadeFrom_[e], edgeFadeStart_[e], edgeTarget_[e]);
+				edgeFadeStart_[e] = now;
+				edgeTarget_[e] = edgeColor[e];
+			}
+		}
+		if (motion_.animating()) {
+			fadeLength_ = FADE * motion_.strength();
+		}
+	}
+
+	// Where an edge is drawn: between the rims of its nodes; two directed edges between the same
+	// nodes side by side
+	struct EdgeLine {
+		sf::Vector2f from, to, normal;
+		bool twin = false;
+		bool ok = false;
+	};
+	auto lineOf = [&](int e) {
+		EdgeLine line;
+		const GraphEdge& edge = graph_.edges()[static_cast<size_t>(e)];
+		sf::Vector2f a = positionOf(edge.from, area);
+		sf::Vector2f b = positionOf(edge.to, area);
+		sf::Vector2f d = b - a;
+		float length = std::hypot(d.x, d.y);
+		if (length < 1.f) {
+			return line;
+		}
+		sf::Vector2f dir = d / length;
+		line.normal = {-dir.y, dir.x};
+		int back = graph_.findEdge(edge.to, edge.from);
+		line.twin =
+		    graph_.directed() && back != -1 && graph_.edges()[static_cast<size_t>(back)].from == edge.to;
+		sf::Vector2f offset = line.twin ? line.normal * px(5.f) : sf::Vector2f{};
+		line.from = a + dir * nodeRadius() + offset;
+		line.to = b - dir * (nodeRadius() + (graph_.directed() ? px(2.f) : 0.f)) + offset;
+		line.ok = true;
+		return line;
+	};
+	// The segment from node u to node v along their edge (either direction), or nothing
+	auto segmentOf = [&](int u, int v) -> std::optional<std::pair<sf::Vector2f, sf::Vector2f>> {
+		int e = edgeBetween(u, v);
+		if (e < 0) {
+			return std::nullopt;
+		}
+		EdgeLine line = lineOf(e);
+		if (!line.ok) {
+			return std::nullopt;
+		}
+		bool reversed = graph_.edges()[static_cast<size_t>(e)].from != u;
+		return reversed ? std::pair{line.to, line.from} : std::pair{line.from, line.to};
+	};
+
 	sf::VertexArray shapes(sf::PrimitiveType::Triangles);
+	// The path glows under its edges
+	if (lively) {
+		for (auto [u, v] : glowing) {
+			if (auto segment = segmentOf(u, v)) {
+				motion::addLine(shapes, segment->first, segment->second, px(18.f),
+				                motion::faded(theme::PATH, 0.12f));
+				motion::addLine(shapes, segment->first, segment->second, px(12.f),
+				                motion::faded(theme::PATH, 0.2f));
+			}
+		}
+	}
 	float fontSize = ImGui::GetFontSize();
 	struct WeightLabel {
 		ImVec2 at;
@@ -95,74 +298,123 @@ void GraphMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 		ImU32 color;
 	};
 	std::vector<WeightLabel> weightLabels;
+	bool matching = entry().graph && entry().graph->id == "hopcroft_karp"; // weights mean nothing there
 	for (int e = 0; e < graph_.edgeCount(); e++) {
 		const GraphEdge& edge = graph_.edges()[static_cast<size_t>(e)];
-		sf::Vector2f a = positionOf(edge.from, area);
-		sf::Vector2f b = positionOf(edge.to, area);
-		sf::Vector2f d = b - a;
-		float length = std::hypot(d.x, d.y);
-		if (length < 1.f) {
+		EdgeLine line = lineOf(e);
+		if (!line.ok) {
 			continue;
 		}
-		sf::Vector2f dir = d / length;
-		sf::Vector2f normal{-dir.y, dir.x};
-		// Two directed edges between the same nodes are drawn side by side
-		bool twin = graph_.directed() && graph_.findEdge(edge.to, edge.from) != -1 &&
-		            graph_.edges()[static_cast<size_t>(graph_.findEdge(edge.to, edge.from))].from == edge.to;
-		sf::Vector2f offset = twin ? normal * px(5.f) : sf::Vector2f{};
-		sf::Vector2f from = a + dir * nodeRadius() + offset;
-		sf::Vector2f to = b - dir * (nodeRadius() + (graph_.directed() ? px(2.f) : 0.f)) + offset;
-		float width = px(edgeWidth[static_cast<size_t>(e)]);
+		auto i = static_cast<std::size_t>(e);
+		sf::Color color = shownColor(edgeFadeFrom_[i], edgeFadeStart_[i], edgeColor[i]);
+		float width = px(edgeWidth[i]);
 		if (e == currentEdge) {
-			addLine(shapes, from, to, width + px(5.f), theme::CURRENT);
+			addLine(shapes, line.from, line.to, width + px(5.f), theme::CURRENT);
 		} else if (e == hoverEdge_) {
-			addLine(shapes, from, to, width + px(3.f), sf::Color{255, 255, 255, 90});
+			addLine(shapes, line.from, line.to, width + px(3.f), sf::Color{255, 255, 255, 90});
 		}
-		addLine(shapes, from, to, width, edgeColor[static_cast<size_t>(e)]);
+		addLine(shapes, line.from, line.to, width, color);
 		if (graph_.directed()) {
-			addArrowHead(shapes, to, dir, px(13.f) + width,
-			             e == currentEdge ? theme::CURRENT : edgeColor[static_cast<size_t>(e)]);
+			sf::Vector2f dir = sf::Vector2f{line.normal.y, -line.normal.x};
+			addArrowHead(shapes, line.to, dir, px(13.f) + width, e == currentEdge ? theme::CURRENT : color);
 		}
-		if (showWeights_) {
-			sf::Vector2f mid = (from + to) / 2.f + normal * px(twin ? 13.f : 11.f);
-			ImU32 color = edge.weight < 0 ? toU32(theme::GOAL) : toU32(sf::Color{215, 220, 232});
-			weightLabels.push_back({{mid.x, mid.y}, std::to_string(edge.weight), color});
+		long long flow = state.edgeLabel[i];
+		sf::Vector2f mid = (line.from + line.to) / 2.f + line.normal * px(line.twin ? 13.f : 11.f);
+		if (flow != NO_LABEL) {
+			// Flow algorithms: flow / capacity, orange when full
+			long long capacity = std::max(0LL, edge.weight);
+			ImU32 labelColor =
+			    flow >= capacity && capacity > 0 ? toU32(theme::WRITE) : toU32(sf::Color{215, 220, 232});
+			weightLabels.push_back({{mid.x, mid.y}, std::format("{}/{}", flow, edge.weight), labelColor});
+		} else if (showWeights_ && !matching) {
+			ImU32 labelColor = edge.weight < 0 ? toU32(theme::GOAL) : toU32(sf::Color{215, 220, 232});
+			weightLabels.push_back({{mid.x, mid.y}, std::to_string(edge.weight), labelColor});
+		}
+		// The residual graph during a flow run: an edge with flow can take it back, a faint arrow the
+		// other way with that room
+		if (flow != NO_LABEL && flow > 0 && !player_.atEnd()) {
+			sf::Vector2f side = -line.normal * px(line.twin ? 4.f : 7.f);
+			sf::Vector2f dir = sf::Vector2f{-line.normal.y, line.normal.x};
+			sf::Color faint{190, 200, 225, 95};
+			sf::Vector2f tip = line.from + side;
+			addLine(shapes, line.to + side, tip - dir * px(7.f), px(1.5f), faint);
+			addArrowHead(shapes, tip, dir, px(9.f), faint);
+			sf::Vector2f at = (line.from + line.to) / 2.f + side * 2.6f;
+			weightLabels.push_back({{at.x, at.y}, std::to_string(flow), toU32(sf::Color{150, 160, 190})});
+		}
+	}
+	// At the end, dashes march along the path from its start to its end
+	if (lively && player_.atEnd()) {
+		auto offset = static_cast<float>(liveTime * px(33.f));
+		for (auto [u, v] : glowing) {
+			if (auto segment = segmentOf(u, v)) {
+				motion::addDashes(shapes, segment->first, segment->second, 0.f, px(8.f), px(12.f), offset,
+				                  px(2.f), sf::Color{255, 255, 255, 200});
+			}
 		}
 	}
 	// The edge being drawn with the right mouse button
 	if (edgeFrom_ != -1) {
 		addLine(shapes, positionOf(edgeFrom_, area), mouse_, px(2.f), sf::Color{255, 255, 255, 140});
 	}
+	// A particle runs along the edge the step considers (reached through, or marked)
+	if (moving && motion_.forward()) {
+		int from = -1;
+		int to = -1;
+		if (moving->type == EventType::Reach && moving->b >= 0) {
+			from = moving->b;
+			to = moving->a;
+		} else if ((moving->type == EventType::EdgeMark || moving->type == EventType::EdgeLabel) &&
+		           moving->a >= 0 && static_cast<std::size_t>(moving->a) < m) {
+			from = graph_.edges()[static_cast<size_t>(moving->a)].from;
+			to = graph_.edges()[static_cast<size_t>(moving->a)].to;
+			// Flow pushed back runs against the edge; setting the first flow (0) moves nothing
+			if (moving->type == EventType::EdgeLabel && moving->old == NO_LABEL) {
+				from = to = -1;
+			} else if (moving->type == EventType::EdgeLabel && moving->value < moving->old) {
+				std::swap(from, to);
+			}
+		}
+		if (from >= 0 && to >= 0 && from < n && to < n) {
+			if (auto segment = segmentOf(from, to)) {
+				float t = motion::easeInOut(static_cast<float>(motion_.progress()));
+				sf::Vector2f at = segment->first + (segment->second - segment->first) * t;
+				sf::Color color = theme::FRONTIER;
+				if (moving->type == EventType::EdgeMark) {
+					color = edgeMarkColor(static_cast<EdgeMark>(moving->value));
+				} else if (moving->type == EventType::EdgeLabel) {
+					color = theme::WRITE;
+				}
+				motion::addDisc(shapes, at, px(15.f), motion::faded(color, 0.3f), 20);
+				motion::addDisc(shapes, at, px(7.f), sf::Color::White, 16);
+				motion::addDisc(shapes, at, px(4.5f), color, 12);
+			}
+		}
+	}
 	target.draw(shapes);
 
-	// Nodes
+	// Nodes: a node whose colour changed pops and sends out a ring
+	sf::VertexArray rings(sf::PrimitiveType::Triangles);
 	for (int v = 0; v < n; v++) {
+		auto i = static_cast<std::size_t>(v);
+		double t = fadeT(nodeFadeStart_[i]);
+		if (t < 1.0 && nodeFadeFrom_[i].a > 0) {
+			auto tf = static_cast<float>(std::max(0.0, t));
+			motion::addRing(rings, positionOf(v, area), nodeRadius() + px(4.f) + px(16.f) * tf, px(3.f),
+			                motion::faded(nodeColor[i], 0.7f * (1.f - tf)));
+		}
+	}
+	target.draw(rings);
+	for (int v = 0; v < n; v++) {
+		auto i = static_cast<std::size_t>(v);
 		sf::Vector2f p = positionOf(v, area);
-		sf::Color fill = NODE;
-		switch (state.marks[static_cast<size_t>(v)]) {
-		case NodeMark::Frontier:
-			fill = theme::FRONTIER;
-			break;
-		case NodeMark::Visited:
-			fill = theme::VISITED;
-			break;
-		case NodeMark::Path:
-			fill = theme::PATH;
-			break;
-		case NodeMark::FrontierB:
-			fill = theme::FRONTIER_B;
-			break;
-		case NodeMark::VisitedB:
-			fill = theme::VISITED_B;
-			break;
-		default:
-			break;
-		}
-		int group = state.group[static_cast<size_t>(v)];
-		if (group >= 0 && state.marks[static_cast<size_t>(v)] != NodeMark::Frontier) {
-			fill = groupColor(group);
-		}
+		sf::Color fill = shownColor(nodeFadeFrom_[i], nodeFadeStart_[i], nodeColor[i]);
+		int group = state.group[i];
 		float radius = nodeRadius();
+		if (double t = fadeT(nodeFadeStart_[i]); t < 1.0 && nodeFadeFrom_[i].a > 0) {
+			radius *=
+			    1.f + 0.18f * std::sin(std::numbers::pi_v<float> * static_cast<float>(std::max(0.0, t)));
+		}
 		sf::CircleShape circle(radius);
 		circle.setOrigin({radius, radius});
 		circle.setPosition(p);
@@ -177,7 +429,9 @@ void GraphMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 		                   state.frames[static_cast<size_t>(hoveredFrame_)].args[0] == v;
 		// A matrix update: the row (from) and column (to) nodes
 		isCurrent |= current && current->type == EventType::MatrixSet && (current->a == v || current->b == v);
-		bool endpoint = entry().path || (entry().graph && entry().graph->id == "prim");
+		bool flow = entry().graph && entry().graph->kind == GraphKind::Directed &&
+		            entry().graph->family == "Flow and matching"; // the source and the sink
+		bool endpoint = entry().path || flow || (entry().graph && entry().graph->id == "prim");
 		if (hoveredCall) {
 			circle.setOutlineColor(theme::CALL_HOVER);
 			circle.setOutlineThickness(px(5.f));
@@ -190,7 +444,7 @@ void GraphMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 		} else if (endpoint && v == graph_.start()) {
 			circle.setOutlineColor(theme::START);
 			circle.setOutlineThickness(px(3.5f));
-		} else if (entry().path && v == graph_.goal()) {
+		} else if ((entry().path || flow) && v == graph_.goal()) {
 			circle.setOutlineColor(theme::GOAL);
 			circle.setOutlineThickness(px(3.5f));
 		} else if (v == hoverNode_) {
@@ -198,14 +452,31 @@ void GraphMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 			circle.setOutlineThickness(px(2.f));
 		}
 		target.draw(circle);
-		bool dark = fill == theme::PATH || fill == theme::FRONTIER || group >= 0;
+		// A node with a group on the path (a bipartite check's odd cycle, D* Lite's walk): the fill
+		// shows the group, this ring the path
+		if (group >= 0 && state.marks[i] == NodeMark::Path) {
+			sf::VertexArray ring(sf::PrimitiveType::Triangles);
+			motion::addRing(ring, p, radius + px(6.f), px(3.f), theme::PATH);
+			target.draw(ring);
+		}
+		// The node of the current step pulses
+		if (isCurrent && !hoveredCall && lively) {
+			// 0..1, resting at 1
+			float pulse = 1.f - live * static_cast<float>(0.5 - 0.5 * std::sin(liveTime / 0.13));
+			sf::VertexArray ring(sf::PrimitiveType::Triangles);
+			motion::addRing(ring, p, radius + px(9.f) + px(3.f) * (1.f - pulse), px(2.f),
+			                motion::faded(theme::CURRENT, 0.5f + 0.5f * pulse));
+			target.draw(ring);
+		}
+		bool dark = fill == theme::PATH || fill == theme::FRONTIER || group >= 0 ||
+		            0.299f * fill.r + 0.587f * fill.g + 0.114f * fill.b > 150.f;
 		caption::label({p.x, p.y}, Graph::nodeName(v),
 		               dark ? IM_COL32(20, 22, 28, 255) : IM_COL32(235, 238, 245, 255), fontSize * 1.05f,
 		               false);
 		if (showValues_) {
 			std::string values = nodeValues(v);
 			if (!values.empty()) {
-				caption::label({p.x, p.y + radius + px(11.f)}, values, toU32(sf::Color{225, 228, 238}),
+				caption::label({p.x, p.y + nodeRadius() + px(11.f)}, values, toU32(sf::Color{225, 228, 238}),
 				               fontSize * 0.85f);
 			}
 		}

@@ -185,8 +185,13 @@ function algorithm(id: string): GraphAlgorithm {
 }
 
 describe('graph algorithms', () => {
-  it('lists the 7 graph algorithms with unique ids, in the desktop order', () => {
-    expect(GRAPH_ALGORITHMS.map((a) => a.id)).toEqual([
+  it('lists the graph algorithms with unique ids, in the desktop order', () => {
+    // The first seven in this order; later milestones append (flow.ts: max flow and matching)
+    const ids = GRAPH_ALGORITHMS.map((a) => a.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const id of ['edmonds_karp', 'dinic', 'hopcroft_karp'])
+      expect(findGraphAlgorithm(id), id).toBeDefined();
+    expect(ids.slice(0, 7)).toEqual([
       'floyd_warshall',
       'johnson',
       'prim',
@@ -473,6 +478,45 @@ describe('graph', () => {
             if (preset === GraphPreset.Dag) {
               const c = referenceComponents(g);
               expect(new Set(c).size, `${name}: acyclic`).toBe(nodes);
+            }
+            if (preset === GraphPreset.FlowNetwork) {
+              expect(
+                g.directed() && g.start() === 0 && g.goal() === nodes - 1,
+                `${name}: directed, from the first node to the last`,
+              ).toBe(true);
+              expect(hops(g, g.start())[g.goal()], `${name}: the sink can be reached`).toBeLessThan(
+                INF_DISTANCE,
+              );
+            }
+            if (preset === GraphPreset.Bipartite) {
+              const left = Math.trunc((nodes + 1) / 2);
+              expect(
+                !g.directed() && g.edges().every((e) => e.from < left && e.to >= left),
+                `${name}: undirected, edges only between the columns`,
+              ).toBe(true);
+            }
+            if (preset === GraphPreset.Euler) {
+              // A closed walk from node 0: balanced degrees, and every node on it reachable
+              const out = new Array<number>(nodes).fill(0);
+              const into = new Array<number>(nodes).fill(0);
+              for (const e of g.edges()) {
+                out[e.from]++;
+                into[e.to]++;
+              }
+              const reach = hops(g, 0);
+              const balanced = out.every((o, v) =>
+                directed ? o === into[v] : (o + into[v]) % 2 === 0,
+              );
+              const connected = out.every((o, v) => o + into[v] === 0 || reach[v] < INF_DISTANCE);
+              expect(g.directed(), `${name}: directed as asked`).toBe(directed);
+              expect(
+                nodes < 3 || (balanced && g.edgeCount() >= nodes),
+                `${name}: an Euler circuit`,
+              ).toBe(true);
+              expect(nodes !== 2 || g.edgeCount() === 1, `${name}: two nodes, one edge`).toBe(true);
+              expect(connected, `${name}: the walk's nodes can be reached from the first`).toBe(
+                true,
+              );
             }
             if ((preset === GraphPreset.Random || preset === GraphPreset.Mesh) && !directed) {
               expect(hops(g, g.start())[g.goal()], `${name}: connected`).toBeLessThan(INF_DISTANCE);

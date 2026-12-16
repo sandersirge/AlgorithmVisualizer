@@ -4,6 +4,7 @@ import {
   OnDestroy,
   OnInit,
   computed,
+  effect,
   signal,
   viewChild,
 } from '@angular/core';
@@ -29,8 +30,10 @@ import { ExportPanel } from '../shared/export-panel';
 import { PlaybackBar } from '../shared/playback-bar';
 import { Caption, RunController, follow } from '../shared/run-controller';
 import { CallStack, CaptionView, Pseudocode, Quiz, Section, Stats } from '../shared/run-panels';
+import { Settings, shareLink, startSettings, urlOptions } from '../shared/settings';
 import { DrawFn, StageCanvas } from '../shared/stage-canvas';
 import { THEME } from '../shared/theme';
+import { Wording, captionWords, worded } from './graph-captions';
 import { GraphRenderer, MARGIN, edgeAt, groupColour, nodeAt } from './graph-renderer';
 
 /** One entry of the algorithm list: a path search or a graph algorithm */
@@ -47,7 +50,11 @@ interface Entry {
 }
 
 const PATH_FAMILY = 'Shortest path (start to goal)';
+const FLOW_FAMILY = 'Flow and matching';
 const MAX_UNDO = 100;
+const UNDIRECTED_NOTE = 'This algorithm ignores directions: the edges count as undirected.';
+const EULER_HINT =
+  'Try the Euler preset: a random closed walk, so every degree is even (in = out when directed).';
 const number = (v: number): string => (v >= INF_DISTANCE ? '∞' : String(v));
 
 @Component({
@@ -80,6 +87,7 @@ export class GraphPage implements OnInit, OnDestroy {
   protected readonly families = [...new Set(this.entries.map((e) => e.family))];
   protected readonly presets = ALL_PRESETS.map((p) => ({ preset: p, name: presetName(p) }));
   protected readonly nodeName = Graph.nodeName;
+  protected readonly groupColour = groupColour;
 
   protected readonly entry = signal<Entry>(this.entries.find((e) => e.id === 'dijkstra')!);
   protected readonly preset = signal(GraphPreset.Random);
@@ -101,7 +109,7 @@ export class GraphPage implements OnInit, OnDestroy {
   private runGraph = new Graph();
   private tracer = new GraphTracer(0);
   private readonly renderer = new GraphRenderer();
-  private readonly stage = viewChild.required<StageCanvas>('stage');
+  protected readonly stage = viewChild.required<StageCanvas>('stage');
   private undoStack: Graph[] = [];
   private redoStack: Graph[] = [];
   private dragNode = -1;
@@ -112,6 +120,11 @@ export class GraphPage implements OnInit, OnDestroy {
   private mouse: [number, number] = [0, 0];
 
   protected readonly unit = computed(() => this.entry().stepUnit ?? '');
+  /** Max flow (Edmonds-Karp, Dinic): directed, source = start, sink = goal */
+  protected readonly isFlow = computed(
+    () => this.entry().family === FLOW_FAMILY && this.entry().graph?.kind === GraphKind.Directed,
+  );
+  protected readonly isMatching = computed(() => this.entry().id === 'hopcroft_karp');
   protected readonly caption = follow(this.ctrl, () => this.captionFor(this.ctrl.player.current()));
   protected readonly currentLine = follow(this.ctrl, () => this.ctrl.player.current()?.line ?? -1);
   protected readonly callRows = follow(this.ctrl, () =>
@@ -154,6 +167,35 @@ export class GraphPage implements OnInit, OnDestroy {
       items.push(['visited', String(s.visited)], ['reached', String(s.reached)]);
     } else if (this.entry().graph?.usesMatrix) {
       items.push(['matrix writes', String(s.matrixWrites)]);
+    } else if (this.entry().family === 'Colouring') {
+      items.push(['colours used', String(colourCount(s))], ['nodes done', String(s.visited)]);
+    } else if (this.entry().id === 'articulation') {
+      items.push(
+        ['cut vertices', String([...s.marks].filter((m) => m === NodeMark.Path).length)],
+        ['bridges', String([...s.edgeMarks].filter((m) => m === EdgeMark.Tree).length)],
+      );
+    } else if (this.entry().id.startsWith('tsp_')) {
+      const [cost, closed] = tourCost(this.runGraph, s);
+      items.push([closed ? 'tour cost' : 'cost so far', number(cost)]);
+    } else if (this.isMatching()) {
+      const matched = [...s.edgeMarks].filter((m) => m === EdgeMark.Tree).length;
+      items.push(['matching size', String(matched)], ['nodes done', String(s.visited)]);
+    } else if (this.isFlow()) {
+      // The flow out of the source (the edge labels)
+      let flow = 0;
+      let full = 0;
+      const source = this.runGraph.start();
+      this.runGraph.edges().forEach((edge, i) => {
+        const f = s.edgeLabel[i];
+        if (f === undefined || f === NO_LABEL) return;
+        flow += (edge.from === source ? f : 0) - (edge.to === source ? f : 0);
+        if (f > 0 && f >= edge.weight) full++;
+      });
+      items.push(
+        [this.ctrl.player.atEnd() ? 'maximum flow' : 'flow', String(flow)],
+        ['full edges', String(full)],
+        ['nodes done', String(s.visited)],
+      );
     } else {
       items.push(['accepted', String(s.accepted)], ['visited', String(s.visited)]);
     }
@@ -170,8 +212,12 @@ export class GraphPage implements OnInit, OnDestroy {
     }
     if (e.graph?.kind === GraphKind.Directed && !this.directed())
       return 'Needs a directed graph: tick "Directed".';
-    if (e.graph?.kind === GraphKind.Undirected && this.directed())
-      return 'Treats the edges as undirected.';
+    if (e.graph?.kind === GraphKind.Undirected && this.directed()) return UNDIRECTED_NOTE;
+    if (e.family === FLOW_FAMILY && this.preset() !== GraphPreset.FlowNetwork && this.isFlow())
+      return 'Weights are capacities; the source is the start node, the sink the goal node. Try the flow network preset.';
+    if (this.isMatching() && this.preset() !== GraphPreset.Bipartite)
+      return 'Needs a bipartite graph: try the bipartite preset.';
+    if (e.id === 'hierholzer' && this.preset() !== GraphPreset.Euler) return EULER_HINT;
     if (e.graph && e.graph.negativeWeights === false && negative) return 'Assumes weights ≥ 0.';
     return '';
   });
@@ -236,6 +282,8 @@ export class GraphPage implements OnInit, OnDestroy {
       state: s,
       current: player.current(),
       pathSearch: !!this.entry().path,
+      flow: this.isFlow(),
+      matching: this.isMatching(),
       progress: forward ? this.ctrl.stepProgress() : 1,
       runId: this.ctrl.runId(),
       showWeights: this.showWeights(),
@@ -257,12 +305,72 @@ export class GraphPage implements OnInit, OnDestroy {
     this.ctrl.callSignatures = () => this.entry().calls ?? [];
     this.ctrl.nodeName = (n) => Graph.nodeName(n);
     this.ctrl.setSpeed(3);
+    effect(() => this.saveSettings());
   }
 
   ngOnInit(): void {
+    const s = startSettings({
+      algorithm: 'graph.algorithm',
+      preset: 'graph.preset',
+      nodes: 'graph.nodes',
+      seed: 'graph.seed',
+      directed: 'graph.directed',
+      speed: 'graph.speed',
+    });
+    const entry = this.entries.find((e) => e.id === s.getString('graph.algorithm', 'dijkstra'));
+    if (entry) this.entry.set(entry);
+    this.preset.set(ALL_PRESETS[s.getInt('graph.preset', 0, 0, ALL_PRESETS.length - 1)]);
+    this.nodeCount.set(s.getInt('graph.nodes', 10, 2, Graph.MAX_NODES));
+    this.seed.set(s.getInt('graph.seed', 4, 0, 999_999_999));
+    this.directed.set(s.getBool('graph.directed', false));
+    this.showWeights.set(s.getBool('graph.show_weights', true));
+    this.showValues.set(s.getBool('graph.show_values', true));
+    this.ctrl.setSpeed(s.getDouble('graph.speed', 3, 0.5, 20_000));
     this.generate(false);
+    // ?query=A,J: the distance matrix entry from A to J (as the desktop --option query=A,J)
+    const query = (urlOptions().get('query') ?? '').split(',').map((n) => this.nodeIndex(n));
+    if (query.length === 2 && query.every((n) => n >= 0)) this.query.set([query[0], query[1]]);
     this.ctrl.start();
+    const step = Number(urlOptions().get('step'));
+    if (step > 0) this.ctrl.seek(step);
   }
+
+  private nodeIndex(name: string): number {
+    for (let n = 0; n < this.graph.nodeCount(); n++) {
+      if (Graph.nodeName(n) === name.trim().toUpperCase()) return n;
+    }
+    return -1;
+  }
+
+  // Settings (the same keys as the desktop app) and the address options ----------------------------
+
+  private saveSettings(): void {
+    const s = Settings.shared;
+    s.set('app.tab', 2);
+    s.set('graph.algorithm', this.entry().id);
+    s.set('graph.preset', ALL_PRESETS.indexOf(this.preset()));
+    s.set('graph.nodes', this.nodeCount());
+    s.set('graph.seed', this.seed());
+    s.set('graph.directed', this.directed());
+    s.set('graph.show_weights', this.showWeights());
+    s.set('graph.show_values', this.showValues());
+    s.set('graph.speed', Math.round(this.ctrl.speed() * 100) / 100);
+  }
+
+  /** An address that opens this tab with the same generated graph and step (edits are not included) */
+  protected link = (): string => {
+    const options: Record<string, string | number | boolean> = {
+      algorithm: this.entry().id,
+      preset: ALL_PRESETS.indexOf(this.preset()),
+      nodes: this.nodeCount(),
+      seed: this.seed(),
+      directed: this.directed(),
+    };
+    const q = this.query();
+    if (q) options['query'] = `${Graph.nodeName(q[0])},${Graph.nodeName(q[1])}`;
+    if (this.ctrl.player.cursor > 0) options['step'] = this.ctrl.player.cursor;
+    return shareLink('graph', options);
+  };
 
   ngOnDestroy(): void {
     this.ctrl.stop();
@@ -578,6 +686,7 @@ export class GraphPage implements OnInit, OnDestroy {
       ];
     }
     const s = this.ctrl.player.state;
+    const words = captionWords(entry.id, entry.family);
     if (this.ctrl.player.atEnd()) {
       if (entry.path && this.tracer.path.length > 0) {
         return [
@@ -609,6 +718,13 @@ export class GraphPage implements OnInit, OnDestroy {
     const labelName = entry.graph?.labelName ?? '';
     switch (e.type) {
       case EventType.Reach: {
+        if (e.flags >> 4 === NodeMark.Unseen) {
+          return [
+            { text: 'Next round: ' },
+            { text: node(e.a) },
+            { text: ' forgets its mark', colour: muted },
+          ];
+        }
         const c: Caption = [{ text: node(e.a), colour: THEME.frontier }];
         c.push(e.b >= 0 ? { text: ' reached from ' } : { text: ' starts' });
         if (e.b >= 0) c.push({ text: node(e.b) });
@@ -631,34 +747,74 @@ export class GraphPage implements OnInit, OnDestroy {
               },
             ];
           case NodeMark.Path:
-            return [{ text: 'Path goes through ' }, { text: node(e.a), colour: THEME.path }];
+            if (this.runGraph.directed() && words.pathDirected)
+              return worded(words.pathDirected, node(e.a), THEME.path);
+            return worded(
+              words.path ?? { before: 'Path goes through ', after: '' },
+              node(e.a),
+              THEME.path,
+            );
+          case NodeMark.Scanned:
+            return [
+              { text: node(e.a), colour: THEME.scanned },
+              { text: ' is a dead end: step back and skip it this phase' },
+            ];
           default:
             return [{ text: 'Mark ' }, { text: node(e.a) }];
         }
       case EventType.EdgeMark:
         switch (e.value as EdgeMark) {
           case EdgeMark.Candidate:
-            return [
-              { text: 'Consider edge ' },
-              { text: this.edgeName(e.a), colour: THEME.frontier },
-            ];
+            return worded(
+              words.candidate ?? { before: 'Consider edge ', after: '' },
+              this.edgeName(e.a),
+              THEME.frontier,
+            );
           case EdgeMark.Tree:
-            if (entry.id === 'topological')
-              return [{ text: 'Remove edge ' }, { text: this.edgeName(e.a), colour: THEME.sorted }];
+            return worded(
+              words.tree ?? { before: 'Edge ', after: ' joins the tree' },
+              this.edgeName(e.a),
+              THEME.sorted,
+            );
+          case EdgeMark.Rejected:
+            return worded(
+              words.rejected ?? { before: 'Drop edge ', after: ': its ends are already connected' },
+              this.edgeName(e.a),
+              '#c8646a',
+            );
+          case EdgeMark.Cut:
             return [
               { text: 'Edge ' },
-              { text: this.edgeName(e.a), colour: THEME.sorted },
-              { text: ' joins the tree' },
+              { text: this.edgeName(e.a), colour: THEME.goal },
+              { text: ' crosses the minimum cut (it is full)' },
             ];
-          case EdgeMark.Rejected:
+          default: {
+            const released: Wording | undefined =
+              e.old === EdgeMark.Tree ? (words.releasedTree ?? words.released) : words.released;
+            if (released) return worded(released, this.edgeName(e.a), undefined);
             return [
-              { text: 'Drop edge ' },
-              { text: this.edgeName(e.a), colour: '#c8646a' },
-              { text: ': its ends are already connected' },
+              { text: 'Edge ' },
+              { text: this.edgeName(e.a) },
+              { text: ' is released', colour: muted },
             ];
-          default:
-            return [{ text: 'Edge ' }, { text: this.edgeName(e.a) }];
+          }
         }
+      case EventType.EdgeLabel: {
+        const edge = this.runGraph.edges()[e.a];
+        if (!edge) return [];
+        const c: Caption = [
+          { text: `flow ${node(edge.from)}→${node(edge.to)} = ` },
+          { text: `${e.value}/${edge.weight}`, colour: THEME.write },
+        ];
+        if (e.old !== NO_LABEL) {
+          const change = e.value - e.old;
+          c.push({
+            text: `  (${change >= 0 ? '+' : ''}${change}${change < 0 ? ': pushed back' : ''})`,
+            colour: muted,
+          });
+        }
+        return c;
+      }
       case EventType.MatrixSet:
         return [
           { text: `dist[${node(e.a)}][${node(e.b)}] = ` },
@@ -671,16 +827,13 @@ export class GraphPage implements OnInit, OnDestroy {
           { text: number(e.value), colour: THEME.write },
           { text: `  (was ${number(e.old)})`, colour: muted },
         ];
-      case EventType.NodeGroup:
-        return [
-          { text: node(e.a), colour: groupColour(e.value) },
-          {
-            text:
-              entry.id === 'tarjan'
-                ? ` belongs to component ${e.value + 1}`
-                : ` joins the component of ${node(e.value)}`,
-          },
-        ];
+      case EventType.NodeGroup: {
+        const colour = groupColour(e.value);
+        if (e.value > 0 && words.groupOther)
+          return worded(words.groupOther, node(e.a), colour, e.value);
+        if (words.group) return worded(words.group, node(e.a), colour, e.value);
+        return [{ text: node(e.a), colour }, { text: ` joins the component of ${node(e.value)}` }];
+      }
       case EventType.Call:
       case EventType.Return:
         return this.ctrl.callCaption(e, s.frames.length);
@@ -705,4 +858,41 @@ export class GraphPage implements OnInit, OnDestroy {
       return 'drop edge ' + this.edgeName(e.a);
     return '';
   }
+}
+
+/** The number of different groups (colours, sides) */
+function colourCount(s: GraphState): number {
+  return new Set([...s.group].filter((g) => g >= 0)).size;
+}
+
+/**
+ * The TSP runs' tour: the nodes in the order of their position (distance), each leg a shortest path
+ * with the edges both ways. Closed once every node has a position. Returns the cost and whether closed.
+ */
+function tourCost(g: Graph, s: GraphState): [number, boolean] {
+  const n = g.nodeCount();
+  const d = new Array<number>(n * n).fill(INF_DISTANCE);
+  for (let i = 0; i < n; i++) d[i * n + i] = 0;
+  for (const edge of g.edges()) {
+    d[edge.from * n + edge.to] = Math.min(d[edge.from * n + edge.to], edge.weight);
+    d[edge.to * n + edge.from] = Math.min(d[edge.to * n + edge.from], edge.weight);
+  }
+  for (let k = 0; k < n; k++) {
+    for (let i = 0; i < n; i++) {
+      for (let j = 0; j < n; j++) {
+        if (d[i * n + k] < INF_DISTANCE && d[k * n + j] < INF_DISTANCE)
+          d[i * n + j] = Math.min(d[i * n + j], d[i * n + k] + d[k * n + j]);
+      }
+    }
+  }
+  const order: number[] = [];
+  for (let v = 0; v < n; v++) if (s.distance[v] < INF_DISTANCE) order.push(v);
+  order.sort((a, b) => s.distance[a] - s.distance[b]);
+  const closed = n > 1 && order.length === n;
+  let cost = 0;
+  for (let i = 0; i + 1 < order.length + (closed ? 1 : 0); i++) {
+    const leg = d[order[i] * n + order[(i + 1) % order.length]];
+    cost = leg >= INF_DISTANCE || cost >= INF_DISTANCE ? INF_DISTANCE : cost + leg;
+  }
+  return [cost, closed];
 }

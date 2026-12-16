@@ -10,7 +10,7 @@ Written in C++23 with [SFML 3.1](https://www.sfml-dev.org/) for drawing and
 [Dear ImGui](https://github.com/ocornut/imgui) (through [ImGui-SFML](https://github.com/SFML/imgui-sfml))
 for the panels.
 
-**Web version:** the same algorithms run in the browser, with smoother animations, in
+**Web version:** the same app runs in the browser, feature for feature, in
 [`web/`](web/README.md) (Angular and TypeScript; published to GitHub Pages by
 [pages.yml](.github/workflows/pages.yml)).
 
@@ -64,6 +64,8 @@ for the panels.
 | Slow on purpose | stooge, bogo |
 
 Each comes with its pseudocode, best/average/worst time, space, stability and a short description.
+**Sound** (View > Sound, off by default): a short tone per comparison and write, pitched by value,
+with a sweep over the sorted values at the end.
 
 **Race:** switch the sorting tab to *Race* and pick 2 to 4 algorithms. They sort the same input
 in lanes above each other on one clock that counts operations: every tick each racer does one
@@ -101,6 +103,7 @@ and Dijkstra with the same path, while greedy best-first is quick but may take a
 | Uninformed | Dijkstra, bidirectional Dijkstra | cheapest path |
 | Informed | greedy best-first, A*, weighted A* (w = 2), IDA* | greedy: any path; weighted A*: at most twice the cheapest; A*, IDA*: cheapest |
 | Grid only | jump point search | cheapest when all weights are 1 |
+| Incremental | LPA\*, D\* Lite | cheapest; paint walls or weights *while they run* and the path repairs itself, reusing earlier work. D\* Lite walks an agent along the path and replans from where it stands when its way is blocked |
 
 ## Graph algorithms
 
@@ -108,7 +111,8 @@ and Dijkstra with the same path, while greedy best-first is quick but may take a
 
 Build graphs with the mouse (click: node, right-drag: edge, click an edge: weight, right-click a
 node: start/goal/delete, Delete: remove) or start from a preset: random nearest-neighbour graph,
-mesh, DAG, negative weights (no negative cycle), a negative cycle, two components. Up to 26 nodes
+mesh, DAG, negative weights (no negative cycle), a negative cycle, two components, a flow network,
+a bipartite graph, a graph with an Euler circuit. Up to 26 nodes
 (A-Z); edges can be directed and have negative weights.
 
 | Family | Algorithms |
@@ -116,7 +120,11 @@ mesh, DAG, negative weights (no negative cycle), a negative cycle, two component
 | Shortest path (start to goal) | every search from the grid except JPS, plus **Bellman-Ford** (negative weights, detects negative cycles) |
 | All pairs | **Floyd-Warshall**, **Johnson** (with a live distance matrix) |
 | Minimum spanning tree | **Prim**, **Kruskal**, **Borůvka** (component colours, candidate/tree/dropped edges) |
-| Directed graphs | **topological sort** (Kahn, in-degrees on the nodes), **Tarjan SCC** (index/low-link, component colours) |
+| Directed graphs | **topological sort** (Kahn, in-degrees on the nodes), **Tarjan SCC** (index/low-link, component colours), **Kosaraju SCC** (two passes, the second on the reversed edges) |
+| Connectivity | **articulation points and bridges** (Tarjan low-link) |
+| Flow and matching | **Edmonds-Karp**, **Dinic** (max flow: flow/capacity on the edges, residual back arrows, the minimum cut at the end), **Hopcroft-Karp** (maximum bipartite matching) |
+| Colouring | **greedy**, **DSatur**, **bipartiteness check** (shows an odd cycle) |
+| Walks and tours | **Euler path/circuit** (Hierholzer: degree check, walk and splice), **TSP** nearest neighbour and **2-opt** (on shortest-path distances, so missing edges are detours) |
 
 **Path query:** in Floyd-Warshall and Johnson, click a distance matrix entry to see its path drawn
 on the graph, with the route and its cost. The algorithms keep a next-hop matrix next to the
@@ -158,12 +166,16 @@ otherwise. Configure with `-DALGOVIZ_BUILD_GUI=OFF` to build only the algorithms
 
 ## Web version
 
-[`web/`](web/README.md) is an Angular 22 app with all three tabs and every algorithm, ported to
-TypeScript (generator functions in place of the C++ coroutines; the same seeds give the same inputs,
-mazes and graphs). It adds animations the desktop app does not have: swaps arc over each other, values
-fly between the array and the helper array, grid cells blend and pop as they change, edges carry a
-moving pulse, and found paths glow with marching dashes. Export there is a step log, a PNG or a video
-of the drawing (WebM/MP4).
+[`web/`](web/README.md) is an Angular 22 app with the same features as the desktop app: all three
+tabs and every algorithm, ported to TypeScript (generator functions in place of the C++ coroutines;
+the same seeds give the same inputs, mazes and graphs), the sorting race and benchmark, the grid race,
+quiz, breakpoints, saved settings and GIF recording. A parity test (`tests/parity_test.cpp` and
+`web/src/app/core/parity.spec.ts`) hashes the events of every algorithm on fixed inputs on both sides
+against one fixture, so the two versions cannot drift apart unnoticed. In place of command line
+options the web version takes them in the address, for example
+`#/sorting?view=race&size=40&seed=7&step=120` or `#/graph?algorithm=floyd_warshall&query=A,J`
+(any settings key works, and `no-settings` starts from the defaults); **Copy link** under Export
+makes one for what is on screen. Export there is also a PNG or a video of the drawing (WebM/MP4).
 
 ```sh
 cd web
@@ -231,5 +243,6 @@ generator, registry entry and tests.
 picture of a tab (0 sorting, 1 grid, 2 graph) with an input preset at a given step; the algorithm ids are in `src/core/sorts/*.cpp`,
 `src/core/paths/*.cpp` and `src/core/graph_algorithms/*.cpp`. The screenshots above were made this way, and the GIFs with
 [docs/make_gifs.py](docs/make_gifs.py). The same options work with `--record out.gif` (an animated GIF
-from `--step` to `--to`, with `--frames` and `--delay`) and `--step-log out.txt` (every step in words),
+from `--step` to `--to`, with `--frames`, `--delay` and `--motion K` to draw each step's animation in
+K frames) and `--step-log out.txt` (every step in words),
 and `--option quiz=on` shows a quiz question.

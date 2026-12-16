@@ -10,6 +10,8 @@
 #include "gui/caption.hpp"
 #include "gui/player_mode.hpp"
 
+#include <SFML/Graphics/Color.hpp>
+
 #include <memory>
 #include <optional>
 #include <string>
@@ -110,6 +112,17 @@ private:
 	sf::FloatRect lastArea_;
 	Graph committed_; // graph_ as of the last undo step
 	EditHistory<Graph> history_;
+
+	// Step animation: nodes and edges fade to a new colour when a step changes it (nodes also pop and
+	// send out a ring). Reset whenever the step shown jumps.
+	std::vector<sf::Color> nodeTarget_;
+	std::vector<sf::Color> nodeFadeFrom_;
+	std::vector<double> nodeFadeStart_;
+	std::vector<sf::Color> edgeTarget_;
+	std::vector<sf::Color> edgeFadeFrom_;
+	std::vector<double> edgeFadeStart_;
+	std::size_t fadeEpoch_ = static_cast<std::size_t>(-1);
+	double fadeLength_ = 0.0; // seconds, shorter as playback speeds up
 
 	// The run reads these, so they are replaced only after the player dropped its generator
 	std::unique_ptr<Graph> runGraph_;

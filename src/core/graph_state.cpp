@@ -30,6 +30,7 @@ GraphState GraphState::initial(int nodes, int edges, bool matrix) {
 	state.label.assign(n, NO_LABEL);
 	state.group.assign(n, -1);
 	state.edgeMarks.assign(static_cast<size_t>(edges), EdgeMark::None);
+	state.edgeLabel.assign(static_cast<size_t>(edges), NO_LABEL);
 	if (matrix) {
 		state.matrixSize = nodes;
 		state.matrix.assign(n * n, INF_DISTANCE);
@@ -64,6 +65,9 @@ void apply(GraphState& state, const Event& event) {
 		break;
 	case EventType::NodeLabel:
 		state.label[i] = event.value;
+		break;
+	case EventType::EdgeLabel:
+		state.edgeLabel[i] = event.value;
 		break;
 	case EventType::NodeGroup:
 		state.group[i] = static_cast<int>(event.value);
@@ -101,6 +105,9 @@ void undo(GraphState& state, const Event& event) {
 		break;
 	case EventType::NodeLabel:
 		state.label[i] = event.old;
+		break;
+	case EventType::EdgeLabel:
+		state.edgeLabel[i] = event.old;
 		break;
 	case EventType::NodeGroup:
 		state.group[i] = static_cast<int>(event.old);

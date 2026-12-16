@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <vector>
 
 // A move from one node to another and what it costs
@@ -27,10 +28,27 @@ public:
 
 class Grid;
 
+// Dynamic pathfinding (LPA*, D* Lite): cells whose weight the user changed while the run played.
+// The run applies a change at its first check (before an expansion, after a move) once it has
+// emitted `at` events, so replaying the same changes gives the same events: the player can record,
+// undo and seek a run with changes like any other.
+struct CellChange {
+	int cell;
+	int weight; // Grid::WALL = 0, or 1..9
+};
+struct CostChange {
+	std::size_t at; // the step (events emitted) at which the user made the change
+	std::vector<CellChange> cells;
+};
+
 // One search: where from, where to, and on what
 struct SearchProblem {
 	const SearchSpace& space;
 	const Grid* grid = nullptr; // set for grid searches (jump point search needs the grid itself)
 	int start = 0;
 	int goal = 0;
+	// Dynamic runs only (PathAlgorithm::dynamic): the changes, ordered by `at`, and the grid they are
+	// applied to. That grid is the run's own copy, the same object as space and grid. Null = static.
+	const std::vector<CostChange>* changes = nullptr;
+	Grid* editable = nullptr;
 };

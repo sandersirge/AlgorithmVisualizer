@@ -47,8 +47,10 @@ namespace {
 
 std::vector<GraphAlgorithm> buildRegistry() {
 	std::vector<GraphAlgorithm> all;
-	for (auto&& family : {graphs::allPairsAlgorithms(), graphs::spanningTreeAlgorithms(),
-	                      graphs::directedGraphAlgorithms()}) {
+	for (auto&& family :
+	     {graphs::allPairsAlgorithms(), graphs::spanningTreeAlgorithms(), graphs::directedGraphAlgorithms(),
+	      graphs::connectivityAlgorithms(), graphs::eulerAlgorithms(), graphs::colouringAlgorithms(),
+	      graphs::tspAlgorithms(), graphs::flowAlgorithms()}) {
 		all.insert(all.end(), family.begin(), family.end());
 	}
 	return all;

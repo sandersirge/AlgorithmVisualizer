@@ -24,6 +24,7 @@ enum class EdgeMark : std::uint8_t {
 	Candidate, // waiting in a queue (Prim) or being looked at
 	Tree,      // part of the result (spanning tree, used by the topological order)
 	Rejected,  // looked at and dropped (would close a cycle)
+	Cut,       // crosses the minimum cut (maximum flow)
 };
 
 inline constexpr long long INF_DISTANCE = std::numeric_limits<long long>::max() / 4;
@@ -31,7 +32,7 @@ inline constexpr long long INF_DISTANCE = std::numeric_limits<long long>::max() 
 inline constexpr long long NO_LABEL = INF_DISTANCE;
 
 // Visual state of a graph algorithm: per node a mark, distance, parent, label and group; per edge
-// a mark; and for all-pairs algorithms a distance matrix
+// a mark and a label (the flow); and for all-pairs algorithms a distance matrix
 struct GraphState {
 	std::vector<NodeMark> marks;
 	std::vector<long long> distance;
@@ -39,6 +40,7 @@ struct GraphState {
 	std::vector<long long> label;
 	std::vector<int> group; // -1 = none
 	std::vector<EdgeMark> edgeMarks;
+	std::vector<long long> edgeLabel; // NO_LABEL = none
 	int matrixSize = 0;
 	std::vector<long long> matrix; // row-major, matrixSize x matrixSize
 	// The first step of the best known path from row to column (-1 = none yet), for path queries

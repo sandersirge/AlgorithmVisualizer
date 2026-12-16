@@ -27,6 +27,7 @@ public:
 	long long labelOf(int node) const { return state_.label[static_cast<size_t>(node)]; }
 	int groupOf(int node) const { return state_.group[static_cast<size_t>(node)]; }
 	EdgeMark edgeMarkOf(int edge) const { return state_.edgeMarks[static_cast<size_t>(edge)]; }
+	long long edgeLabelOf(int edge) const { return state_.edgeLabel[static_cast<size_t>(edge)]; }
 	long long matrixAt(int row, int column) const { return state_.matrixAt(row, column); }
 
 	// The node was found (again) with a distance and a parent, and gets the given mark
@@ -36,6 +37,8 @@ public:
 	// Distance matrix entry and the first step (next hop) of the path it belongs to
 	Event setMatrix(int row, int column, long long value, int next, int line);
 	Event label(int node, long long value, int line);
+	// The number shown on an edge (the flow through it)
+	Event edgeLabel(int edge, long long value, int line);
 	Event group(int node, int group, int line);
 	Event message(std::string text, int line = -1);
 	// Recursive calls for the call stack panel (see SortTracer::call); depth() = frames on the stack

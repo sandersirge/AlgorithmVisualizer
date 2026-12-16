@@ -4,6 +4,7 @@
 #include "core/player.hpp"
 #include "core/random.hpp"
 #include "core/settings.hpp"
+#include "core/step_clock.hpp"
 #include "gui/caption.hpp"
 #include "gui/mode.hpp"
 #include "gui/playback.hpp"
@@ -11,6 +12,7 @@
 #include "gui/ui.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <format>
 #include <span>
 #include <string>
@@ -29,8 +31,19 @@ public:
 		player_.seek(step);
 		player_.holdAtGate();
 	}
-	// quiz=on: quiz mode (used by --screenshot --option)
+	// quiz=on: quiz mode; progress=F: the step shown is drawn F (0..1) of the way through its animation
+	// (used by --screenshot --option)
 	bool setOption(std::string_view name, std::string_view value) override {
+		if (name == "progress") {
+			double fraction = -1.0;
+			auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), fraction);
+			if (error != std::errc{} || end != value.data() + value.size() || fraction < 0.0 ||
+			    fraction > 1.0) {
+				return false;
+			}
+			motion_.hold(fraction);
+			return true;
+		}
 		if (name != "quiz" || (value != "on" && value != "off")) {
 			return false;
 		}
@@ -147,11 +160,39 @@ protected:
 	// Plays and records a few steps ahead, so the step slider soon knows the total
 	void updatePlayer(double seconds) {
 		bool wasPlaying = player_.playing();
+		motion_.tick(seconds);
 		player_.update(seconds);
 		if (wasPlaying && player_.waitingAtGate()) {
 			resumeAfterQuiz_ = true; // the quiz stopped playing: go on after the answer
 		}
+		// The last step before a pause (the end, a breakpoint) still moves at the playing speed
+		syncMotion(wasPlaying);
 		player_.prefetch(playback::PREFETCH_PER_FRAME);
+	}
+	// Tells the step clock where the player is. updatePlayer() does it; draw() calls it again, since
+	// the playback bar and keys move the player after the update.
+	void syncMotion(bool playing = false) {
+		motion_.setEnabled(smoothMotion_);
+		motion_.observe(player_.cursor(), player_.jumps(), playing || player_.playing(), player_.speed());
+	}
+	// The event the drawing animates now: the one just applied, or just undone when stepping back.
+	// Nullptr when nothing animates (at rest, after a jump, fast playback).
+	const Event* animatedEvent() const {
+		if (!motion_.animating()) {
+			return nullptr;
+		}
+		if (motion_.forward()) {
+			return player_.current();
+		}
+		std::size_t cursor = player_.cursor();
+		return cursor < player_.history().size() ? &player_.history()[cursor] : nullptr;
+	}
+	// The "Smooth motion" checkbox of a tab's View section
+	void motionCheckbox() {
+		ImGui::Checkbox("Smooth motion", &smoothMotion_);
+		ImGui::SetItemTooltip("Animate each step: bars travel, cells and nodes fade in, the path glows.\n"
+		                      "Fades out at fast playback (above about %.0f steps/s) and when jumping.",
+		                      StepClock::MAX_SPEED);
 	}
 	bool playbackKey(const sf::Event::KeyPressed& key) {
 		// 1-4 answer the quiz question
@@ -254,13 +295,21 @@ protected:
 		}
 	}
 
-	void saveSpeed(Settings& settings) const { settings.setDouble(prefix_ + ".speed", player_.speed()); }
+	// The saved speed and the smooth motion setting
+	void saveSpeed(Settings& settings) const {
+		settings.setDouble(prefix_ + ".speed", player_.speed());
+		settings.setBool(prefix_ + ".smooth_motion", smoothMotion_);
+	}
 	void loadSpeed(const Settings& settings) {
 		player_.setSpeed(settings.getDouble(prefix_ + ".speed", player_.speed(), Player<State>::MIN_SPEED,
 		                                    Player<State>::MAX_SPEED));
+		smoothMotion_ = settings.getBool(prefix_ + ".smooth_motion", smoothMotion_);
 	}
 
 	Player<State> player_;
+	// How far the animation of the step shown is (see syncMotion() and animatedEvent())
+	StepClock motion_;
+	bool smoothMotion_ = true;
 	// The call stack row under the mouse (index into the state's frames), -1 = none; the drawing can
 	// highlight what that call works on
 	int hoveredFrame_ = -1;

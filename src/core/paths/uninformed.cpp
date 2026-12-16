@@ -234,7 +234,9 @@ Generator<Event> bidirectionalDijkstra(GraphTracer& t, const SearchProblem& p) {
 		long long d = at(side.dist, u);
 		for (const Arc& arc : arcs) {
 			int v = arc.to;
-			if (d + arc.cost < at(side.dist, v)) {
+			// A node this side has finished keeps its parent: with a negative edge it could get a cheaper
+			// distance, and its parents would form a cycle that the path could not be read back from
+			if (!side.done[static_cast<size_t>(v)] && d + arc.cost < at(side.dist, v)) {
 				at(side.dist, v) = d + arc.cost;
 				side.parent[static_cast<size_t>(v)] = u;
 				side.queue.emplace(d + arc.cost, v);

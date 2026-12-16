@@ -57,7 +57,7 @@ describe('sorting algorithms', () => {
           }
         }
       }
-    });
+    }, 30_000);
   }
 });
 

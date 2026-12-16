@@ -26,6 +26,13 @@ export interface PathAlgorithm {
   gridOnly?: boolean; // needs SearchProblem.grid (jump point search)
   ignoresWeights?: boolean; // treats every move as cost 1 step (BFS, JPS)
   negativeWeights?: boolean; // correct with negative edge weights (Bellman-Ford)
+  /** Repairs its result when cell costs change during the run (SearchProblem.changes): LPA*, D* Lite */
+  dynamic?: boolean;
+  /**
+   * Walks an agent along the path, replanning when its way gets blocked (D* Lite). The agent's cell
+   * is node group 1, the cells it walked group 0.
+   */
+  walks?: boolean;
   /** What one coarse step is ("expansion", "round", ...); empty = no coarse steps */
   stepUnit?: string;
   /** The recursive functions whose calls the run pushes and pops; empty = no call stack panel */

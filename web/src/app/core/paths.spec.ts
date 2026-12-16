@@ -1,8 +1,9 @@
 // Path searches on random grids: they find a path exactly when one exists, the path is valid,
 // the optimal ones match a reference Dijkstra / BFS, and the recorded steps replay and undo.
-// Also: the maze generators give connected mazes. Mirrors tests/path_test.cpp with fewer rounds.
+// Also: the maze generators give connected mazes, and the dynamic searches (LPA*, D* Lite) repair
+// their path when costs change during the run. Mirrors tests/path_test.cpp with fewer rounds.
 import { describe, expect, it } from 'vitest';
-import { EventType } from './event';
+import { Event, EventType } from './event';
 import {
   GraphTracer,
   INF_DISTANCE,
@@ -15,7 +16,7 @@ import {
 import { ALL_MAZES, Grid, MazeKind, generateMaze, mazeIsPerfect, mazeName } from './grid';
 import { Optimality, PATH_ALGORITHMS, PathAlgorithm, findPath } from './paths';
 import { Rng } from './random';
-import { SearchSpace } from './search-space';
+import { CostChange, SearchSpace } from './search-space';
 
 /** Reference shortest distances from start: by cost (Dijkstra) or by number of steps (BFS) */
 function referenceDistances(space: SearchSpace, start: number, hops: boolean): number[] {
@@ -145,8 +146,8 @@ const replacer = (_: string, v: unknown): unknown =>
   ArrayBuffer.isView(v) ? Array.from(v as Uint8Array) : v;
 
 describe('path searches', () => {
-  it('lists the 11 path searches', () => {
-    expect(PATH_ALGORITHMS.length).toBe(11);
+  it('lists the 13 path searches', () => {
+    expect(PATH_ALGORITHMS.length).toBe(13);
     expect(PATH_ALGORITHMS.map((a) => a.id)).toEqual([
       'bfs',
       'dfs',
@@ -159,6 +160,8 @@ describe('path searches', () => {
       'weighted_astar',
       'idastar',
       'jps',
+      'lpastar',
+      'dstar_lite',
     ]);
     for (const a of PATH_ALGORITHMS) expect(findPath(a.id)).toBe(a);
   });
@@ -205,6 +208,204 @@ describe('path searches', () => {
     expect(failures).toEqual([]);
     expect(compared).toBeGreaterThan(100);
   });
+});
+
+/**
+ * Runs a dynamic search on its own copy of the grid with cost changes during the run. Whenever it
+ * shows a path (or finds none) the distances must equal a fresh Dijkstra on the grid as changed so
+ * far: from the start (LPA*) or from the agent (D* Lite).
+ */
+function runWithChanges(
+  algorithm: PathAlgorithm,
+  base: Grid,
+  changes: readonly CostChange[],
+  name: string,
+): { events: Event[]; tracer: GraphTracer; grid: Grid; failures: string[] } {
+  const grid = base.clone();
+  const tracer = new GraphTracer(grid.nodeCount());
+  const failures: string[] = [];
+  const events: Event[] = [];
+  const problem = {
+    space: grid,
+    grid,
+    start: grid.start,
+    goal: grid.goal,
+    changes,
+    editable: grid,
+  };
+  for (const e of algorithm.run(tracer, problem)) {
+    events.push(e);
+    if (events.length > 3_000_000) {
+      failures.push(`${name}: too many steps`);
+      break;
+    }
+    if (e.type !== EventType.Message) continue;
+    const text = tracer.messages[e.a];
+    const shown = text.startsWith('Path') || text.startsWith('Plan') || text.startsWith('New plan');
+    const none = text.startsWith('No path');
+    if (!shown && !none) continue;
+    let from = grid.start;
+    if (algorithm.walks) {
+      for (let cell = 0; cell < grid.nodeCount(); cell++)
+        if (tracer.groupOf(cell) === 1) from = cell;
+    }
+    const reference = referenceDistances(grid, from, false)[grid.goal];
+    const found = none ? INF_DISTANCE : tracer.distanceOf(algorithm.walks ? from : grid.goal);
+    if (found !== reference)
+      failures.push(
+        `${name}: "${text}" at step ${events.length}: ${found} vs Dijkstra ${reference}`,
+      );
+  }
+  return { events, tracer, grid, failures };
+}
+
+function randomChanges(grid: Grid, steps: number, rng: Rng): CostChange[] {
+  const changes: CostChange[] = [];
+  const count = rng.uniform(1, 4);
+  for (let k = 0; k < count; k++) changes.push({ at: 0, cells: [] });
+  for (const change of changes) {
+    change.at = rng.uniform(0, steps);
+    const cells = rng.uniform(1, 6);
+    for (let k = 0; k < cells; k++) {
+      const cell = rng.uniform(0, grid.nodeCount() - 1);
+      const weight = rng.chance(0.5) ? Grid.WALL : rng.uniform(1, Grid.MAX_WEIGHT);
+      change.cells.push({ cell, weight });
+    }
+  }
+  return changes.sort((a, b) => a.at - b.at);
+}
+
+/** Expansions: Mark events to Visited on the pseudocode line that pops the queue */
+function expansions(events: Event[], from = 0): number {
+  return events
+    .slice(from)
+    .filter((e) => e.type === EventType.Mark && e.value === NodeMark.Visited && e.line === 2)
+    .length;
+}
+
+describe('dynamic path searches', () => {
+  for (const id of ['lpastar', 'dstar_lite']) {
+    it(`${id}: walls added and removed and weights changed during the run`, () => {
+      const algorithm = findPath(id)!;
+      const rng = new Rng(4242);
+      const failures: string[] = [];
+      let changed = 0;
+      const rounds = 60;
+      for (let round = 0; round < rounds; round++) {
+        const width = rng.uniform(4, 18);
+        const height = rng.uniform(3, 14);
+        const base = randomGrid(
+          width,
+          height,
+          0.05 * rng.uniform(0, 6),
+          round % 3 === 1,
+          round % 2 === 0,
+          rng,
+        );
+        const name = `${id} dynamic round ${round} (${width}x${height})`;
+        // How long the run is without changes, to put the changes inside it
+        let steps = 0;
+        const plain = new GraphTracer(base.nodeCount());
+        for (const _ of algorithm.run(plain, {
+          space: base,
+          grid: base,
+          start: base.start,
+          goal: base.goal,
+        }))
+          steps++;
+        const changes = randomChanges(base, steps, rng);
+        const run = runWithChanges(algorithm, base, changes, name);
+        failures.push(...run.failures);
+        if (run.tracer.messages.some((text) => text.startsWith('Costs changed'))) changed++;
+        // LPA* applies every change: its last path is the cheapest on the final grid
+        const path = run.tracer.path;
+        if (!algorithm.walks) {
+          const reference = referenceDistances(run.grid, run.grid.start, false)[run.grid.goal];
+          if ((path.length === 0) !== (reference === INF_DISTANCE))
+            failures.push(`${name}: a path exactly when one exists`);
+          if (path.length && pathCost(run.grid, path) !== reference)
+            failures.push(`${name}: final path cost ${pathCost(run.grid, path)} vs ${reference}`);
+        } else if (path.length && (path[0] !== base.start || path.at(-1) !== base.goal)) {
+          failures.push(`${name}: the agent arrives`);
+        }
+        // The events replay to the tracer's state and undo to the start
+        const start = initialGraphState(base.nodeCount());
+        const state = cloneGraphState(start);
+        for (const e of run.events) applyGraph(state, e);
+        if (JSON.stringify(state, replacer) !== JSON.stringify(run.tracer.state, replacer))
+          failures.push(`${name}: replay gives the tracer's state`);
+        for (let i = run.events.length - 1; i >= 0; i--) undoGraph(state, run.events[i]);
+        if (JSON.stringify(state, replacer) !== JSON.stringify(start, replacer))
+          failures.push(`${name}: undoing all steps restores the start`);
+        // The same changes give the same run
+        const again = runWithChanges(algorithm, base, changes, name);
+        if (
+          again.events.length !== run.events.length ||
+          JSON.stringify(again.tracer.state, replacer) !==
+            JSON.stringify(run.tracer.state, replacer)
+        )
+          failures.push(`${name}: the same changes give the same run`);
+      }
+      expect(failures).toEqual([]);
+      expect(changed).toBeGreaterThan(rounds / 2);
+    });
+  }
+
+  it('LPA* re-expands fewer cells after a small change than a fresh search', () => {
+    const lpa = findPath('lpastar')!;
+    const base = new Grid(30, 20);
+    base.setStartAndGoal(base.index(2, 10), base.index(27, 10));
+    for (let y = 4; y < 17; y++) base.setWeight(base.index(12, y), Grid.WALL);
+    const plain = runWithChanges(lpa, base, [], 'lpa plain');
+    // Block the path near the goal
+    const changes: CostChange[] = [{ at: plain.events.length, cells: [] }];
+    for (let y = 8; y <= 12; y++)
+      changes[0].cells.push({ cell: base.index(22, y), weight: Grid.WALL });
+    const repaired = runWithChanges(lpa, base, changes, 'lpa repair');
+    expect(repaired.events.length).toBeGreaterThan(plain.events.length);
+    const repairWork = expansions(repaired.events, plain.events.length);
+    const fresh = runWithChanges(lpa, repaired.grid, [], 'lpa fresh');
+    const freshWork = expansions(fresh.events);
+    expect([...plain.failures, ...repaired.failures, ...fresh.failures]).toEqual([]);
+    expect(repairWork).toBeGreaterThan(0);
+    expect(repairWork).toBeLessThan(freshWork);
+    expect(pathCost(fresh.grid, repaired.tracer.path)).toBe(
+      pathCost(fresh.grid, fresh.tracer.path),
+    );
+  });
+
+  // Parity of dynamic runs with the desktop app (the parity test only runs static ones): a fixed grid
+  // and fixed changes give the same number of events and the same hash as in tests/path_test.cpp
+  for (const [id, count, hash] of [
+    ['lpastar', 952, 0x367bd1dc],
+    ['dstar_lite', 1757, 0x5347dc2e],
+  ] as const) {
+    it(`${id}: the same run with changes as the desktop app`, () => {
+      const base = new Grid(20, 14);
+      generateMaze(base, MazeKind.RandomWeights, 7);
+      const changes: CostChange[] = [
+        { at: 40, cells: [] },
+        {
+          at: 300,
+          cells: [
+            { cell: base.index(10, 6), weight: 1 },
+            { cell: base.index(14, 7), weight: 9 },
+          ],
+        },
+      ];
+      for (let y = 2; y <= 11; y++)
+        changes[0].cells.push({ cell: base.index(10, y), weight: Grid.WALL });
+      const run = runWithChanges(findPath(id)!, base, changes, id);
+      expect(run.failures).toEqual([]);
+      expect(run.tracer.messages.filter((text) => text.startsWith('Costs changed')).length).toBe(2);
+      // FNV-1a over the type, line and nodes of each event
+      let h = 2166136261;
+      for (const e of run.events) {
+        for (const x of [e.type, e.line, e.a, e.b]) h = Math.imul((h ^ x) >>> 0, 16777619) >>> 0;
+      }
+      expect([run.events.length, h.toString(16)]).toEqual([count, hash.toString(16)]);
+    });
+  }
 });
 
 describe('mazes', () => {

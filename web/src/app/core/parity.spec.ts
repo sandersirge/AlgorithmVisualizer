@@ -1,0 +1,134 @@
+// Parity with the desktop app: every algorithm runs on the same fixed inputs as tests/parity_test.cpp,
+// and the number of events and a hash of them must match parity-fixture.ts, which that test wrote
+// from the C++ runs (and checks the C++ runs against). Regenerate it with
+//   build/bin/parity_test web/src/app/core/parity-fixture.ts --write
+// after a deliberate change to an algorithm, made on both sides.
+import { describe, expect, it } from 'vitest';
+import { Event, EventType } from './event';
+import { ALL_PRESETS, makeGraph } from './graph';
+import { GRAPH_ALGORITHMS } from './graph-algorithms';
+import { GraphTracer } from './graph-state';
+import { ALL_MAZES, Grid, generateMaze } from './grid';
+import { PARITY_FIXTURE } from './parity-fixture';
+import { PATH_ALGORITHMS } from './paths';
+import { ALL_DISTRIBUTIONS, makeData } from './random';
+import { SortTracer } from './sort-state';
+import { SORT_ALGORITHMS } from './sorts';
+
+const MAX_EVENTS = 200_000;
+const INFINITE_MARK = 1_000_000_007;
+const TWO_32 = 4_294_967_296;
+
+/** FNV-1a over 32-bit words, as the Hash in tests/parity_test.cpp */
+class Hash {
+  value = 2166136261;
+
+  addNumber(x: number): void {
+    // Infinite distances: Infinity here, a large number in C++
+    if (x >= 1e15) x = INFINITE_MARK;
+    else if (x <= -1e15) x = -INFINITE_MARK;
+    const low = ((x % TWO_32) + TWO_32) % TWO_32;
+    const high = Math.floor(x / TWO_32) >>> 0;
+    for (const word of [low, high]) {
+      for (let k = 0; k < 4; k++) {
+        this.value ^= Math.floor(word / 2 ** (8 * k)) & 0xff;
+        this.value = Math.imul(this.value, 16777619) >>> 0;
+      }
+    }
+  }
+
+  add(e: Event): void {
+    this.addNumber(e.type);
+    this.addNumber(e.flags);
+    this.addNumber(e.begins ? 1 : 0);
+    this.addNumber(e.line);
+    this.addNumber(e.a);
+    this.addNumber(e.b);
+    this.addNumber(e.c);
+    this.addNumber(e.value);
+    // Range: C++ packs both previous bounds into old, this version keeps them apart
+    this.addNumber(e.type === EventType.Range ? 0 : e.old);
+  }
+}
+
+function summary(run: Iterator<Event>): string {
+  const hash = new Hash();
+  let count = 0;
+  for (let next = run.next(); !next.done; next = run.next()) {
+    hash.add(next.value);
+    if (++count >= MAX_EVENTS) break;
+  }
+  return `${count} ${hash.value.toString(16).padStart(8, '0')}`;
+}
+
+function runAll(): Map<string, string> {
+  const result = new Map<string, string>();
+  const orders = ['random', 'nearly', 'reversed', 'few', 'sorted'];
+  for (const algorithm of SORT_ALGORITHMS) {
+    ALL_DISTRIBUTIONS.forEach((distribution, d) => {
+      const size = Math.min(16, algorithm.maxSize ?? 300);
+      const tracer = new SortTracer(makeData(size, distribution, 3));
+      result.set(`sort ${algorithm.id} ${orders[d]}`, summary(algorithm.run(tracer)));
+    });
+  }
+  ALL_MAZES.forEach((maze, m) => {
+    for (const diagonal of [true, false]) {
+      const grid = new Grid(15, 11);
+      grid.diagonal = diagonal;
+      generateMaze(grid, maze, 5);
+      for (const algorithm of PATH_ALGORITHMS) {
+        const tracer = new GraphTracer(grid.nodeCount());
+        const problem = { space: grid, grid, start: grid.start, goal: grid.goal };
+        result.set(
+          `grid ${algorithm.id} maze${m} ${diagonal ? 'diagonal' : 'straight'}`,
+          summary(algorithm.run(tracer, problem)),
+        );
+      }
+    }
+  });
+  ALL_PRESETS.forEach((preset, p) => {
+    for (const directed of [false, true]) {
+      const graph = makeGraph(preset, 8, directed, 2);
+      const where = `preset${p} ${graph.directed() ? 'directed' : 'undirected'}`;
+      for (const algorithm of PATH_ALGORITHMS) {
+        if (algorithm.gridOnly) continue;
+        const tracer = new GraphTracer(graph.nodeCount(), graph.edgeCount(), false);
+        const problem = { space: graph, start: graph.start(), goal: graph.goal() };
+        result.set(`graph ${algorithm.id} ${where}`, summary(algorithm.run(tracer, problem)));
+      }
+      for (const algorithm of GRAPH_ALGORITHMS) {
+        const tracer = new GraphTracer(
+          graph.nodeCount(),
+          graph.edgeCount(),
+          !!algorithm.usesMatrix,
+        );
+        result.set(`graph ${algorithm.id} ${where}`, summary(algorithm.run(tracer, graph)));
+      }
+    }
+  });
+  return result;
+}
+
+function fixture(): Map<string, string> {
+  const result = new Map<string, string>();
+  for (const line of PARITY_FIXTURE.split('\n')) {
+    const colon = line.indexOf(': ');
+    if (colon > 0) result.set(line.slice(0, colon), line.slice(colon + 2));
+  }
+  return result;
+}
+
+describe('parity with the desktop app', () => {
+  it('produces the same events for every algorithm as the C++ version', () => {
+    const expected = fixture();
+    const actual = runAll();
+    expect(actual.size).toBe(expected.size);
+    const mismatches: string[] = [];
+    for (const [name, value] of actual) {
+      if (expected.get(name) !== value) {
+        mismatches.push(`${name}: web ${value}, desktop ${expected.get(name) ?? 'missing'}`);
+      }
+    }
+    expect(mismatches).toEqual([]);
+  }, 60_000);
+});

@@ -17,6 +17,8 @@ export interface BarsScene {
   /** Seconds since the page loaded, for gentle idle effects */
   time: number;
   maxValue: number;
+  /** Draw over what is there (race lanes draw their own background) */
+  keepBackground?: boolean;
 }
 
 interface Layout {
@@ -70,7 +72,7 @@ export function drawBars(
 ): void {
   const { state } = scene;
   const n = state.values.length;
-  ctx.clearRect(0, 0, w, h);
+  if (!scene.keepBackground) ctx.clearRect(0, 0, w, h);
   if (n === 0) {
     ctx.fillStyle = THEME.muted;
     ctx.font = '15px system-ui';

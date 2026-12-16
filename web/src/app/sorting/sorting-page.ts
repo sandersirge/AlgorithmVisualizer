@@ -4,7 +4,9 @@ import {
   OnDestroy,
   OnInit,
   computed,
+  effect,
   signal,
+  viewChild,
 } from '@angular/core';
 import { rangeOf } from '../core/call-stack';
 import { Event, EventType, Operand } from '../core/event';
@@ -17,7 +19,15 @@ import { Caption, RunController, follow } from '../shared/run-controller';
 import { CallStack, CaptionView, Pseudocode, Quiz, Section, Stats } from '../shared/run-panels';
 import { DrawFn, StageCanvas } from '../shared/stage-canvas';
 import { THEME } from '../shared/theme';
+import { RaceBar } from '../shared/race-bar';
+import { Settings, shareLink, startSettings, urlOptions } from '../shared/settings';
 import { drawBars } from './bars-renderer';
+import { BenchmarkModel, LIMIT_TEXT, MAX_SIZES } from './benchmark-model';
+import { MAX_RACERS, SortRaceModel } from './sort-race-model';
+import { SOUND, SortSound } from './sound';
+import { ALL_METRICS, metricName } from '../core/benchmark';
+
+export type SortView = 'animation' | 'race' | 'benchmark';
 
 const MAX_CUSTOM_VALUE = 999;
 
@@ -34,9 +44,14 @@ const MAX_CUSTOM_VALUE = 999;
     Quiz,
     StageCanvas,
     ExportPanel,
+    RaceBar,
   ],
   templateUrl: './sorting-page.html',
-  host: { class: 'page-grid', '(window:keydown)': 'onKey($event)' },
+  host: {
+    class: 'page-grid',
+    '(window:keydown)': 'onKey($event)',
+    '(window:pointerdown)': 'sound.unlock()',
+  },
 })
 export class SortingPage implements OnInit, OnDestroy {
   protected readonly ctrl = new RunController<SortState>(sortStateOps);
@@ -55,13 +70,29 @@ export class SortingPage implements OnInit, OnDestroy {
   protected readonly customError = signal('');
   protected readonly showNumbers = signal(true);
   protected readonly hoveredFrame = signal(-1);
+  protected readonly view = signal<SortView>('animation');
+  protected readonly stage = viewChild<StageCanvas>('stage');
+  protected readonly raceStage = viewChild<StageCanvas>('raceStage');
+  protected readonly benchStage = viewChild<StageCanvas>('benchStage');
+  protected readonly soundOn = signal(false);
+  protected readonly volume = signal<number>(SOUND.defaultVolume);
+  protected readonly sound = new SortSound();
+  private readonly stopSound: () => void;
+  protected readonly raceModel = new SortRaceModel();
+  protected readonly bench = new BenchmarkModel();
+  protected readonly maxRacers = MAX_RACERS;
+  protected readonly maxSizes = MAX_SIZES;
+  protected readonly limitText = LIMIT_TEXT;
+  protected readonly metrics = ALL_METRICS.map((m) => ({ value: m, name: metricName(m) }));
 
   private tracer = new SortTracer([]);
   private input: number[] = [];
   private maxValue = 1;
   private readonly started = performance.now();
 
-  protected readonly maxSize = computed(() => this.algorithm().maxSize ?? 300);
+  protected readonly maxSize = computed(() =>
+    this.view() === 'race' ? this.raceModel.maxSize() : (this.algorithm().maxSize ?? 300),
+  );
   /** The chosen size, limited to what the algorithm handles (bogo sort: 7); the choice is kept */
   protected readonly shownSize = computed(() => Math.min(this.size(), this.maxSize()));
   protected readonly unit = computed(() => this.algorithm().stepUnit ?? '');
@@ -130,15 +161,184 @@ export class SortingPage implements OnInit, OnDestroy {
     this.ctrl.pseudocode = () => this.algorithm().pseudocode;
     this.ctrl.callSignatures = () => this.algorithm().calls ?? [];
     this.ctrl.setSpeed(4);
+    this.loadSettings();
+    effect(() => this.saveSettings());
+    effect(() => {
+      this.sound.enabled = this.soundOn();
+      this.sound.volume = this.volume();
+    });
+    // A tone per compare and write as the animation plays (the frame loop runs in that view only)
+    this.stopSound = this.ctrl.onFrame(() => this.sound.frame(this.ctrl.player, this.ctrl.runId()));
   }
 
   ngOnInit(): void {
+    const view = this.view();
+    this.view.set('animation');
     this.regenerate();
     this.ctrl.start();
+    if (view !== 'animation') this.setView(view);
+    // ?step=N: open at that step (or operation, in a race)
+    const step = Number(urlOptions().get('step'));
+    if (step > 0) {
+      if (view === 'race') this.raceModel.ctrl.seek(step);
+      else if (view === 'animation') this.ctrl.seek(step);
+    }
   }
 
+  // Settings (the same keys as the desktop app) and the address options ----------------------------
+
+  private loadSettings(): void {
+    const s = startSettings({
+      algorithm: 'sort.algorithm',
+      size: 'sort.size',
+      order: 'sort.order',
+      seed: 'sort.seed',
+      view: 'sort.view',
+      numbers: 'sort.typed_numbers',
+      speed: 'sort.speed',
+    });
+    const algorithm = findSort(s.getString('sort.algorithm', 'merge'));
+    if (algorithm) this.algorithm.set(algorithm);
+    this.size.set(s.getInt('sort.size', 30, 2, 2000));
+    this.distribution.set(
+      ALL_DISTRIBUTIONS[s.getInt('sort.order', 0, 0, ALL_DISTRIBUTIONS.length - 1)],
+    );
+    this.seed.set(s.getInt('sort.seed', 1, 0, 999_999_999));
+    this.showNumbers.set(s.getBool('sort.show_numbers', true));
+    this.soundOn.set(s.getBool('sort.sound', false));
+    this.volume.set(s.getInt('sort.volume', SOUND.defaultVolume, 0, 100));
+    this.ctrl.setSpeed(s.getDouble('sort.speed', 4, 0.5, 20_000));
+    const typed = s.getString('sort.typed_numbers', '');
+    if (typed) this.useCustom(typed, false);
+    const view = s.getString('sort.view', 'animation');
+    this.view.set(view === 'race' || view === 'benchmark' ? view : 'animation');
+    const racers = s
+      .getString('race.algorithms', '')
+      .split(',')
+      .filter((id) => findSort(id));
+    if (racers.length) this.raceModel.chosen.set(racers.slice(0, MAX_RACERS));
+    this.raceModel.ctrl.setSpeed(s.getDouble('race.speed', 12, 0.5, 20_000));
+    const measured = s
+      .getString('benchmark.algorithms', '')
+      .split(',')
+      .filter((id) => findSort(id));
+    if (s.get('benchmark.algorithms') !== undefined) this.bench.selected.set(measured);
+    this.bench.metric.set(s.getInt('benchmark.metric', 0, 0, ALL_METRICS.length - 1));
+    this.bench.order.set(
+      ALL_DISTRIBUTIONS[s.getInt('benchmark.order', 0, 0, ALL_DISTRIBUTIONS.length - 1)],
+    );
+    const maxN = s.getInt('benchmark.max_n', 1024, 8, 4096);
+    this.bench.maxSize.set(MAX_SIZES.includes(maxN) ? maxN : 1024);
+  }
+
+  private saveSettings(): void {
+    const s = Settings.shared;
+    s.set('app.tab', 0);
+    s.set('sort.algorithm', this.algorithm().id);
+    s.set('sort.size', this.size());
+    s.set('sort.order', ALL_DISTRIBUTIONS.indexOf(this.distribution()));
+    s.set('sort.seed', this.seed());
+    s.set('sort.show_numbers', this.showNumbers());
+    s.set('sort.sound', this.soundOn());
+    s.set('sort.volume', this.volume());
+    s.set('sort.speed', Math.round(this.ctrl.speed() * 100) / 100);
+    s.set('sort.typed_numbers', this.custom()?.join(' ') ?? '');
+    s.set('sort.view', this.view());
+    s.set('race.algorithms', this.raceModel.chosen().join(','));
+    s.set('race.speed', Math.round(this.raceModel.ctrl.speed() * 100) / 100);
+    s.set('benchmark.algorithms', this.bench.selected().join(','));
+    s.set('benchmark.metric', this.bench.metric());
+    s.set('benchmark.order', ALL_DISTRIBUTIONS.indexOf(this.bench.order()));
+    s.set('benchmark.max_n', this.bench.maxSize());
+  }
+
+  /** An address that opens this tab as it is now (the desktop app's command line, as a link) */
+  protected link = (): string => {
+    const options: Record<string, string | number> = {
+      view: this.view(),
+      algorithm: this.algorithm().id,
+    };
+    const custom = this.custom();
+    if (custom) options['numbers'] = custom.join(' ');
+    else {
+      options['size'] = this.shownSize();
+      options['order'] = ALL_DISTRIBUTIONS.indexOf(this.distribution());
+      options['seed'] = this.seed();
+    }
+    if (this.view() === 'benchmark') {
+      options['benchmark.algorithms'] = this.bench.selected().join(',');
+      options['benchmark.metric'] = this.bench.metric();
+      options['benchmark.order'] = ALL_DISTRIBUTIONS.indexOf(this.bench.order());
+      options['benchmark.max_n'] = this.bench.maxSize();
+    } else if (this.view() === 'race') {
+      options['race.algorithms'] = this.raceModel.chosen().join(',');
+      if (this.raceModel.race.tick > 0) options['step'] = this.raceModel.race.tick;
+    } else if (this.view() === 'animation' && this.ctrl.player.cursor > 0) {
+      options['step'] = this.ctrl.player.cursor;
+    }
+    return shareLink('sorting', options);
+  };
+
   ngOnDestroy(): void {
+    this.stopSound();
+    this.sound.close();
     this.ctrl.stop();
+    this.raceModel.ctrl.stop();
+    this.bench.loop.stop();
+  }
+
+  protected readonly raceDraw: DrawFn = (ctx, w, h) => this.raceModel.draw(ctx, w, h);
+  protected readonly benchDraw: DrawFn = (ctx, w, h) =>
+    this.bench.chart.draw(
+      ctx,
+      w,
+      h,
+      this.bench.benchmark,
+      this.bench.metric(),
+      this.algorithm().id,
+      this.bench.hover,
+    );
+
+  /** Animation, race or benchmark: only the shown one runs its frame loop */
+  protected setView(view: SortView): void {
+    if (view === this.view()) return;
+    this.ctrl.player.pause();
+    this.raceModel.ctrl.stop();
+    this.bench.loop.stop();
+    this.ctrl.stop();
+    this.view.set(view);
+    this.regenerate();
+    if (view === 'animation') this.ctrl.start();
+    if (view === 'race') this.raceModel.ctrl.start();
+    if (view === 'benchmark') this.bench.loop.start();
+  }
+
+  /** The checkbox is a user gesture: the browser lets audio start now */
+  protected toggleSound(on: boolean): void {
+    this.soundOn.set(on);
+    this.sound.enabled = on;
+    this.sound.unlock();
+  }
+
+  protected toggleRacer(id: string, on: boolean): void {
+    this.raceModel.toggle(id, on);
+    this.regenerate();
+  }
+
+  protected chartHover(e: PointerEvent | null): void {
+    if (!e) {
+      this.bench.hover = null;
+      return;
+    }
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    this.bench.hover = { x, y, size: this.bench.chart.sizeAt(x, y) };
+  }
+
+  protected setBenchOption(apply: () => void): void {
+    apply();
+    this.bench.start();
   }
 
   protected selectAlgorithm(id: string): void {
@@ -172,7 +372,7 @@ export class SortingPage implements OnInit, OnDestroy {
     this.regenerate();
   }
 
-  protected useCustom(text: string): void {
+  protected useCustom(text: string, regenerate = true): void {
     const parts = text.split(/[\s,;]+/).filter(Boolean);
     const values = parts.map(Number);
     if (values.some((v) => !Number.isInteger(v) || v < 0 || v > MAX_CUSTOM_VALUE)) {
@@ -188,7 +388,7 @@ export class SortingPage implements OnInit, OnDestroy {
       values.length > max ? `${this.algorithm().name} uses the first ${max} numbers.` : '',
     );
     this.custom.set(values.slice(0, max));
-    this.regenerate();
+    if (regenerate) this.regenerate();
   }
 
   protected clearCustom(): void {
@@ -208,12 +408,21 @@ export class SortingPage implements OnInit, OnDestroy {
     const target = e.target as HTMLElement;
     if (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA')
       return;
+    this.sound.unlock();
+    if (this.view() === 'benchmark') {
+      if (e.key === ' ') {
+        this.bench.toggleRunning();
+        e.preventDefault();
+      }
+      return;
+    }
     if (e.key === 'r' || e.key === 'R') {
       this.newRandom();
       e.preventDefault();
       return;
     }
-    if (this.ctrl.key(e)) e.preventDefault();
+    const used = this.view() === 'race' ? this.raceModel.ctrl.key(e) : this.ctrl.key(e);
+    if (used) e.preventDefault();
   }
 
   private regenerate(): void {
@@ -221,8 +430,13 @@ export class SortingPage implements OnInit, OnDestroy {
     this.input =
       custom ?? makeData(Math.min(this.size(), this.maxSize()), this.distribution(), this.seed());
     this.maxValue = Math.max(1, ...this.input);
+    if (this.view() === 'race') {
+      this.raceModel.start(this.input);
+      return;
+    }
     this.tracer = new SortTracer(this.input);
     this.ctrl.load(initialSortState(this.input), this.algorithm().run(this.tracer));
+    this.sound.reset(this.input, this.ctrl.player.cursor, this.ctrl.runId());
   }
 
   // Captions -------------------------------------------------------------------------------------

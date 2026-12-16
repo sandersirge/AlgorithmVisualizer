@@ -1,4 +1,5 @@
 import { PathAlgorithm } from './common';
+import { INCREMENTAL_SEARCHES } from './incremental';
 import { INFORMED_SEARCHES } from './informed';
 import { GRID_SEARCHES } from './jump-point';
 import { NEGATIVE_WEIGHT_SEARCHES } from './negative';
@@ -12,6 +13,7 @@ export const PATH_ALGORITHMS: readonly PathAlgorithm[] = [
   ...NEGATIVE_WEIGHT_SEARCHES,
   ...INFORMED_SEARCHES,
   ...GRID_SEARCHES,
+  ...INCREMENTAL_SEARCHES,
 ];
 
 export function findPath(id: string): PathAlgorithm | undefined {

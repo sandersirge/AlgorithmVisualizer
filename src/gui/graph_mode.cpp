@@ -96,6 +96,12 @@ bool GraphMode::selectAlgorithm(std::string_view id) {
 	for (int i = 0; i < static_cast<int>(entries_.size()); i++) {
 		if (entries_[static_cast<size_t>(i)].id() == id) {
 			entryIndex_ = i;
+			// Directed algorithms get a directed graph, undirected ones an undirected graph (as in the web
+			// version): the graph stays, only the Directed setting changes (an undo step)
+			if (const GraphAlgorithm* algorithm = entry().graph;
+			    algorithm && algorithm->kind != GraphKind::Any) {
+				graph_.setDirected(algorithm->kind == GraphKind::Directed);
+			}
 			if (runGraph_) {
 				restartRun();
 			}

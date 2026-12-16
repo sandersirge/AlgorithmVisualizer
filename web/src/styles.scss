@@ -382,3 +382,83 @@ button.danger {
     transform: translateY(4px);
   }
 }
+
+// Animation / Race / Benchmark switch at the top of a tab's controls
+.views {
+  margin-bottom: 12px;
+
+  button {
+    padding: 6px 4px;
+    font-size: 13px;
+  }
+}
+
+.picks {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px 8px;
+  font-size: 12.5px;
+
+  label {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+.standings {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+
+  th {
+    text-align: left;
+    color: var(--muted);
+    font-weight: 500;
+    padding: 3px 4px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  td {
+    padding: 4px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  td.num,
+  th.num {
+    text-align: right;
+  }
+
+  .gold {
+    color: #f6c850;
+    font-weight: 600;
+  }
+
+  .limit {
+    color: var(--warning, #f0b45a);
+  }
+}
+
+.bench-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  background: var(--panel);
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+  color: var(--muted);
+
+  progress {
+    flex: 1;
+    accent-color: var(--accent);
+  }
+
+  button {
+    min-width: 96px;
+  }
+}

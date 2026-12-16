@@ -7,7 +7,7 @@ item says what to do, why, roughly how big it is (**S** = an evening, **M** = a 
 ## Progress
 
 Items marked **done** below are released: phase 1 in v1.1.0, 2.1, 2.2, 2.4 and 2.5 in v1.2.0 (2.9 after it).
-2.3, 2.7, 2.10 and parts of 3.1, 3.2 and 3.4 are done and not released yet. Notes:
+2.3, 2.6, 2.7, 2.10, 3.3, 3.5 and parts of 3.1, 3.2 and 3.4 are done and not released yet. Notes:
 
 - 1.2: `cppcoreguidelines-avoid-reference-coroutine-parameters` is *not* enabled. Every algorithm
   takes its long-lived tracer (and graph or problem) by reference, so the check would flag ~60
@@ -43,9 +43,38 @@ Items marked **done** below are released: phase 1 in v1.1.0, 2.1, 2.2, 2.4 and 2
   mazes, 7 graph algorithms, presets) is TypeScript in `web/src/app/core`, with generators in place
   of the coroutines and SplitMix64 on BigInt so seeds give the same data as the desktop app (graph
   presets were compared against `graph.cpp` output). The UI is Angular with canvas drawing and its
-  own animations. Not ported: the race and benchmark views, saved settings and the command line. The
-  web tests (vitest) mirror the core tests at smaller sizes; CI builds and tests `web/`, and
-  `pages.yml` publishes it.
+  own animations. The web tests (vitest) mirror the core tests at smaller sizes; CI builds and tests
+  `web/`, and `pages.yml` publishes it.
+- Parity of the two versions (after 4.4): the web version got the sorting race and benchmark, the
+  grid race (the `Race`/`SortBenchmark` cores ported with their tests), saved settings with the
+  desktop keys in localStorage, address options in place of the command line (`?algorithm=`,
+  `view`, `step`, `preset`, any settings key, `no-settings`, plus a Copy link button) and GIF
+  recording (the `GifWriter` ported). The desktop app got the web version's step animations
+  (`StepClock` in the core, `gui/motion.hpp`; a "Smooth motion" option in each tab's View section
+  and `--option progress=F` for screenshots mid-step). `parity_test` (C++) and `parity.spec.ts` (web)
+  hash the events of all 530 runs (every algorithm on fixed arrays, mazes and presets) against one
+  fixture, `web/src/app/core/parity-fixture.ts`; regenerate it with `parity_test <fixture> --write`
+  after a deliberate change made on both sides. Writing it found a hang: bidirectional Dijkstra on
+  a graph with a negative edge could re-parent a finished node into a cycle and loop forever while
+  reading the path back (fixed in both versions: finished nodes keep their parent).
+- From now on a feature lands in both versions (`src/` and `web/`) in the same change.
+- 2.6: a sine tone per compare/swap/write in the sorting tab's animation view, pitch 120-1200 Hz on
+  a log scale over the input's values, at most 45 tones/s (newest wins, shorter tones when fast),
+  silent while seeking, an ascending sweep at the end. SFML Audio on the desktop (`gui/sound`, with
+  miniaudio it stays silent when there is no audio device), Web Audio on the web; settings
+  `sort.sound` and `sort.volume`. The race and benchmark views stay silent.
+- 3.3: LPA\* and D\* Lite (family "Incremental"). An edit during a run of one of them does not
+  restart it: the difference becomes a cost change at the current step (`SearchProblem::changes`),
+  the run applies it at its next check and repairs, and the tab replays the run with its change list
+  and seeks back. Runs are deterministic, so seeking and undo work across edits; editing in the past
+  drops later changes. D\* Lite walks an agent along the path and replans where it stands.
+- 3.5: all of it. Flow uses a new event, `EdgeLabel` (the flow on an edge), and `EdgeMark::Cut`;
+  capacities are the edge weights, source/sink the start/goal, and the minimum cut is shown at the
+  end. TSP uses shortest-path distances, so the graph need not be complete. New presets: flow
+  network, bipartite, Euler. Tested against brute-force or simpler references (`flow_test`,
+  `graph_more_test` and their web twins). The parity fixture now holds 811 runs.
+- Exports: the web race and benchmark views got the Export section; `--record --motion K` draws each
+  step's animation in K frames.
 - Also fixed on the way: grid drags could get stuck when the mouse was released over a panel;
   a stale hovered node/edge index in the graph editor could erase past the end of the node list
   (Delete after deleting a node from its popup, or while dragging); `--preset` did nothing for the grid
@@ -80,7 +109,7 @@ Features that help a learner follow what happens, not just watch it.
 | 2.3 | **done** **Call stack panel** for recursive algorithms (merge, quick, stooge, Tarjan, IDA*): show the active `mergeSort(lo, hi)` frames | The range bracket shows only the innermost call | M | a new `Frame` event (push/pop) applied to a stack in the state |
 | 2.4 | **done** (sorting and grid races; `Race<State>` in `core/race.hpp`) **Side-by-side / race mode**: the same input run by two or more algorithms in split canvases, played in sync | Comparing bubble vs insertion vs merge sort on the same data is the classic lesson | L | `SortMode` with several players; same for grid searches |
 | 2.5 | **done** **Benchmark chart**: comparisons/swaps/visited for n = 8…2000 per algorithm, plotted on log axes next to n, n log n, n² | Turns the counters into the complexity classes from the info panel | M | runs the generators without a GUI (they are already headless), ImGui plot or ImPlot |
-| 2.6 | **Sound** (optional): a tone per compare/write, pitch = value | A well-loved feature of sorting visualizers; makes patterns audible | M | SFML Audio (`SFML_BUILD_AUDIO ON`), a synthesizer of short sine buffers |
+| 2.6 | **done** **Sound** (optional): a tone per compare/write, pitch = value | A well-loved feature of sorting visualizers; makes patterns audible | M | SFML Audio (`SFML_BUILD_AUDIO ON`), a synthesizer of short sine buffers |
 | 2.7 | **done** **Quiz mode**: pause before a step and ask "which two indices are compared next?" / "which cell is visited next?" | Active recall instead of passive watching | M | uses the recorded history: the next event is the answer |
 | 2.8 | **Real code view**: show the C++ (or Python) implementation next to the pseudocode, with the same line highlighted | Bridges pseudocode and code students write | M | per-algorithm source snippets with a line map in the registries |
 | 2.9 | **done** **Floyd-Warshall next-hop matrix and path query**: click a matrix cell to show its shortest path on the graph | The matrix gives distances but not the routes | S | a second matrix in `GraphState`, click handling in `matrixTable()` |
@@ -92,9 +121,9 @@ Features that help a learner follow what happens, not just watch it.
 |---|---|---|---|
 | 3.1 | **partly done** (introsort, dual-pivot quick, binary insertion, radix base 2 and 16) Sorting: **introsort / pdqsort** (what `std::sort` really does), **block merge sort** (in-place stable), **bead sort**, **sleep sort**, **radix with a selectable base** (2, 10, 16, 256) | M | `src/core/sorts/`; the tracer already covers everything these need |
 | 3.2 | **partly done** (weighted A\* with w = 2, bidirectional Dijkstra) Path search: **weighted A\*** (h × w, w slider), **selectable heuristics** (Manhattan, Euclidean, Chebyshev, octile, 0), **bidirectional Dijkstra / A\***, **Theta\*** (any-angle paths), **beam search** | M | `src/core/paths/`; heuristics through `SearchProblem` |
-| 3.3 | Dynamic pathfinding: **D\* Lite / LPA\***, where walls can be painted *while* the search runs and the path repairs itself | L | needs events that change the grid during a run; impressive demo |
+| 3.3 | **done** Dynamic pathfinding: **D\* Lite / LPA\***, where walls can be painted *while* the search runs and the path repairs itself | L | needs events that change the grid during a run; impressive demo |
 | 3.4 | **partly done** (Wilson's, Aldous-Broder, growing tree, sidewinder, binary tree) Mazes: **Wilson's**, **Aldous-Broder**, **Eller's**, **growing tree**, **sidewinder**, **binary tree**; maze solvers **wall follower** and **dead-end filling**; animate generation as its own run | M | `grid.cpp`; generation as a generator gives step playback for free |
-| 3.5 | Graphs: **max flow** (Edmonds-Karp, Dinic) with residual edges, **bipartite matching** (Hopcroft-Karp), **articulation points and bridges**, **Kosaraju** next to Tarjan, **Euler path** (Hierholzer), **greedy / DSatur colouring**, **bipartiteness check**, **TSP heuristics** (nearest neighbour, 2-opt) | L | `src/core/graph_algorithms/`; flow needs edge capacities and a flow label per edge |
+| 3.5 | **done** Graphs: **max flow** (Edmonds-Karp, Dinic) with residual edges, **bipartite matching** (Hopcroft-Karp), **articulation points and bridges**, **Kosaraju** next to Tarjan, **Euler path** (Hierholzer), **greedy / DSatur colouring**, **bipartiteness check**, **TSP heuristics** (nearest neighbour, 2-opt) | L | `src/core/graph_algorithms/`; flow needs edge capacities and a flow label per edge |
 | 3.6 | **Grid as a graph source**: run the graph algorithms (MST, SCC) on the grid's cells | S | `Grid` already implements `SearchSpace`; needs edge ids |
 
 ## Phase 4 (v2.0): bigger steps

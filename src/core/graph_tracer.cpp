@@ -62,6 +62,14 @@ Event GraphTracer::label(int node, long long value, int line) {
 	               .old = state_.label[static_cast<size_t>(node)]});
 }
 
+Event GraphTracer::edgeLabel(int edge, long long value, int line) {
+	return record({.type = EventType::EdgeLabel,
+	               .line = toLine(line),
+	               .a = edge,
+	               .value = value,
+	               .old = state_.edgeLabel[static_cast<size_t>(edge)]});
+}
+
 Event GraphTracer::group(int node, int group, int line) {
 	return record({.type = EventType::NodeGroup,
 	               .line = toLine(line),

@@ -24,6 +24,8 @@ export enum EventType {
   Call, // a recursive call starts: push frame {kind = value, args = a, b, c}
   Return, // the top frame returns: pop it (the event repeats the frame, for undo)
   Message, // a = index into the tracer's message list
+  // Graphs, appended later
+  EdgeLabel, // edge a shows the number value (the flow through it); old = previous
 }
 
 /** Flags for Compare: which array each side refers to (sorting) */

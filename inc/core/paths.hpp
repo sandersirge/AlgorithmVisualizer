@@ -31,6 +31,11 @@ struct PathAlgorithm {
 	bool gridOnly = false;        // needs SearchProblem::grid (jump point search)
 	bool ignoresWeights = false;  // treats every move as cost 1 step (BFS, JPS)
 	bool negativeWeights = false; // correct with negative edge weights (Bellman-Ford)
+	// Repairs its result when cell costs change during the run (SearchProblem::changes): LPA*, D* Lite
+	bool dynamic = false;
+	// Walks an agent along the path, replanning when its way gets blocked (D* Lite). The agent's cell
+	// is node group 1, the cells it walked group 0.
+	bool walks = false;
 	// What one coarse step is ("expansion", "round", ...): the run marks where each starts
 	// (Event::begins). Empty = no coarse steps.
 	std::string_view stepUnit = {};

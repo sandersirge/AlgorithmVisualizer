@@ -1,142 +1,419 @@
 <aside class="controls">
-  <app-section title="Algorithm">
-    <select
-      [value]="algorithm().id"
-      (change)="selectAlgorithm($any($event.target).value)"
-      aria-label="Algorithm"
-    >
-      @for (family of families; track family) {
-        <optgroup [label]="family">
-          @for (a of algorithms; track a.id) {
-            @if (a.family === family) {
-              <option [value]="a.id" [selected]="a.id === algorithm().id">{{ a.name }}</option>
-            }
-          }
-        </optgroup>
-      }
-    </select>
-  </app-section>
+  <div class="segmented views" role="tablist" aria-label="View">
+    <button [class.active]="view() === 'animation'" (click)="setView('animation')">
+      Animation
+    </button>
+    <button [class.active]="view() === 'race'" (click)="setView('race')">Race</button>
+    <button [class.active]="view() === 'benchmark'" (click)="setView('benchmark')">
+      Benchmark
+    </button>
+  </div>
 
-  <app-section title="Input">
-    @if (custom(); as values) {
-      <p class="note">Sorting your {{ values.length }} numbers</p>
-      <button class="wide" (click)="clearCustom()">Back to random input</button>
-    } @else {
-      <label class="field">
-        <span>Size</span>
-        <input
-          type="range"
-          min="2"
-          [max]="maxSize()"
-          [value]="shownSize()"
-          (input)="setSize($any($event.target).valueAsNumber)"
-        />
-        <output>{{ shownSize() }}</output>
-      </label>
+  @if (view() === 'race') {
+    <app-section title="Racers">
+      <div class="picks">
+        @for (a of algorithms; track a.id) {
+          <label [title]="a.name + ' (' + a.family + ')'"
+            ><input
+              type="checkbox"
+              [checked]="raceModel.chosen().includes(a.id)"
+              [disabled]="
+                !raceModel.chosen().includes(a.id) && raceModel.chosen().length >= maxRacers
+              "
+              (change)="toggleRacer(a.id, $any($event.target).checked)"
+            />{{ a.name }}</label
+          >
+        }
+      </div>
+      <p class="hint">Choose 2 to {{ maxRacers }}. They all sort the input below.</p>
+    </app-section>
+  } @else {
+    <app-section title="Algorithm">
+      <select
+        [value]="algorithm().id"
+        (change)="selectAlgorithm($any($event.target).value)"
+        aria-label="Algorithm"
+      >
+        @for (family of families; track family) {
+          <optgroup [label]="family">
+            @for (a of algorithms; track a.id) {
+              @if (a.family === family) {
+                <option [value]="a.id" [selected]="a.id === algorithm().id">{{ a.name }}</option>
+              }
+            }
+          </optgroup>
+        }
+      </select>
+      @if (view() === 'benchmark') {
+        <p class="hint">Its curve is highlighted and its numbers are on the right.</p>
+      }
+    </app-section>
+  }
+
+  @if (view() === 'benchmark') {
+    <app-section title="Compare">
+      <div class="picks">
+        @for (a of algorithms; track a.id) {
+          <label
+            [title]="
+              a.id === 'bogo' || a.id === 'stooge'
+                ? a.name + ' is very slow: its curve stops early (over ' + limitText + ' steps)'
+                : a.name + ' (' + a.family + ')'
+            "
+            ><input
+              type="checkbox"
+              [checked]="bench.selected().includes(a.id)"
+              (change)="bench.toggle(a.id, $any($event.target).checked)"
+            />{{ a.name }}</label
+          >
+        }
+      </div>
+      <div class="segmented" style="margin-top: 6px">
+        <button (click)="bench.selectAll(true)">All</button>
+        <button (click)="bench.selectAll(false)">None</button>
+      </div>
+    </app-section>
+    <app-section title="Count">
+      @for (m of metrics; track m.value) {
+        <label class="check"
+          ><input
+            type="radio"
+            name="metric"
+            [checked]="bench.metric() === m.value"
+            (change)="bench.metric.set(m.value)"
+          />
+          {{ m.name }}</label
+        >
+      }
+    </app-section>
+    <app-section title="Input">
       <label class="field">
         <span>Order</span>
-        <select (change)="setDistribution(+$any($event.target).value)">
+        <select (change)="setBenchOption(() => bench.order.set(+$any($event.target).value))">
           @for (d of distributions; track d.value) {
-            <option [value]="d.value" [selected]="d.value === distribution()">{{ d.name }}</option>
+            <option [value]="d.value" [selected]="d.value === bench.order()">{{ d.name }}</option>
           }
         </select>
       </label>
       <label class="field">
-        <span>Seed</span>
-        <input
-          type="number"
-          min="0"
-          [value]="seed()"
-          (change)="setSeed($any($event.target).valueAsNumber)"
-        />
+        <span>Up to n</span>
+        <select (change)="setBenchOption(() => bench.maxSize.set(+$any($event.target).value))">
+          @for (n of maxSizes; track n) {
+            <option [value]="n" [selected]="n === bench.maxSize()">{{ n }}</option>
+          }
+        </select>
       </label>
-      <button class="wide" (click)="newRandom()">New random input (R)</button>
-    }
-    <p class="hint">Or type your own numbers (0..999):</p>
-    <form class="custom" (submit)="$event.preventDefault(); useCustom(customInput.value)">
-      <input #customInput placeholder="e.g. 42 7 19 3 25" aria-label="Your numbers" />
-      <button type="submit">Sort</button>
-    </form>
-    @if (customError()) {
-      <p class="warning">{{ customError() }}</p>
-    }
-  </app-section>
+      <p class="hint">
+        Every algorithm sorts the same input for each n. A run that needs more than
+        {{ limitText }} steps ends its curve.
+      </p>
+    </app-section>
+  } @else {
+    <app-section title="Input">
+      @if (custom(); as values) {
+        <p class="note">Sorting your {{ values.length }} numbers</p>
+        <button class="wide" (click)="clearCustom()">Back to random input</button>
+      } @else {
+        <label class="field">
+          <span>Size</span>
+          <input
+            type="range"
+            min="2"
+            [max]="maxSize()"
+            [value]="shownSize()"
+            (input)="setSize($any($event.target).valueAsNumber)"
+          />
+          <output>{{ shownSize() }}</output>
+        </label>
+        <label class="field">
+          <span>Order</span>
+          <select (change)="setDistribution(+$any($event.target).value)">
+            @for (d of distributions; track d.value) {
+              <option [value]="d.value" [selected]="d.value === distribution()">
+                {{ d.name }}
+              </option>
+            }
+          </select>
+        </label>
+        <label class="field">
+          <span>Seed</span>
+          <input
+            type="number"
+            min="0"
+            [value]="seed()"
+            (change)="setSeed($any($event.target).valueAsNumber)"
+          />
+        </label>
+        <button class="wide" (click)="newRandom()">New random input (R)</button>
+      }
+      <p class="hint">Or type your own numbers (0..999):</p>
+      <form class="custom" (submit)="$event.preventDefault(); useCustom(customInput.value)">
+        <input #customInput placeholder="e.g. 42 7 19 3 25" aria-label="Your numbers" />
+        <button type="submit">Sort</button>
+      </form>
+      @if (customError()) {
+        <p class="warning">{{ customError() }}</p>
+      }
+    </app-section>
+  }
 
-  <app-section title="View">
-    <label class="check"
-      ><input
-        type="checkbox"
-        [checked]="showNumbers()"
-        (change)="showNumbers.set($any($event.target).checked)"
-      />
-      Numbers (up to 48 values)</label
-    >
-  </app-section>
+  @if (view() === 'animation') {
+    <app-section title="View">
+      <label class="check"
+        ><input
+          type="checkbox"
+          [checked]="showNumbers()"
+          (change)="showNumbers.set($any($event.target).checked)"
+        />
+        Numbers (up to 48 values)</label
+      >
+      <label
+        class="check"
+        title="A short tone for each comparison and write: low values sound low, high values high. At fast playback only the newest steps are heard. A sweep at the end."
+        ><input
+          type="checkbox"
+          [checked]="soundOn()"
+          (change)="toggleSound($any($event.target).checked)"
+        />
+        Sound</label
+      >
+      <label class="field">
+        <span>Volume</span>
+        <input
+          type="range"
+          min="0"
+          max="100"
+          [value]="volume()"
+          [disabled]="!soundOn()"
+          (input)="volume.set($any($event.target).valueAsNumber)"
+        />
+        <output>{{ volume() }}%</output>
+      </label>
+    </app-section>
 
-  <app-section title="Colours">
-    <ul class="legend">
-      <li><i [style.background]="'#f0c846'"></i>compared</li>
-      <li><i [style.background]="'#eb5a50'"></i>swapped</li>
-      <li><i [style.background]="'#f5963c'"></i>written</li>
-      <li><i [style.background]="'#be6eeb'"></i>pivot / held</li>
-      <li><i [style.background]="'#5abe78'"></i>in final place</li>
-      <li><i [style.background]="'#3e465a'"></i>outside the range</li>
-    </ul>
-  </app-section>
+    <app-section title="Colours">
+      <ul class="legend">
+        <li><i [style.background]="'#f0c846'"></i>compared</li>
+        <li><i [style.background]="'#eb5a50'"></i>swapped</li>
+        <li><i [style.background]="'#f5963c'"></i>written</li>
+        <li><i [style.background]="'#be6eeb'"></i>pivot / held</li>
+        <li><i [style.background]="'#5abe78'"></i>in final place</li>
+        <li><i [style.background]="'#3e465a'"></i>outside the range</li>
+      </ul>
+    </app-section>
+  }
 
-  <app-section title="Keys">
-    <dl class="keys">
-      <dt>Space</dt>
-      <dd>play / pause</dd>
-      <dt>← →</dt>
-      <dd>step back / forward</dd>
-      <dt>Shift+← →</dt>
-      <dd>a whole {{ unit() || 'step' }}</dd>
-      <dt>Home / End</dt>
-      <dd>restart / end</dd>
-      <dt>+ / -</dt>
-      <dd>faster / slower</dd>
-      <dt>R</dt>
-      <dd>new random input</dd>
-    </dl>
-  </app-section>
+  @if (view() === 'benchmark') {
+    <app-section title="Keys">
+      <dl class="keys">
+        <dt>Space</dt>
+        <dd>stop / continue measuring</dd>
+      </dl>
+    </app-section>
+  } @else {
+    <app-section title="Keys">
+      <dl class="keys">
+        <dt>Space</dt>
+        <dd>play / pause</dd>
+        <dt>← →</dt>
+        <dd>step back / forward</dd>
+        <dt>Shift+← →</dt>
+        <dd>{{ view() === 'race' ? '10 operations' : 'a whole ' + (unit() || 'step') }}</dd>
+        <dt>Home / End</dt>
+        <dd>restart / end</dd>
+        <dt>+ / -</dt>
+        <dd>faster / slower</dd>
+        <dt>R</dt>
+        <dd>new random input</dd>
+      </dl>
+    </app-section>
+  }
 </aside>
 
 <main class="stage">
-  <div class="caption"><app-caption [parts]="caption()" /></div>
-  <app-stage-canvas #stage class="canvas" [draw]="drawFn" [ctrl]="ctrl" />
-  <app-playback-bar [ctrl]="ctrl" [unit]="unit()" />
+  @switch (view()) {
+    @case ('race') {
+      <div class="caption"><app-caption [parts]="raceModel.caption()" /></div>
+      <app-stage-canvas #raceStage class="canvas" [draw]="raceDraw" [ctrl]="raceModel.ctrl" />
+      <app-race-bar [ctrl]="$any(raceModel.ctrl)" />
+    }
+    @case ('benchmark') {
+      <app-stage-canvas
+        #benchStage
+        class="canvas"
+        [draw]="benchDraw"
+        [ctrl]="bench.loop"
+        (pointermove)="chartHover($event)"
+        (pointerleave)="chartHover(null)"
+      />
+      <div class="bench-bar">
+        <button (click)="bench.toggleRunning()">
+          {{ bench.running() ? '■ Stop' : bench.finished() ? '↻ Run again' : '▶ Continue' }}
+        </button>
+        <progress [value]="bench.progress()" max="1"></progress>
+        <span>{{
+          bench.finished() ? 'Done' : bench.current() + (bench.running() ? '' : ' (stopped)')
+        }}</span>
+      </div>
+    }
+    @default {
+      <div class="caption"><app-caption [parts]="caption()" /></div>
+      <app-stage-canvas #stage class="canvas" [draw]="drawFn" [ctrl]="ctrl" />
+      <app-playback-bar [ctrl]="ctrl" [unit]="unit()" />
+    }
+  }
 </main>
 
-<aside class="info">
-  <h2>{{ algorithm().name }}</h2>
-  <span class="chip">{{ algorithm().family }}</span>
-  <p class="description">{{ algorithm().description }}</p>
+@if (view() === 'race') {
+  <aside class="info">
+    <h2>Race</h2>
+    <span class="chip">Sorting</span>
+    <p class="description">
+      The racers sort the same input. One tick is one operation for each of them: a comparison, a
+      swap or a write. Markers such as the pivot or the range are free. The one that needs the
+      fewest operations finishes first.
+    </p>
+    <p class="description">
+      Try a nearly sorted input: insertion sort, which looked slow, wins easily.
+    </p>
+    <app-section title="Standings">
+      <table class="standings">
+        <thead>
+          <tr>
+            <th></th>
+            <th>Algorithm</th>
+            <th class="num">Cmp</th>
+            <th class="num">Moves</th>
+            <th class="num">Total</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of raceModel.standings(); track row.name) {
+            <tr>
+              <td [class.gold]="row.gold">{{ row.place }}</td>
+              <td [class.gold]="row.gold">{{ row.name }}</td>
+              <td class="num">{{ row.comparisons }}</td>
+              <td class="num">{{ row.moves }}</td>
+              <td
+                class="num"
+                [class.limit]="row.limit"
+                [title]="row.limit ? 'Stopped by the step limit before it finished' : ''"
+              >
+                {{ row.limit ? 'limit' : row.total }}
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+      <p class="hint">Cmp = comparisons, Moves = swaps + writes, Total = operations to finish.</p>
+    </app-section>
+    <app-section title="Export">
+      <app-export-panel
+        [stage]="raceStage()!"
+        [stepLog]="stepLog"
+        name="sort-race"
+        [link]="link"
+        [showStepLog]="false"
+      />
+    </app-section>
+  </aside>
+} @else if (view() === 'benchmark') {
+  <aside class="info">
+    <h2>Benchmark</h2>
+    <span class="chip">Sorting</span>
+    <app-section title="Reading the chart">
+      <p class="description">
+        Both axes are logarithmic, so a power law is a straight line whose slope is the exponent: n²
+        climbs twice as steeply as n. The dashed lines are n, n log n and n². Curves parallel to a
+        dashed line grow like it; the vertical gap is a constant factor. Hover over the chart for
+        the numbers at each n.
+      </p>
+    </app-section>
+    <app-section [title]="'Measured: ' + algorithm().name">
+      @if (bench.measured(algorithm().id); as m) {
+        @if (m.rows.length) {
+          <table class="standings">
+            <thead>
+              <tr>
+                <th class="num">n</th>
+                <th class="num">{{ metrics[bench.metric()].name }}</th>
+                <th class="num">/ n log n</th>
+                <th class="num">/ n²</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (row of m.rows; track row.size) {
+                <tr>
+                  <td class="num">{{ row.size }}</td>
+                  <td class="num">{{ row.value }}</td>
+                  <td class="num">{{ row.perNLogN }}</td>
+                  <td class="num">{{ row.perN2 }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+          <p class="hint">
+            A column that settles to a constant shows the growth rate: e.g. merge sort's comparisons
+            / n log n stay near 1, bubble sort's / n² near 0.5.
+          </p>
+        } @else {
+          <p class="hint">Nothing measured yet.</p>
+        }
+        @if (m.stoppedAt) {
+          <p class="warning">
+            Stopped at n = {{ m.stoppedAt }}: that run needed more than {{ limitText }} steps.
+          </p>
+        }
+      } @else {
+        <p class="note">Tick this algorithm under Compare to measure it.</p>
+      }
+    </app-section>
+    <app-section title="Export">
+      <app-export-panel
+        [stage]="benchStage()!"
+        [stepLog]="stepLog"
+        name="sort-benchmark"
+        [link]="link"
+        [showStepLog]="false"
+      />
+    </app-section>
+  </aside>
+} @else {
+  <aside class="info">
+    <h2>{{ algorithm().name }}</h2>
+    <span class="chip">{{ algorithm().family }}</span>
+    <p class="description">{{ algorithm().description }}</p>
 
-  <app-section title="Complexity"><app-stats [items]="complexity()" /></app-section>
-  <app-section title="Counters"><app-stats [items]="counters()" /></app-section>
-  @if (message()) {
-    <p class="warning">{{ message() }}</p>
-  }
-  <app-section title="Quiz"><app-quiz [ctrl]="ctrl" /></app-section>
-  <app-section title="Current step"
-    ><div class="step-card"><app-caption [parts]="caption()" /></div
-  ></app-section>
-  @if (algorithm().calls?.length) {
-    <app-section title="Call stack"
-      ><app-call-stack [rows]="callRows()" (hover)="hoveredFrame.set($event)"
-    /></app-section>
-  }
-  <app-section title="Pseudocode">
-    <app-pseudocode
-      [lines]="algorithm().pseudocode"
-      [current]="currentLine()"
-      [breakpoints]="ctrl.breakpoints()"
-      (toggle)="toggleBreakpoint($event)"
-      (clear)="ctrl.clearBreakpoints()"
-    />
-  </app-section>
-  <app-section title="Export">
-    <app-export-panel [stage]="stage" [stepLog]="stepLog" [name]="algorithm().id" />
-  </app-section>
-</aside>
+    <app-section title="Complexity"><app-stats [items]="complexity()" /></app-section>
+    <app-section title="Counters"><app-stats [items]="counters()" /></app-section>
+    @if (message()) {
+      <p class="warning">{{ message() }}</p>
+    }
+    <app-section title="Quiz"><app-quiz [ctrl]="ctrl" /></app-section>
+    <app-section title="Current step"
+      ><div class="step-card"><app-caption [parts]="caption()" /></div
+    ></app-section>
+    @if (algorithm().calls?.length) {
+      <app-section title="Call stack"
+        ><app-call-stack [rows]="callRows()" (hover)="hoveredFrame.set($event)"
+      /></app-section>
+    }
+    <app-section title="Pseudocode">
+      <app-pseudocode
+        [lines]="algorithm().pseudocode"
+        [current]="currentLine()"
+        [breakpoints]="ctrl.breakpoints()"
+        (toggle)="toggleBreakpoint($event)"
+        (clear)="ctrl.clearBreakpoints()"
+      />
+    </app-section>
+    <app-section title="Export">
+      <app-export-panel
+        [stage]="stage()!"
+        [stepLog]="stepLog"
+        [name]="algorithm().id"
+        [link]="link"
+      />
+    </app-section>
+  </aside>
+}

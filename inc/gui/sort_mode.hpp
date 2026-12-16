@@ -8,10 +8,10 @@
 #include "gui/caption.hpp"
 #include "gui/player_mode.hpp"
 #include "gui/race_view.hpp"
+#include "gui/sound.hpp"
 
 #include <array>
 #include <memory>
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -29,6 +29,8 @@ public:
 	bool keyPressed(const sf::Event::KeyPressed& key) override;
 	bool selectAlgorithm(std::string_view id) override;
 	bool selectView(std::string_view view) override;
+	// sound=on|off besides PlayerMode's options
+	bool setOption(std::string_view name, std::string_view value) override;
 	void seek(std::size_t step) override;
 	void saveSettings(Settings& settings) const override;
 	void loadSettings(const Settings& settings) override;
@@ -48,8 +50,6 @@ private:
 	const std::vector<CallSignature>& callSignatures() const override { return algorithm().calls; }
 	std::string describe(const Event& event) const override;
 	Caption captionFor(const Event* event) const override;
-	// Moves the drawn bars towards the state: swapped bars slide, written bars grow or shrink
-	void animate(double seconds);
 
 	int algorithmIndex_ = 0;
 	int size_ = 30;
@@ -75,21 +75,20 @@ private:
 
 	// View options
 	bool showValues_ = true;
-	bool smoothMotion_ = true;
 
-	// Where each bar is drawn: its slot position (fractional while sliding) and height
-	std::vector<float> shownSlot_;
-	std::vector<float> shownValue_;
-	std::vector<float> shownAux_;
-	std::size_t shownCursor_ = 0;
-	// A value being copied between the array and aux (merge sort and friends): a bar flies from its
-	// source to its target over one animation step
-	struct Flight {
-		bool fromAux; // aux -> array (Set), otherwise array -> aux (AuxSet)
-		int from;
-		int to;
-		int value;
-		float progress = 0.f; // 0..1
-	};
-	std::optional<Flight> flight_;
+	// Sound: a tone per compare and write while playing or stepping forward, a sweep at the end
+	void soundCheckbox();
+	void playSound(double seconds, bool playing);
+	bool sound_ = false;
+	int volume_ = sound::DEFAULT_VOLUME; // percent
+	ToneSynth synth_;
+	sound::Throttle throttle_;
+	double soundClock_ = 0.0;     // seconds the tab has been updated, for the throttle and the sweep
+	std::size_t soundCursor_ = 0; // the step and jump count heard last
+	std::size_t soundJumps_ = 0;
+	int inputLo_ = 0; // the value range of the input (the pitch range)
+	int inputHi_ = 1;
+	std::vector<double> sweep_; // the finish sweep still to play (fractions), from sweepStart_
+	std::size_t sweepNext_ = 0;
+	double sweepStart_ = 0.0;
 };

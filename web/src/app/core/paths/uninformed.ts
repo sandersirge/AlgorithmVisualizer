@@ -191,7 +191,9 @@ function* bidirectionalDijkstra(t: GraphTracer, p: SearchProblem): Run {
     const d = side.dist[u];
     for (const arc of arcs) {
       const v = arc.to;
-      if (d + arc.cost < side.dist[v]) {
+      // A node this side has finished keeps its parent: with a negative edge it could get a cheaper
+      // distance, and its parents would form a cycle that the path could not be read back from
+      if (!side.done[v] && d + arc.cost < side.dist[v]) {
         side.dist[v] = d + arc.cost;
         side.parent[v] = u;
         side.queue.push(d + arc.cost, v);

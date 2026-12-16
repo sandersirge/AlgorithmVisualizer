@@ -1,6 +1,7 @@
 #include "gui/grid_mode.hpp"
 
 #include "core/random.hpp"
+#include "gui/motion.hpp"
 #include "gui/playback.hpp"
 #include "gui/scale.hpp"
 #include "gui/theme.hpp"
@@ -12,27 +13,44 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <format>
+#include <numbers>
+#include <tuple>
 
 namespace {
 
-sf::Color mix(sf::Color a, sf::Color b, float t) {
-	auto lerp = [t](std::uint8_t x, std::uint8_t y) {
-		return static_cast<std::uint8_t>(
-		    std::lround(static_cast<float>(x) + (static_cast<float>(y) - x) * t));
-	};
-	return {lerp(a.r, b.r), lerp(a.g, b.g), lerp(a.b, b.b)};
-}
+using motion::mix;
 
-void addQuad(sf::VertexArray& vertices, sf::FloatRect rect, sf::Color color) {
-	sf::Vector2f a = rect.position;
-	sf::Vector2f b{rect.position.x + rect.size.x, rect.position.y};
-	sf::Vector2f c = rect.position + rect.size;
-	sf::Vector2f d{rect.position.x, rect.position.y + rect.size.y};
-	for (sf::Vector2f corner : {a, b, c, a, c, d}) {
-		vertices.append(sf::Vertex{corner, color});
+// How long a cell takes to change colour, and a ripple to spread (seconds, at slow speeds)
+constexpr double CELL_FADE = 0.26;
+constexpr double RIPPLE = 0.52;
+
+// The colour of a cell with a mark: walls, weights mixed into the ground, the mark on top
+sf::Color cellColor(const Grid& grid, int cell, NodeMark mark) {
+	if (grid.isWall(cell)) {
+		return theme::CELL_WALL;
 	}
+	float heavy = static_cast<float>(grid.weight(cell) - 1) / (Grid::MAX_WEIGHT - 1);
+	sf::Color ground = mix(theme::CELL_OPEN, theme::CELL_HEAVY, heavy);
+	switch (mark) {
+	case NodeMark::Frontier:
+		return mix(ground, theme::FRONTIER, 0.8f);
+	case NodeMark::Visited:
+		return mix(ground, theme::VISITED, 0.7f);
+	case NodeMark::FrontierB:
+		return mix(ground, theme::FRONTIER_B, 0.8f);
+	case NodeMark::VisitedB:
+		return mix(ground, theme::VISITED_B, 0.7f);
+	case NodeMark::Scanned:
+		return mix(ground, theme::SCANNED, 0.7f);
+	case NodeMark::Path:
+		return mix(ground, theme::PATH, 0.55f);
+	case NodeMark::Unseen:
+		break;
+	}
+	return ground;
 }
 
 // Size and top left corner of the cells so the grid fits the area, centred
@@ -136,14 +154,142 @@ void GridMode::loadSettings(const Settings& settings) {
 
 void GridMode::restartRun() {
 	stopRun(); // the old generator reads the old grid, problem and tracer: drop it first
+	changes_.clear();
 	runGrid_ = std::make_unique<Grid>(grid_);
-	problem_ =
-	    std::make_unique<SearchProblem>(*runGrid_, runGrid_.get(), runGrid_->start(), runGrid_->goal());
-	tracer_ = std::make_unique<GraphTracer>(runGrid_->nodeCount());
-	startRun(GraphState::initial(runGrid_->nodeCount()), algorithm().run(*tracer_, *problem_));
+	launchRun();
 	runOutdated_ = false;
 	sinceRestart_ = 0.0;
 	restartRace();
+}
+
+void GridMode::launchRun() {
+	if (algorithm().dynamic) {
+		dynamicGrid_ = std::make_unique<Grid>(*runGrid_);
+		problem_ = std::make_unique<SearchProblem>(*dynamicGrid_, dynamicGrid_.get(), runGrid_->start(),
+		                                           runGrid_->goal(), &changes_, dynamicGrid_.get());
+	} else {
+		dynamicGrid_.reset();
+		problem_ =
+		    std::make_unique<SearchProblem>(*runGrid_, runGrid_.get(), runGrid_->start(), runGrid_->goal());
+	}
+	tracer_ = std::make_unique<GraphTracer>(runGrid_->nodeCount());
+	startRun(GraphState::initial(runGrid_->nodeCount()), algorithm().run(*tracer_, *problem_));
+}
+
+bool GridMode::canRepair() const {
+	const Grid& run = *runGrid_;
+	return algorithm().dynamic && player_.cursor() > 0 && grid_.width() == run.width() &&
+	       grid_.height() == run.height() && grid_.start() == run.start() && grid_.goal() == run.goal() &&
+	       grid_.diagonal() == run.diagonal();
+}
+
+void GridMode::repairRun() {
+	std::size_t at = player_.cursor();
+	bool resume = player_.playing() || player_.atEnd();
+	std::erase_if(changes_, [at](const CostChange& change) { return change.at > at; });
+	Grid before = gridAt(at);
+	const GraphState& state = player_.state();
+	CostChange change{at, {}};
+	for (int cell = 0; cell < grid_.nodeCount(); cell++) {
+		if (before.weight(cell) == grid_.weight(cell)) {
+			continue;
+		}
+		if (grid_.isWall(cell) && static_cast<size_t>(cell) < state.group.size() &&
+		    state.group[static_cast<size_t>(cell)] == 1) {
+			grid_.setWeight(cell, before.weight(cell)); // the agent's cell stays open
+			continue;
+		}
+		change.cells.push_back({cell, grid_.weight(cell)});
+	}
+	if (!change.cells.empty()) {
+		if (!changes_.empty() && changes_.back().at == at) {
+			// More painting at the same step: one change
+			for (const CellChange& cell : change.cells) {
+				auto& cells = changes_.back().cells;
+				auto it = std::ranges::find(cells, cell.cell, &CellChange::cell);
+				if (it == cells.end()) {
+					cells.push_back(cell);
+				} else {
+					it->weight = cell.weight;
+				}
+			}
+		} else {
+			changes_.push_back(std::move(change));
+		}
+	}
+	// Replay the run with its changes up to the step shown; from there it repairs the path
+	stopRun();
+	launchRun();
+	player_.seek(at);
+	player_.holdAtGate();
+	if (resume) {
+		player_.play();
+	}
+	runOutdated_ = false;
+	sinceRestart_ = 0.0;
+}
+
+void GridMode::gridEdited() {
+	if (view_ == View::Animation && canRepair()) {
+		runOutdated_ = true; // update() repairs the run
+	} else {
+		restartRun();
+	}
+}
+
+Grid GridMode::gridAt(std::size_t step) const {
+	Grid grid = *runGrid_;
+	for (const CostChange& change : changes_) {
+		if (change.at <= step) {
+			for (const CellChange& cell : change.cells) {
+				grid.setWeight(cell.cell, cell.weight);
+			}
+		}
+	}
+	return grid;
+}
+
+Grid GridMode::shownGrid() const {
+	bool sameSize = grid_.width() == runGrid_->width() && grid_.height() == runGrid_->height();
+	if (!algorithm().dynamic || (runOutdated_ && sameSize)) {
+		// Walls, weights, start and goal from the edited grid (it may be ahead of the run while painting)
+		return sameSize ? grid_ : *runGrid_;
+	}
+	return gridAt(player_.cursor());
+}
+
+int GridMode::agentCell() const {
+	const std::vector<int>& group = player_.state().group;
+	auto it = std::ranges::find(group, 1);
+	return it == group.end() ? -1 : static_cast<int>(it - group.begin());
+}
+
+std::vector<std::pair<int, int>> GridMode::pathLinks() const {
+	const GraphState& state = player_.state();
+	auto marked = [&](int cell) {
+		return cell >= 0 && static_cast<size_t>(cell) < state.marks.size() &&
+		       state.marks[static_cast<size_t>(cell)] == NodeMark::Path;
+	};
+	std::vector<std::pair<int, int>> links;
+	if (algorithm().dynamic) {
+		// Repairs change the path: each path cell links to its parent (the cell before it, or for D* Lite
+		// the next one towards the goal)
+		for (int cell = 0; cell < static_cast<int>(state.marks.size()); cell++) {
+			int parent = state.parent[static_cast<size_t>(cell)];
+			if (marked(cell) && marked(parent)) {
+				links.emplace_back(parent, cell);
+			}
+		}
+		return links;
+	}
+	// The path through the cells marked so far
+	const std::vector<int>& path = tracer_->path();
+	for (size_t i = 1; i < path.size(); i++) {
+		if (marked(path[i - 1]) && marked(path[i])) {
+			links.emplace_back(path[i - 1], path[i]);
+		}
+	}
+	return links;
 }
 
 void GridMode::restartRace() {
@@ -156,6 +302,41 @@ bool GridMode::selectView(std::string_view view) {
 	view_ = view == "race" ? View::Race : View::Animation;
 	restartRace();
 	return view == "race" || view == "animation";
+}
+
+bool GridMode::setOption(std::string_view name, std::string_view value) {
+	if (name != "edit") {
+		return PlayerMode::setOption(name, value);
+	}
+	// STEP:X1,Y1-X2,Y2[:WEIGHT]
+	int step = 0;
+	int x1 = 0;
+	int y1 = 0;
+	int x2 = 0;
+	int y2 = 0;
+	int weight = Grid::WALL;
+	std::string text(value);
+	int fields = std::sscanf(text.c_str(), "%d:%d,%d-%d,%d:%d", &step, &x1, &y1, &x2, &y2, &weight);
+	if (fields < 5 || !algorithm().dynamic || !grid_.inside(x1, y1) || !grid_.inside(x2, y2) || weight < 0 ||
+	    weight > Grid::MAX_WEIGHT) {
+		return false;
+	}
+	player_.seek(static_cast<std::size_t>(step));
+	Tool tool = tool_;
+	int brush = brushWeight_;
+	tool_ = weight == Grid::WALL ? Tool::Wall : Tool::Weight;
+	brushWeight_ = weight;
+	editCell(grid_.index(x1, y1), Drag::Paint);
+	editLine(grid_.index(x1, y1), grid_.index(x2, y2), Drag::Paint);
+	tool_ = tool;
+	brushWeight_ = brush;
+	if (canRepair()) {
+		repairRun();
+	} else {
+		restartRun();
+	}
+	committed_ = grid_;
+	return true;
 }
 
 void GridMode::seek(std::size_t step) {
@@ -212,6 +393,10 @@ void GridMode::editCell(int cell, Drag drag) {
 		grid_.setWeight(cell, 1);
 		break;
 	case Drag::Paint:
+		if (tool_ == Tool::Wall && algorithm().walks && !player_.state().group.empty() &&
+		    player_.state().group[static_cast<size_t>(cell)] == 1) {
+			return; // never wall in the agent
+		}
 		grid_.setWeight(cell, tool_ == Tool::Wall ? Grid::WALL : tool_ == Tool::Weight ? brushWeight_ : 1);
 		break;
 	case Drag::None:
@@ -265,7 +450,7 @@ void GridMode::undoEdit(bool redo) {
 		committed_ = grid_;
 		columns_ = grid_.width();
 		rows_ = grid_.height();
-		restartRun();
+		gridEdited();
 	}
 }
 
@@ -342,6 +527,12 @@ void GridMode::controls() {
 			}
 			ImGui::EndCombo();
 		}
+		if (algorithm().dynamic) {
+			ui::note(algorithm().walks
+			             ? "Paint walls in the agent's way while it walks: it replans from where it stands."
+			             : "Paint walls or weights while it runs: the path repairs itself.",
+			         ui::ACCENT);
+		}
 	}
 
 	ui::section("Grid");
@@ -372,6 +563,7 @@ void GridMode::controls() {
 		ImGui::SameLine();
 		ImGui::Checkbox("Recent", &showRecent_);
 		ImGui::SetItemTooltip("The cells changed by the last steps glow and fade out");
+		motionCheckbox();
 
 		ui::section("Draw with the left mouse button");
 		auto toolButton = [this](const char* label, Tool tool) {
@@ -414,12 +606,12 @@ void GridMode::controls() {
 	}
 	if (ImGui::Button("Clear walls", ImVec2{scale::px(140.f), 0.f})) {
 		grid_.clearWalls();
-		restartRun();
+		gridEdited();
 	}
 	ImGui::SameLine();
 	if (ImGui::Button("Clear weights", ImVec2{-1.f, 0.f})) {
 		grid_.clearWeights();
-		restartRun();
+		gridEdited();
 	}
 
 	ui::section("Colours");
@@ -431,6 +623,13 @@ void GridMode::controls() {
 	}
 	if (algorithm().id == "jps") {
 		colours.push_back({theme::SCANNED, "scanned by a jump"});
+	}
+	if (algorithm().dynamic) {
+		colours.push_back({theme::START, "g > rhs (frame)"});
+		colours.push_back({theme::SWAP, "g < rhs (frame)"});
+	}
+	if (algorithm().walks) {
+		colours.push_back({theme::PIVOT, "agent, walked"});
 	}
 	colours.push_back({theme::PATH, "path"});
 	colours.push_back({theme::CELL_HEAVY, "weight 9"});
@@ -472,6 +671,12 @@ std::string GridMode::cellName(int cell) const {
 
 std::string GridMode::numbersFor(int cell, long long distance) const {
 	const PathAlgorithm& algo = algorithm();
+	if (algo.dynamic) {
+		const std::vector<long long>& label = player_.state().label;
+		long long rhs =
+		    static_cast<size_t>(cell) < label.size() ? label[static_cast<size_t>(cell)] : INF_DISTANCE;
+		return std::format("g = {}   rhs = {}", formatDistance(distance), formatDistance(rhs));
+	}
 	if (algo.ignoresWeights && !algo.gridOnly) {
 		return std::format("steps = {}", distance);
 	}
@@ -487,8 +692,9 @@ long long GridMode::pathCost() const {
 	const std::vector<int>& path = tracer_->path();
 	long long cost = 0;
 	std::vector<Arc> arcs;
+	const Grid grid = algorithm().dynamic ? gridAt(player_.cursor()) : *runGrid_;
 	for (size_t i = 1; i < path.size(); i++) {
-		runGrid_->neighbors(path[i - 1], arcs);
+		grid.neighbors(path[i - 1], arcs);
 		auto it = std::ranges::find(arcs, path[i], &Arc::to);
 		cost += it == arcs.end() ? 0 : it->cost;
 	}
@@ -509,10 +715,19 @@ Caption GridMode::captionFor(const Event* event) const {
 		if (path.empty()) {
 			return {{"No path: the goal cannot be reached", theme::GOAL}};
 		}
+		if (algorithm().walks) {
+			return {{"Arrived at the goal: ", theme::PATH},
+			        {std::format("{} moves, cost {:.1f}", path.size() - 1,
+			                     static_cast<double>(pathCost()) / 10.0)},
+			        {std::format("   ·   {} cells expanded", player_.state().visited), muted}};
+		}
 		return {
 		    {"Path found: ", theme::PATH},
 		    {std::format("{} steps, cost {:.1f}", path.size() - 1, static_cast<double>(pathCost()) / 10.0)},
 		    {std::format("   ·   {} cells visited", player_.state().visited), muted}};
+	}
+	if (algorithm().dynamic) {
+		return dynamicCaption(*event);
 	}
 	switch (event->type) {
 	case EventType::Reach: {
@@ -560,8 +775,94 @@ Caption GridMode::captionFor(const Event* event) const {
 	}
 }
 
-// Quiz questions: which cell is expanded next
+// LPA* and D* Lite: g, rhs and the queue in words. The pseudocode of both ends with update(), whose
+// last line queues or dequeues a cell; the queue is popped on line 3.
+Caption GridMode::dynamicCaption(const Event& event) const {
+	const sf::Color muted{150, 158, 180};
+	const GraphState& state = player_.state();
+	int cell = event.a;
+	auto numbers = [&] { return "     " + numbersFor(cell, state.distance[static_cast<size_t>(cell)]); };
+	int queueLine = static_cast<int>(algorithm().pseudocode.size()) - 1;
+	switch (event.type) {
+	case EventType::Reach: {
+		auto mark = static_cast<NodeMark>(event.flags >> 4);
+		if (event.line == 0) {
+			return {{"Start the search at "},
+			        {cellName(cell), algorithm().walks ? theme::GOAL : theme::START},
+			        {": rhs = 0, so it is inconsistent and queued", muted}};
+		}
+		if (mark == NodeMark::Path) {
+			return {{"Path goes through "}, {cellName(cell), theme::PATH}};
+		}
+		if (event.value >= INF_DISTANCE) {
+			return {{"Raise "},
+			        {cellName(cell), theme::SWAP},
+			        {": its way got more expensive, so g = inf and it looks again"},
+			        {numbers(), muted}};
+		}
+		return {{"Settle "}, {cellName(cell), theme::VISITED}, {": g = rhs"}, {numbers(), muted}};
+	}
+	case EventType::Mark:
+		switch (static_cast<NodeMark>(event.value)) {
+		case NodeMark::Visited:
+			if (event.line == 2) {
+				long long g = state.distance[static_cast<size_t>(cell)];
+				long long rhs = state.label[static_cast<size_t>(cell)];
+				return {{"Expand "},
+				        {cellName(cell), theme::VISITED},
+				        {g > rhs ? ": g > rhs, a cheaper way was found" : ": g < rhs, it got more expensive"},
+				        {numbers(), muted}};
+			}
+			break;
+		case NodeMark::Frontier:
+			return {{"Queue "},
+			        {cellName(cell), theme::FRONTIER},
+			        {": g != rhs, inconsistent"},
+			        {numbers(), muted}};
+		case NodeMark::Path:
+			return {{"Path goes through "}, {cellName(cell), theme::PATH}};
+		default:
+			break;
+		}
+		if (event.line == queueLine) {
+			return {{"Out of the queue: "},
+			        {cellName(cell)},
+			        {" is consistent again (g = rhs)"},
+			        {numbers(), muted}};
+		}
+		return {{"No longer on the path: "}, {cellName(cell)}};
+	case EventType::NodeLabel:
+		return {{"rhs"},
+		        {cellName(cell), theme::FRONTIER},
+		        {std::format(" = {}", formatDistance(event.value))},
+		        {std::format("   (was {}): the best neighbour's g plus the move", formatDistance(event.old)),
+		         muted}};
+	case EventType::NodeGroup:
+		if (event.value == 1) {
+			return {{event.line == 0 ? "The agent starts at " : "The agent moves to "},
+			        {cellName(cell), theme::PIVOT},
+			        {numbers(), muted}};
+		}
+		return {{"The agent leaves "}, {cellName(cell)}};
+	case EventType::Message:
+		return {{tracer_->messages()[static_cast<size_t>(event.a)]}};
+	default:
+		return {};
+	}
+}
+
+// Quiz questions: which cell is expanded next (and where D* Lite's agent moves)
 std::string GridMode::describe(const Event& event) const {
+	if (algorithm().dynamic) {
+		if (event.type == EventType::Mark && event.value == static_cast<long long>(NodeMark::Visited) &&
+		    event.line == 2) {
+			return "expand " + cellName(event.a);
+		}
+		if (event.type == EventType::NodeGroup && event.value == 1 && event.line > 0) {
+			return "the agent moves to " + cellName(event.a);
+		}
+		return {};
+	}
 	if (event.type == EventType::Mark && (event.value == static_cast<long long>(NodeMark::Visited) ||
 	                                      event.value == static_cast<long long>(NodeMark::VisitedB))) {
 		return "expand " + cellName(event.a);
@@ -589,9 +890,14 @@ void GridMode::info() {
 	    {"cells visited", std::to_string(state.visited)},
 	    {"cells reached", std::to_string(state.reached)},
 	};
+	if (algo.dynamic) {
+		auto made =
+		    std::ranges::count_if(changes_, [&](const CostChange& c) { return c.at <= player_.cursor(); });
+		counters.push_back({"cost changes", std::to_string(made)});
+	}
 	const std::vector<int>& path = tracer_->path();
 	if (player_.atEnd() && !path.empty()) {
-		counters.push_back({"path steps", std::to_string(path.size() - 1)});
+		counters.push_back({algo.walks ? "moves" : "path steps", std::to_string(path.size() - 1)});
 		counters.push_back({"path cost", std::format("{:.1f}", static_cast<double>(pathCost()) / 10.0)});
 	}
 	progressSections(std::move(counters));
@@ -604,7 +910,11 @@ void GridMode::update(double seconds) {
 	}
 	sinceRestart_ += seconds;
 	if (runOutdated_ && (drag_ == Drag::None || sinceRestart_ >= RESTART_INTERVAL)) {
-		restartRun();
+		if (canRepair()) {
+			repairRun();
+		} else {
+			restartRun();
+		}
 	}
 	commitEdits();
 	updatePlayer(seconds);
@@ -630,16 +940,19 @@ void GridMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 		race_.draw(target, area);
 		return;
 	}
-	// Walls, weights, start and goal from the edited grid (it may be ahead of the run while painting),
-	// everything else from the run
-	const Grid& grid =
-	    grid_.width() == runGrid_->width() && grid_.height() == runGrid_->height() ? grid_ : *runGrid_;
+	// Walls, weights, start and goal as the run sees them at this step (or as edited), the rest from the run
+	const Grid shown = shownGrid();
+	const Grid& grid = shown;
 	const GraphState& state = player_.state();
 	Layout layout = layoutFor(grid, area);
 	float gap = layout.cell >= 8.f ? 1.f : 0.f;
 	caption::draw(area, captionFor(player_.current()));
+	syncMotion();
+	double now = motion_.time();
+	// Pulses and marching dashes: for a while after each change (see StepClock::liveliness())
+	auto live = static_cast<float>(motion_.liveliness());
+	double liveTime = motion_.liveTime();
 
-	sf::VertexArray cells(sf::PrimitiveType::Triangles);
 	auto rectOf = [&](int cell, float inset) {
 		sf::Vector2f corner = layout.origin + sf::Vector2f{static_cast<float>(grid.xOf(cell)),
 		                                                   static_cast<float>(grid.yOf(cell))} *
@@ -647,36 +960,79 @@ void GridMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 		return sf::FloatRect{corner + sf::Vector2f{inset, inset},
 		                     {layout.cell - gap - 2 * inset, layout.cell - gap - 2 * inset}};
 	};
-	for (int cell = 0; cell < grid.nodeCount(); cell++) {
-		sf::Color color = theme::CELL_WALL;
-		if (!grid.isWall(cell)) {
-			float heavy = static_cast<float>(grid.weight(cell) - 1) / (Grid::MAX_WEIGHT - 1);
-			sf::Color ground = mix(theme::CELL_OPEN, theme::CELL_HEAVY, heavy);
-			color = ground;
-			switch (state.marks[static_cast<size_t>(cell)]) {
-			case NodeMark::Frontier:
-				color = mix(ground, theme::FRONTIER, 0.8f);
-				break;
-			case NodeMark::Visited:
-				color = mix(ground, theme::VISITED, 0.7f);
-				break;
-			case NodeMark::FrontierB:
-				color = mix(ground, theme::FRONTIER_B, 0.8f);
-				break;
-			case NodeMark::VisitedB:
-				color = mix(ground, theme::VISITED_B, 0.7f);
-				break;
-			case NodeMark::Scanned:
-				color = mix(ground, theme::SCANNED, 0.7f);
-				break;
-			case NodeMark::Path:
-				color = mix(ground, theme::PATH, 0.55f);
-				break;
-			case NodeMark::Unseen:
-				break;
+	auto centerOf = [&](int cell) {
+		sf::FloatRect rect = rectOf(cell, 0.f);
+		return rect.position + rect.size / 2.f;
+	};
+	auto colorOf = [&](int cell, NodeMark mark) { return cellColor(grid, cell, mark); };
+
+	// Cells whose mark changed by a step fade from the colour they had; a jump puts all at rest
+	auto n = static_cast<std::size_t>(grid.nodeCount());
+	if (shownMarks_.size() != n || state.marks.size() != n || fadeEpoch_ != motion_.epoch()) {
+		shownMarks_ = state.marks;
+		shownMarks_.resize(n, NodeMark::Unseen);
+		fadeFrom_.assign(n, sf::Color::Transparent);
+		fadeStart_.assign(n, -1e9);
+		ripples_.clear();
+		fadeEpoch_ = motion_.epoch();
+		// A screenshot of a step half-way: the cell of the step is caught in the middle of its fade
+		const Event* current = player_.current();
+		if (motion_.holding() && current && current->a >= 0 && static_cast<std::size_t>(current->a) < n &&
+		    (current->type == EventType::Mark || current->type == EventType::Reach)) {
+			auto before = static_cast<NodeMark>(current->type == EventType::Mark ? current->old
+			                                                                     : (current->flags & 0x0F));
+			fadeLength_ = CELL_FADE;
+			fadeFrom_[static_cast<size_t>(current->a)] = colorOf(current->a, before);
+			fadeStart_[static_cast<size_t>(current->a)] = now - motion_.progress() * CELL_FADE;
+			NodeMark mark = state.marks[static_cast<size_t>(current->a)];
+			if (mark == NodeMark::Visited || mark == NodeMark::VisitedB) {
+				ripples_.push_back({current->a, now - motion_.progress() * RIPPLE,
+				                    mark == NodeMark::Visited ? theme::VISITED : theme::VISITED_B});
 			}
 		}
-		addQuad(cells, rectOf(cell, 0.f), color);
+	} else {
+		for (std::size_t c = 0; c < n; c++) {
+			NodeMark mark = state.marks[c];
+			if (mark == shownMarks_[c]) {
+				continue;
+			}
+			// From the colour shown now (perhaps mid-way through an earlier fade)
+			auto cell = static_cast<int>(c);
+			double t = fadeLength_ > 0.0 ? (now - fadeStart_[c]) / fadeLength_ : 1.0;
+			sf::Color shown = colorOf(cell, shownMarks_[c]);
+			if (t < 1.0 && fadeFrom_[c].a > 0) {
+				shown = motion::mix(fadeFrom_[c], shown, motion::easeOut(static_cast<float>(t)));
+			}
+			fadeFrom_[c] = shown;
+			fadeStart_[c] = now;
+			shownMarks_[c] = mark;
+			if (mark == NodeMark::Visited || mark == NodeMark::VisitedB) {
+				ripples_.push_back(
+				    {cell, now, mark == NodeMark::Visited ? theme::VISITED : theme::VISITED_B});
+			}
+		}
+		if (motion_.animating()) {
+			fadeLength_ = CELL_FADE * motion_.strength();
+		}
+	}
+
+	sf::VertexArray cells(sf::PrimitiveType::Triangles);
+	for (int cell = 0; cell < grid.nodeCount(); cell++) {
+		NodeMark mark = state.marks[static_cast<size_t>(cell)];
+		sf::Color color = colorOf(cell, mark);
+		float inset = 0.f;
+		double t = fadeLength_ > 0.0 ? (now - fadeStart_[static_cast<size_t>(cell)]) / fadeLength_ : 1.0;
+		if (t < 1.0 && fadeFrom_[static_cast<size_t>(cell)].a > 0 && !grid.isWall(cell)) {
+			auto tf = static_cast<float>(std::max(0.0, t));
+			float e = motion::easeOut(tf);
+			color = motion::mix(fadeFrom_[static_cast<size_t>(cell)], color, e);
+			// A small pop: the cell shrinks and springs back
+			if (mark != NodeMark::Unseen) {
+				inset = layout.cell * 0.22f * (1.f - e) *
+				        std::sin(std::numbers::pi_v<float> * std::min(1.f, tf * 1.2f));
+			}
+		}
+		motion::addRect(cells, rectOf(cell, inset), color);
 	}
 
 	// The cells changed by the last steps glow, the newest brightest
@@ -695,19 +1051,33 @@ void GridMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 		}
 		for (int cell = 0; cell < grid.nodeCount(); cell++) {
 			if (auto alpha = glow[static_cast<size_t>(cell)]) {
-				addQuad(cells, rectOf(cell, 0.f), sf::Color{255, 255, 255, alpha});
+				motion::addRect(cells, rectOf(cell, 0.f), sf::Color{255, 255, 255, alpha});
 			}
 		}
 	}
+
+	// Ripples around freshly expanded cells
+	std::erase_if(ripples_, [&](const Ripple& r) { return now - r.at >= RIPPLE || now < r.at; });
+	for (const Ripple& ripple : ripples_) {
+		auto t = static_cast<float>((now - ripple.at) / RIPPLE);
+		motion::addRing(cells, centerOf(ripple.cell), layout.cell * (0.4f + 1.1f * t),
+		                std::max(1.f, layout.cell * 0.08f), motion::faded(ripple.color, 0.55f * (1.f - t)),
+		                20);
+	}
+
+	// Start and goal, each with a slowly breathing halo
 	float inset = std::max(1.f, layout.cell * 0.18f);
-	addQuad(cells, rectOf(grid.start(), inset), theme::START);
-	addQuad(cells, rectOf(grid.goal(), inset), theme::GOAL);
+	for (auto [cell, color, phase] : {std::tuple{grid.start(), theme::START, 0.0},
+	                                  std::tuple{grid.goal(), theme::GOAL, std::numbers::pi}}) {
+		if (live > 0.f) {
+			auto pulse = static_cast<float>(0.5 + 0.5 * std::sin(liveTime / 0.42 + phase));
+			motion::addDisc(cells, centerOf(cell), layout.cell * (0.62f + 0.18f * pulse),
+			                motion::faded(color, 0.25f * pulse * live));
+		}
+		motion::addRect(cells, rectOf(cell, inset), color);
+	}
 	target.draw(cells);
 
-	auto centerOf = [&](int cell) {
-		sf::FloatRect rect = rectOf(cell, 0.f);
-		return rect.position + rect.size / 2.f;
-	};
 	// Parent lines: from each reached cell towards the cell it was reached from (part of the way for
 	// neighbours, the whole way for jump points far apart)
 	if (showTree_ && layout.cell >= 8.f) {
@@ -729,43 +1099,94 @@ void GridMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 		}
 		target.draw(lines);
 	}
-	// The path as a line through the cells marked so far
-	const std::vector<int>& path = tracer_->path();
-	if (!path.empty()) {
-		sf::VertexArray line(sf::PrimitiveType::Triangles);
-		float thickness = std::max(2.f, layout.cell * 0.22f);
-		auto marked = [&](int cell) { return state.marks[static_cast<size_t>(cell)] == NodeMark::Path; };
-		for (size_t i = 1; i < path.size(); i++) {
-			if (!marked(path[i - 1]) || !marked(path[i])) {
+	// Dynamic runs: inconsistent cells (g != rhs, waiting in the queue) get a frame, green where a cheaper
+	// way was found (g > rhs), red where the way got more expensive (g < rhs)
+	if (algorithm().dynamic && layout.cell >= 4.f) {
+		sf::VertexArray frames(sf::PrimitiveType::Triangles);
+		float width = std::max(1.f, layout.cell * 0.12f);
+		for (int cell = 0; cell < grid.nodeCount(); cell++) {
+			long long g = state.distance[static_cast<size_t>(cell)];
+			long long rhs = state.label[static_cast<size_t>(cell)];
+			if (g == rhs || state.marks[static_cast<size_t>(cell)] != NodeMark::Frontier) {
 				continue;
 			}
-			sf::Vector2f a = centerOf(path[i - 1]);
-			sf::Vector2f b = centerOf(path[i]);
+			motion::addFrame(frames, rectOf(cell, 0.f), width, g > rhs ? theme::START : theme::SWAP);
+		}
+		target.draw(frames);
+	}
+
+	// The path as a glowing line through the cells marked so far; at the end dashes march along it
+	std::vector<std::pair<int, int>> links = pathLinks();
+	if (!links.empty()) {
+		sf::VertexArray line(sf::PrimitiveType::Triangles);
+		float thickness = std::max(2.f, layout.cell * 0.22f);
+		auto segment = [&](sf::Vector2f a, sf::Vector2f b, float width, sf::Color color) {
 			sf::Vector2f d = b - a;
 			float length = std::hypot(d.x, d.y);
 			if (length <= 0.f) {
-				continue;
+				return;
 			}
-			sf::Vector2f n{-d.y / length * thickness / 2.f, d.x / length * thickness / 2.f};
-			sf::Vector2f extend = d / length * (thickness / 2.f); // round-ish joints
-			for (sf::Vector2f corner : {a - extend + n, b + extend + n, b + extend - n, a - extend + n,
-			                            b + extend - n, a - extend - n}) {
-				line.append(sf::Vertex{corner, theme::PATH});
+			sf::Vector2f extend = d / length * (width / 2.f); // round-ish joints
+			motion::addLine(line, a - extend, b + extend, width, color);
+		};
+		std::vector<std::pair<sf::Vector2f, sf::Vector2f>> segments;
+		for (auto [from, to] : links) {
+			segments.emplace_back(centerOf(from), centerOf(to));
+		}
+		if (motion_.enabled()) {
+			for (auto [width, alpha] : {std::pair{3.f, 0.12f}, std::pair{2.f, 0.22f}}) {
+				for (const auto& [a, b] : segments) {
+					segment(a, b, thickness * width, motion::faded(theme::PATH, alpha));
+				}
+			}
+		}
+		for (const auto& [a, b] : segments) {
+			segment(a, b, thickness, theme::PATH);
+		}
+		if (motion_.enabled() && player_.atEnd() && layout.cell >= 6.f) {
+			float along = 0.f;
+			auto offset = static_cast<float>(liveTime * layout.cell * 1.6);
+			for (const auto& [a, b] : segments) {
+				motion::addDashes(line, a, b, along, layout.cell * 0.35f, layout.cell * 0.65f, offset,
+				                  std::max(1.f, layout.cell * 0.08f), sf::Color{255, 255, 255, 190});
+				along += std::hypot(b.x - a.x, b.y - a.y);
 			}
 		}
 		target.draw(line);
 	}
 
-	// The cell of the current step
+	// D* Lite: the cells the agent walked (dots) and the agent
+	if (algorithm().walks) {
+		sf::VertexArray agent(sf::PrimitiveType::Triangles);
+		for (int cell = 0; cell < grid.nodeCount(); cell++) {
+			int group = state.group[static_cast<size_t>(cell)];
+			if (group == 0) {
+				motion::addDisc(agent, centerOf(cell), std::max(1.5f, layout.cell * 0.16f),
+				                motion::faded(theme::PIVOT, 0.85f));
+			} else if (group == 1) {
+				motion::addDisc(agent, centerOf(cell), std::max(3.f, layout.cell * 0.42f), sf::Color::White);
+				motion::addDisc(agent, centerOf(cell), std::max(2.f, layout.cell * 0.34f), theme::PIVOT);
+			}
+		}
+		target.draw(agent);
+	}
+
+	// The cell of the current step pulses; a reached cell shows where it was reached from
 	if (const Event* current = player_.current();
 	    current && current->a >= 0 && current->type != EventType::Message) {
-		sf::FloatRect rect = rectOf(current->a, 0.f);
-		sf::RectangleShape outline(rect.size);
-		outline.setPosition(rect.position);
-		outline.setFillColor(sf::Color::Transparent);
-		outline.setOutlineColor(theme::CURRENT);
-		outline.setOutlineThickness(-std::max(1.f, layout.cell * 0.1f));
-		target.draw(outline);
+		sf::VertexArray marker(sf::PrimitiveType::Triangles);
+		// 0..1, resting at 1
+		float pulse = 1.f - live * static_cast<float>(0.5 - 0.5 * std::sin(liveTime / 0.13));
+		if (current->type == EventType::Reach && current->b >= 0 && current->b != current->a) {
+			motion::addLine(marker, centerOf(current->b), centerOf(current->a),
+			                std::max(1.5f, layout.cell * 0.12f), sf::Color{255, 255, 255, 200});
+		}
+		sf::Vector2f center = centerOf(current->a);
+		float half = (layout.cell - gap) * (0.5f + 0.08f * (1.f - pulse));
+		motion::addFrame(marker, {center - sf::Vector2f{half, half}, {2 * half, 2 * half}},
+		                 std::max(1.f, layout.cell * 0.1f),
+		                 motion::faded(theme::CURRENT, 0.55f + 0.45f * pulse));
+		target.draw(marker);
 	}
 
 	// The cell of the call stack row under the mouse

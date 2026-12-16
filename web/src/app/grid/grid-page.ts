@@ -4,6 +4,7 @@ import {
   OnDestroy,
   OnInit,
   computed,
+  effect,
   signal,
   viewChild,
 } from '@angular/core';
@@ -19,12 +20,16 @@ import {
 import { ALL_MAZES, Grid, MazeKind, generateMaze, mazeName } from '../core/grid';
 import { Optimality, PATH_ALGORITHMS, PathAlgorithm, findPath } from '../core/paths';
 import { Rng } from '../core/random';
+import { CellChange, CostChange, SearchProblem } from '../core/search-space';
 import { ExportPanel } from '../shared/export-panel';
 import { PlaybackBar } from '../shared/playback-bar';
 import { Caption, RunController, follow } from '../shared/run-controller';
 import { CallStack, CaptionView, Pseudocode, Quiz, Section, Stats } from '../shared/run-panels';
 import { DrawFn, StageCanvas } from '../shared/stage-canvas';
 import { THEME } from '../shared/theme';
+import { RaceBar } from '../shared/race-bar';
+import { Settings, shareLink, startSettings, urlOptions } from '../shared/settings';
+import { GridRaceModel, MAX_RACERS } from './grid-race-model';
 import { GridRenderer, cellAt, gridLayout } from './grid-renderer';
 
 type Tool = 'wall' | 'erase' | 'weight' | 'start' | 'goal';
@@ -47,6 +52,7 @@ const MAX_UNDO = 100;
     Quiz,
     StageCanvas,
     ExportPanel,
+    RaceBar,
   ],
   templateUrl: './grid-page.html',
   host: { class: 'page-grid', '(window:keydown)': 'onKey($event)' },
@@ -78,12 +84,24 @@ export class GridPage implements OnInit, OnDestroy {
   protected readonly canUndo = signal(false);
   protected readonly canRedo = signal(false);
   protected readonly hoverText = signal('');
+  protected readonly view = signal<'animation' | 'race'>('animation');
+  protected readonly raceModel = new GridRaceModel();
+  protected readonly maxRacers = MAX_RACERS;
+  protected readonly raceDraw: DrawFn = (ctx, w, h) => this.raceModel.draw(ctx, w, h);
+  protected readonly raceStage = viewChild<StageCanvas>('raceStage');
 
   private grid = new Grid(41, 27);
   private runGrid = this.grid.clone();
+  /**
+   * Dynamic runs (LPA*, D* Lite): the cost changes painted while the run played, by step, and the
+   * run's own grid they are applied to (runGrid stays the grid the run started on). See repairRun().
+   */
+  private changes: CostChange[] = [];
+  private dynamicGrid: Grid | null = null;
+  private runAlgorithm: PathAlgorithm | null = null;
   private tracer = new GraphTracer(this.grid.nodeCount());
   private readonly renderer = new GridRenderer();
-  private readonly stage = viewChild.required<StageCanvas>('stage');
+  protected readonly stage = viewChild<StageCanvas>('stage');
   private drag: Drag = 'none';
   private lastCell = -1;
   private lastRestart = 0;
@@ -104,8 +122,15 @@ export class GridPage implements OnInit, OnDestroy {
       ['visited', String(s.visited)],
       ['reached', String(s.reached)],
     ];
+    if (this.algorithm().dynamic) {
+      const at = this.ctrl.player.cursor;
+      items.push(['cost changes', String(this.changes.filter((c) => c.at <= at).length)]);
+    }
     if (this.ctrl.player.atEnd() && this.tracer.path.length > 0) {
-      items.push(['path steps', String(this.tracer.path.length - 1)]);
+      items.push([
+        this.algorithm().walks ? 'moves' : 'path steps',
+        String(this.tracer.path.length - 1),
+      ]);
       items.push(['path cost', (this.pathCost() / 10).toFixed(1)]);
     }
     return items;
@@ -129,8 +154,9 @@ export class GridPage implements OnInit, OnDestroy {
 
   protected readonly drawFn: DrawFn = (ctx, w, h) => {
     const player = this.ctrl.player;
+    const a = this.algorithm();
     this.renderer.draw(ctx, w, h, {
-      grid: this.grid,
+      grid: this.shownGrid(),
       state: player.state,
       current: player.current(),
       path: this.tracer.path,
@@ -142,9 +168,11 @@ export class GridPage implements OnInit, OnDestroy {
       hoverCell: this.hoverCell,
       callCells: player.state.frames.map((f) => f.args[0]),
       hoveredCall: this.hoveredFrame(),
+      dynamic: !!a.dynamic,
+      agent: !!a.walks,
     });
     if (this.pendingRestart && performance.now() - this.lastRestart > RESTART_INTERVAL)
-      this.restartRun();
+      this.gridChanged();
   };
 
   constructor() {
@@ -153,16 +181,125 @@ export class GridPage implements OnInit, OnDestroy {
     this.ctrl.callSignatures = () => this.algorithm().calls ?? [];
     this.ctrl.nodeName = (c) => this.cellName(c);
     this.ctrl.setSpeed(20);
+    effect(() => this.saveSettings());
   }
 
   ngOnInit(): void {
-    generateMaze(this.grid, MazeKind.RandomWeights, 3);
+    const view = this.loadSettings();
     this.restartRun();
     this.ctrl.start();
+    if (view === 'race') this.setView('race');
+    // ?step=N: open at that step (or operation, in a race)
+    const step = Number(urlOptions().get('step'));
+    if (step > 0) {
+      if (view === 'race') this.raceModel.ctrl.seek(step);
+      else this.ctrl.seek(step);
+    }
   }
+
+  // Settings (the same keys as the desktop app) and the address options ----------------------------
+
+  /** Returns the view to open */
+  private loadSettings(): 'animation' | 'race' {
+    const s = startSettings({
+      algorithm: 'grid.algorithm',
+      columns: 'grid.columns',
+      rows: 'grid.rows',
+      preset: 'grid.maze',
+      maze: 'grid.maze',
+      seed: 'grid.seed',
+      diagonal: 'grid.diagonal',
+      view: 'grid.view',
+      speed: 'grid.speed',
+    });
+    const algorithm = findPath(s.getString('grid.algorithm', 'astar'));
+    if (algorithm) this.algorithm.set(algorithm);
+    this.columns.set(s.getInt('grid.columns', 41, 5, 200));
+    this.rows.set(s.getInt('grid.rows', 27, 5, 150));
+    this.grid = new Grid(this.columns(), this.rows());
+    this.diagonal.set(s.getBool('grid.diagonal', true));
+    this.grid.diagonal = this.diagonal();
+    this.brushWeight.set(s.getInt('grid.brush_weight', 5, 1, 9));
+    this.showNumbers.set(s.getBool('grid.show_numbers', true));
+    this.showTree.set(s.getBool('grid.show_parents', true));
+    this.ctrl.setSpeed(s.getDouble('grid.speed', 20, 0.5, 20_000));
+    if (s.get('grid.maze') !== undefined) {
+      this.maze.set(ALL_MAZES[s.getInt('grid.maze', 0, 0, ALL_MAZES.length - 1)]);
+      this.seed.set(s.getInt('grid.seed', 1, 0, 999_999_999));
+      generateMaze(this.grid, this.maze(), this.seed());
+    } else {
+      // The first visit: weights to show off the costs
+      this.maze.set(MazeKind.RandomWeights);
+      this.seed.set(3);
+      generateMaze(this.grid, MazeKind.RandomWeights, 3);
+    }
+    const racers = s
+      .getString('grid_race.algorithms', '')
+      .split(',')
+      .filter((id) => findPath(id));
+    if (racers.length) this.raceModel.chosen.set(racers.slice(0, MAX_RACERS));
+    this.raceModel.ctrl.setSpeed(s.getDouble('grid_race.speed', 12, 0.5, 20_000));
+    return s.getString('grid.view', 'animation') === 'race' ? 'race' : 'animation';
+  }
+
+  private saveSettings(): void {
+    const s = Settings.shared;
+    s.set('app.tab', 1);
+    s.set('grid.algorithm', this.algorithm().id);
+    s.set('grid.columns', this.columns());
+    s.set('grid.rows', this.rows());
+    s.set('grid.diagonal', this.diagonal());
+    s.set('grid.maze', ALL_MAZES.indexOf(this.maze()));
+    s.set('grid.seed', this.seed());
+    s.set('grid.brush_weight', this.brushWeight());
+    s.set('grid.show_numbers', this.showNumbers());
+    s.set('grid.show_parents', this.showTree());
+    s.set('grid.speed', Math.round(this.ctrl.speed() * 100) / 100);
+    s.set('grid.view', this.view());
+    s.set('grid_race.algorithms', this.raceModel.chosen().join(','));
+    s.set('grid_race.speed', Math.round(this.raceModel.ctrl.speed() * 100) / 100);
+  }
+
+  /** An address that opens this tab with the same maze, search and step (edits are not included) */
+  protected link = (): string => {
+    const options: Record<string, string | number | boolean> = {
+      view: this.view(),
+      algorithm: this.algorithm().id,
+      columns: this.columns(),
+      rows: this.rows(),
+      diagonal: this.diagonal(),
+      maze: ALL_MAZES.indexOf(this.maze()),
+      seed: this.seed(),
+    };
+    if (this.view() === 'race') {
+      options['grid_race.algorithms'] = this.raceModel.chosen().join(',');
+      if (this.raceModel.race.tick > 0) options['step'] = this.raceModel.race.tick;
+    } else if (this.ctrl.player.cursor > 0) {
+      options['step'] = this.ctrl.player.cursor;
+    }
+    return shareLink('grid', options);
+  };
 
   ngOnDestroy(): void {
     this.ctrl.stop();
+    this.raceModel.ctrl.stop();
+  }
+
+  /** Animation or race: only the shown one runs its frame loop */
+  protected setView(view: 'animation' | 'race'): void {
+    if (view === this.view()) return;
+    this.ctrl.player.pause();
+    this.ctrl.stop();
+    this.raceModel.ctrl.stop();
+    this.view.set(view);
+    this.restartRun();
+    if (view === 'race') this.raceModel.ctrl.start();
+    else this.ctrl.start();
+  }
+
+  protected toggleRacer(id: string, on: boolean): void {
+    this.raceModel.toggle(id, on);
+    this.restartRun();
   }
 
   // Settings --------------------------------------------------------------------------------------
@@ -199,13 +336,13 @@ export class GridPage implements OnInit, OnDestroy {
   protected clearWalls(): void {
     this.remember();
     this.grid.clearWalls();
-    this.restartRun();
+    this.gridChanged();
   }
 
   protected clearWeights(): void {
     this.remember();
     this.grid.clearWeights();
-    this.restartRun();
+    this.gridChanged();
   }
 
   protected undo(redo = false): void {
@@ -219,7 +356,7 @@ export class GridPage implements OnInit, OnDestroy {
     this.rows.set(grid.height);
     this.diagonal.set(grid.diagonal);
     this.updateHistory();
-    this.restartRun();
+    this.gridChanged();
   }
 
   // Editing ---------------------------------------------------------------------------------------
@@ -251,7 +388,7 @@ export class GridPage implements OnInit, OnDestroy {
   protected pointerUp(): void {
     if (this.drag === 'none') return;
     this.drag = 'none';
-    if (this.pendingRestart) this.restartRun();
+    if (this.pendingRestart) this.gridChanged();
   }
 
   protected pointerLeave(): void {
@@ -260,7 +397,7 @@ export class GridPage implements OnInit, OnDestroy {
   }
 
   private cellUnder(e: PointerEvent): number {
-    const rect = this.stage().element.getBoundingClientRect();
+    const rect = this.stage()!.element.getBoundingClientRect();
     return cellAt(
       gridLayout(rect.width, rect.height, this.grid),
       this.grid,
@@ -295,6 +432,8 @@ export class GridPage implements OnInit, OnDestroy {
     const g = this.grid;
     switch (this.drag) {
       case 'paint':
+        // Never wall in D* Lite's agent
+        if (this.algorithm().walks && this.ctrl.player.state.group[cell] === 1) break;
         g.setWeight(cell, Grid.WALL);
         break;
       case 'erase':
@@ -334,6 +473,12 @@ export class GridPage implements OnInit, OnDestroy {
       return;
     }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (this.view() === 'race') {
+      if (e.key === 'm' || e.key === 'M' || e.key === 'r' || e.key === 'R') this.generate(true);
+      else if (e.key === 'd' || e.key === 'D') this.setDiagonal(!this.diagonal());
+      else if (this.raceModel.ctrl.key(e)) e.preventDefault();
+      return;
+    }
     if (this.ctrl.player.waitingAtGate() && e.key >= '1' && e.key <= '4') {
       this.ctrl.key(e);
       return;
@@ -364,21 +509,123 @@ export class GridPage implements OnInit, OnDestroy {
   private restartRun(): void {
     this.pendingRestart = false;
     this.lastRestart = performance.now();
+    if (this.view() === 'race') {
+      this.raceModel.start(this.grid);
+      return;
+    }
+    this.changes = [];
     this.runGrid = this.grid.clone();
-    const n = this.runGrid.nodeCount();
-    this.tracer = new GraphTracer(n);
-    const problem = {
-      space: this.runGrid,
-      grid: this.runGrid,
-      start: this.runGrid.start,
-      goal: this.runGrid.goal,
-    };
     // While painting, the run keeps its place so the effect of the edit shows at once
     const keepCursor = this.drag !== 'none' ? this.ctrl.player.cursor : 0;
     const wasPlaying = this.ctrl.player.playing && this.drag !== 'none';
-    this.ctrl.load(initialGraphState(n), this.algorithm().run(this.tracer, problem));
+    this.launchRun();
     if (keepCursor > 0) this.ctrl.seek(keepCursor);
     if (wasPlaying) this.ctrl.player.play();
+  }
+
+  /** Starts the run on runGrid (and for dynamic runs a copy of it, which takes the changes) */
+  private launchRun(): void {
+    const a = this.algorithm();
+    const n = this.runGrid.nodeCount();
+    this.tracer = new GraphTracer(n);
+    this.dynamicGrid = a.dynamic ? this.runGrid.clone() : null;
+    const space = this.dynamicGrid ?? this.runGrid;
+    const problem: SearchProblem = {
+      space,
+      grid: space,
+      start: this.runGrid.start,
+      goal: this.runGrid.goal,
+    };
+    if (this.dynamicGrid) {
+      problem.changes = this.changes;
+      problem.editable = this.dynamicGrid;
+    }
+    this.runAlgorithm = a;
+    this.ctrl.load(initialGraphState(n), a.run(this.tracer, problem));
+  }
+
+  /** An edit (painting, undo, clear): a repair when possible, else a restart */
+  private gridChanged(): void {
+    if (this.view() === 'animation' && this.canRepair()) this.repairRun();
+    else this.restartRun();
+  }
+
+  private canRepair(): boolean {
+    const g = this.grid;
+    const run = this.runGrid;
+    return (
+      !!this.algorithm().dynamic &&
+      this.runAlgorithm === this.algorithm() &&
+      this.ctrl.player.cursor > 0 &&
+      g.width === run.width &&
+      g.height === run.height &&
+      g.start === run.start &&
+      g.goal === run.goal &&
+      g.diagonal === run.diagonal
+    );
+  }
+
+  /**
+   * Dynamic runs (LPA*, D* Lite): an edit while the run plays does not restart it. The difference
+   * between the edited grid and the run's grid at the step shown becomes a cost change at that step
+   * (changes after it are dropped: an edit in the past makes a new future). The run is replayed with
+   * its changes and seeks back to the step, then repairs its path from there. The player records and
+   * undoes the run's events as always, and stepping back past a change shows the grid as it was
+   * (gridAt), so undo and seeking work across edits.
+   */
+  private repairRun(): void {
+    this.pendingRestart = false;
+    this.lastRestart = performance.now();
+    const player = this.ctrl.player;
+    const at = player.cursor;
+    const resume = player.playing || player.atEnd();
+    this.changes = this.changes.filter((c) => c.at <= at);
+    const before = this.gridAt(at);
+    const cells: CellChange[] = [];
+    for (let cell = 0; cell < this.grid.nodeCount(); cell++) {
+      if (before.weight(cell) === this.grid.weight(cell)) continue;
+      if (this.grid.isWall(cell) && player.state.group[cell] === 1) {
+        this.grid.setWeight(cell, before.weight(cell)); // the agent's cell stays open
+        continue;
+      }
+      cells.push({ cell, weight: this.grid.weight(cell) });
+    }
+    if (cells.length > 0) {
+      const last = this.changes.at(-1);
+      if (last && last.at === at) {
+        // More painting at the same step: one change
+        for (const c of cells) {
+          const same = last.cells.find((x) => x.cell === c.cell);
+          if (same) same.weight = c.weight;
+          else last.cells.push(c);
+        }
+      } else {
+        this.changes.push({ at, cells });
+      }
+    }
+    // Replay the run with its changes up to the step shown; from there it repairs the path
+    this.launchRun();
+    this.ctrl.seek(at);
+    if (resume) this.ctrl.player.play();
+  }
+
+  /** The run's grid after `step` events: runGrid plus the changes made up to then */
+  private gridAt(step: number): Grid {
+    const grid = this.runGrid.clone();
+    for (const change of this.changes) {
+      if (change.at > step) continue;
+      for (const c of change.cells) grid.setWeight(c.cell, c.weight);
+    }
+    return grid;
+  }
+
+  /** What the drawing shows: the edited grid while an edit waits for the run, else the run's grid */
+  private shownGrid(): Grid {
+    if (!this.algorithm().dynamic || this.pendingRestart || this.runAlgorithm !== this.algorithm())
+      return this.grid;
+    if (this.grid.width !== this.runGrid.width || this.grid.height !== this.runGrid.height)
+      return this.grid;
+    return this.gridAt(this.ctrl.player.cursor);
   }
 
   protected stepLog = (): string =>
@@ -389,9 +636,10 @@ export class GridPage implements OnInit, OnDestroy {
 
   private pathCost(): number {
     const path = this.tracer.path;
+    const grid = this.algorithm().dynamic ? this.gridAt(this.ctrl.player.cursor) : this.runGrid;
     let cost = 0;
     for (let i = 1; i < path.length; i++) {
-      cost += this.runGrid.neighbors(path[i - 1]).find((a) => a.to === path[i])?.cost ?? 0;
+      cost += grid.neighbors(path[i - 1]).find((a) => a.to === path[i])?.cost ?? 0;
     }
     return cost;
   }
@@ -413,6 +661,10 @@ export class GridPage implements OnInit, OnDestroy {
   /** "g = 8.4   h = 6.0   f = 14.4" (or steps / distance) for a cell of the current run */
   private numbersFor(cell: number, distance: number): string {
     const a = this.algorithm();
+    if (a.dynamic) {
+      const rhs = this.ctrl.player.state.label[cell] ?? INF_DISTANCE;
+      return `g = ${this.formatDistance(distance)}   rhs = ${this.formatDistance(rhs)}`;
+    }
     if (a.ignoresWeights && !a.gridOnly) return `steps = ${distance}`;
     if (!a.usesHeuristic) return `dist = ${this.formatDistance(distance)}`;
     const h = this.runGrid.heuristic(cell, this.runGrid.goal);
@@ -459,6 +711,13 @@ export class GridPage implements OnInit, OnDestroy {
       if (path.length === 0)
         return [{ text: 'No path: the goal cannot be reached', colour: THEME.goal }];
       const s = this.ctrl.player.state;
+      if (this.algorithm().walks) {
+        return [
+          { text: 'Arrived at the goal: ', colour: THEME.path },
+          { text: `${path.length - 1} moves, cost ${(this.pathCost() / 10).toFixed(1)}` },
+          { text: `   ·   ${s.visited} cells expanded`, colour: muted },
+        ];
+      }
       const work = s.visited > 0 ? `${s.visited} cells visited` : `${s.reached} distance updates`;
       return [
         { text: 'Path found: ', colour: THEME.path },
@@ -466,6 +725,7 @@ export class GridPage implements OnInit, OnDestroy {
         { text: `   ·   ${work}`, colour: muted },
       ];
     }
+    if (this.algorithm().dynamic) return this.dynamicCaption(e);
     switch (e.type) {
       case EventType.Reach: {
         const mark = (e.flags >> 4) as NodeMark;
@@ -529,8 +789,120 @@ export class GridPage implements OnInit, OnDestroy {
     }
   }
 
-  /** Quiz questions: which cell is expanded next */
+  /**
+   * LPA* and D* Lite: g, rhs and the queue in words. The pseudocode of both ends with update(), whose
+   * last line queues or dequeues a cell; the queue is popped on line 3.
+   */
+  private dynamicCaption(e: Event): Caption {
+    const muted = THEME.muted;
+    const s = this.ctrl.player.state;
+    const cell = e.a;
+    const numbers = (): string => '     ' + this.numbersFor(cell, s.distance[cell]);
+    const queueLine = this.algorithm().pseudocode.length - 1;
+    switch (e.type) {
+      case EventType.Reach: {
+        const mark = (e.flags >> 4) as NodeMark;
+        if (e.line === 0) {
+          return [
+            { text: 'Start the search at ' },
+            {
+              text: this.cellName(cell),
+              colour: this.algorithm().walks ? THEME.goal : THEME.start,
+            },
+            { text: ': rhs = 0, so it is inconsistent and queued', colour: muted },
+          ];
+        }
+        if (mark === NodeMark.Path)
+          return [
+            { text: 'Path goes through ' },
+            { text: this.cellName(cell), colour: THEME.path },
+          ];
+        if (e.value >= INF_DISTANCE) {
+          return [
+            { text: 'Raise ' },
+            { text: this.cellName(cell), colour: THEME.swap },
+            { text: ': its way got more expensive, so g = inf and it looks again' },
+            { text: numbers(), colour: muted },
+          ];
+        }
+        return [
+          { text: 'Settle ' },
+          { text: this.cellName(cell), colour: THEME.visited },
+          { text: ': g = rhs' },
+          { text: numbers(), colour: muted },
+        ];
+      }
+      case EventType.Mark:
+        if (e.value === NodeMark.Visited && e.line === 2) {
+          const g = s.distance[cell];
+          const rhs = s.label[cell];
+          return [
+            { text: 'Expand ' },
+            { text: this.cellName(cell), colour: THEME.visited },
+            {
+              text:
+                g > rhs ? ': g > rhs, a cheaper way was found' : ': g < rhs, it got more expensive',
+            },
+            { text: numbers(), colour: muted },
+          ];
+        }
+        if (e.value === NodeMark.Frontier) {
+          return [
+            { text: 'Queue ' },
+            { text: this.cellName(cell), colour: THEME.frontier },
+            { text: ': g != rhs, inconsistent' },
+            { text: numbers(), colour: muted },
+          ];
+        }
+        if (e.value === NodeMark.Path)
+          return [
+            { text: 'Path goes through ' },
+            { text: this.cellName(cell), colour: THEME.path },
+          ];
+        if (e.line === queueLine) {
+          return [
+            { text: 'Out of the queue: ' },
+            { text: this.cellName(cell) },
+            { text: ' is consistent again (g = rhs)' },
+            { text: numbers(), colour: muted },
+          ];
+        }
+        return [{ text: 'No longer on the path: ' }, { text: this.cellName(cell) }];
+      case EventType.NodeLabel:
+        return [
+          { text: 'rhs' },
+          { text: this.cellName(cell), colour: THEME.frontier },
+          { text: ` = ${this.formatDistance(e.value)}` },
+          {
+            text: `   (was ${this.formatDistance(e.old)}): the best neighbour's g plus the move`,
+            colour: muted,
+          },
+        ];
+      case EventType.NodeGroup:
+        if (e.value === 1) {
+          return [
+            { text: e.line === 0 ? 'The agent starts at ' : 'The agent moves to ' },
+            { text: this.cellName(cell), colour: THEME.pivot },
+            { text: numbers(), colour: muted },
+          ];
+        }
+        return [{ text: 'The agent leaves ' }, { text: this.cellName(cell) }];
+      case EventType.Message:
+        return [{ text: this.tracer.messages[e.a] ?? '' }];
+      default:
+        return [];
+    }
+  }
+
+  /** Quiz questions: which cell is expanded next (and where D* Lite's agent moves) */
   private describe(e: Event): string {
+    if (this.algorithm().dynamic) {
+      if (e.type === EventType.Mark && e.value === NodeMark.Visited && e.line === 2)
+        return 'expand ' + this.cellName(e.a);
+      if (e.type === EventType.NodeGroup && e.value === 1 && e.line > 0)
+        return 'the agent moves to ' + this.cellName(e.a);
+      return '';
+    }
     if (
       e.type === EventType.Mark &&
       (e.value === NodeMark.Visited || e.value === NodeMark.VisitedB)

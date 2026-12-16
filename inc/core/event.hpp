@@ -28,6 +28,8 @@ enum class EventType : std::uint8_t {
 	Call,    // a recursive call starts: push frame {kind = value, args = a, b, c} (see call_stack.hpp)
 	Return,  // the top frame returns: pop it (the event repeats the frame, for undo)
 	Message, // a = index into the tracer's message list (shown in the info panel)
+	// Graphs, appended later
+	EdgeLabel, // edge a shows the number value (the flow through it); old = previous
 };
 
 // Flags for Compare: which array each side refers to (sorting)

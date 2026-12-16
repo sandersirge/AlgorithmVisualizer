@@ -7,7 +7,7 @@ import {
   input,
   viewChild,
 } from '@angular/core';
-import { RunController } from './run-controller';
+import { FrameSource } from './race-controller';
 
 export type DrawFn = (ctx: CanvasRenderingContext2D, width: number, height: number) => void;
 
@@ -37,7 +37,7 @@ export type DrawFn = (ctx: CanvasRenderingContext2D, width: number, height: numb
 })
 export class StageCanvas implements OnDestroy {
   readonly draw = input.required<DrawFn>();
-  readonly ctrl = input.required<RunController<unknown>>();
+  readonly ctrl = input.required<FrameSource>();
   private readonly canvasRef = viewChild.required<ElementRef<HTMLCanvasElement>>('canvas');
   private unsubscribe: (() => void) | null = null;
   private observer: ResizeObserver | null = null;

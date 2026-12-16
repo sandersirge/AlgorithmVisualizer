@@ -46,6 +46,7 @@ public:
 		breakCursor_ = static_cast<std::size_t>(-1);
 		gatedAt_ = NONE;
 		gateOpenAt_ = NONE;
+		jumps_++;
 	}
 
 	// Drops the generator (do this before destroying the data it reads)
@@ -128,6 +129,7 @@ public:
 	// Goes to the state after `step` events (pulls more events if needed; stops at the end). Starts
 	// from the nearest keyframe at or before `step` when that is closer than the current step.
 	void seek(std::size_t step) {
+		jumps_++;
 		const Keyframe* best = nullptr;
 		for (const Keyframe& keyframe : keyframes_) {
 			if (keyframe.step <= step) {
@@ -223,6 +225,9 @@ public:
 	bool finished() const { return finished_; }
 	bool limitReached() const { return limitReached_; }
 	bool atEnd() const { return finished_ && cursor_ == history_.size(); }
+	// Counts the jumps: load() and every seek (also restart() and toEnd()). Stepping one event at a time
+	// does not count, so the drawing can animate single steps and land jumps at once (see StepClock).
+	std::size_t jumps() const { return jumps_; }
 
 private:
 	static constexpr std::size_t NONE = static_cast<std::size_t>(-1);
@@ -292,6 +297,7 @@ private:
 	std::size_t gateOpenAt_ = NONE; // the step whose next event may pass
 	std::size_t keyframeSpacing_ = FIRST_KEYFRAME_SPACING;
 	std::size_t cursor_ = 0;
+	std::size_t jumps_ = 0;
 	std::size_t limit_ = DEFAULT_LIMIT;
 	bool finished_ = true;
 	bool limitReached_ = false;

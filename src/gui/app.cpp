@@ -606,6 +606,9 @@ int App::run(const std::optional<Screenshot>& screenshot, const std::filesystem:
 				                                   : first + (last - first) * static_cast<std::size_t>(i) /
 				                                                 static_cast<std::size_t>(frames - 1));
 			}
+			if (screenshot->motion > 1) {
+				(void)mode().setOption("progress", std::format("{}", 1.0 / screenshot->motion));
+			}
 		}
 		// Nobody points at a screenshot; and a bare X server (Xvfb) may have no cursors to set
 		ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
@@ -691,21 +694,33 @@ int App::headlessFrame(const Screenshot& screenshot, int frame) {
 		picture.update(window_);
 		return picture.copyToImage().saveToFile(screenshot.file) ? 0 : 1;
 	}
-	// A GIF: one step every other frame (the drawing settles on the frame after a seek)
+	// A GIF: one picture every other frame (the drawing settles on the frame after a change). With
+	// --motion K each step is K pictures, its animation held at 1/K, 2/K, ... 1.
 	if ((frame - SETTLE) % 2 != 0) {
 		return -1;
 	}
-	auto index = static_cast<std::size_t>((frame - SETTLE) / 2);
+	auto picture = static_cast<std::size_t>((frame - SETTLE) / 2);
+	auto motion = static_cast<std::size_t>(std::max(1, screenshot.motion));
+	std::size_t total = recordSteps_.size() * motion;
 	if (!headlessGif_) {
 		headlessGif_ =
 		    std::make_unique<GifWriter>(screenshot.file, static_cast<int>(size.x), static_cast<int>(size.y));
 	}
-	bool last = index + 1 >= recordSteps_.size();
-	headlessGif_->addFrame(capture({{0, 0}, sf::Vector2i(size)}), last ? LAST_FRAME_DELAY : screenshot.delay);
+	bool last = picture + 1 >= total;
+	int delay = std::max(2, screenshot.delay / static_cast<int>(motion));
+	headlessGif_->addFrame(capture({{0, 0}, sf::Vector2i(size)}), last ? LAST_FRAME_DELAY : delay);
 	if (last) {
 		return headlessGif_->finish() ? 0 : 1;
 	}
-	mode().seek(recordSteps_[index + 1]);
+	std::size_t next = picture + 1;
+	if (next % motion == 0) {
+		mode().seek(recordSteps_[next / motion]);
+	}
+	if (motion > 1) {
+		// Views without step animations (race, benchmark) refuse the option: they show the step at rest
+		(void)mode().setOption("progress", std::format("{}", static_cast<double>(next % motion + 1) /
+		                                                         static_cast<double>(motion)));
+	}
 	return -1;
 }
 

@@ -117,14 +117,37 @@
 
   <app-section title="Colours">
     <ul class="legend">
-      <li><i [style.background]="'#3cafb9'"></i>waiting / considered</li>
-      <li><i [style.background]="'#4669c8'"></i>done</li>
-      <li><i [style.background]="'#5abe78'"></i>tree edge</li>
-      <li><i [style.background]="'#783e42'"></i>dropped edge</li>
-      <li><i [style.background]="'#fad750'"></i>path</li>
-      <li><i [style.background]="'#50d26e'"></i>start ring</li>
-      <li><i [style.background]="'#eb4b55'"></i>goal ring</li>
-      <li><i [style.background]="'#e69646'"></i>from the goal</li>
+      @if (isFlow()) {
+        <li><i [style.background]="'#3cafb9'"></i>reached by the search</li>
+        <li><i [style.background]="'#fad750'"></i>augmenting path</li>
+        <li><i [style.background]="'#4669c8'"></i>edge with flow (flow/capacity)</li>
+        <li><i [style.background]="'#f5963c'"></i>full edge</li>
+        <li><i [style.background]="'#bec8e1'"></i>faint arrow: flow that can go back</li>
+        <li><i [style.background]="'#7d87af'"></i>dead end (Dinic)</li>
+        <li><i [style.background]="'#eb4b55'"></i>minimum cut; sink ring</li>
+        <li><i [style.background]="'#50d26e'"></i>source ring</li>
+      } @else if (isMatching()) {
+        <li><i [style.background]="'#3cafb9'"></i>in the search, free edge on the path</li>
+        <li><i [style.background]="'#5abe78'"></i>matched edge</li>
+        <li><i [style.background]="'#7d87af'"></i>dead end (this phase)</li>
+        <li><i [style.background]="'#5abe78'"></i>node colours: the two sides</li>
+      } @else {
+        <li><i [style.background]="'#3cafb9'"></i>waiting / considered</li>
+        <li><i [style.background]="'#4669c8'"></i>done</li>
+        <li><i [style.background]="'#5abe78'"></i>tree edge</li>
+        <li><i [style.background]="'#783e42'"></i>dropped edge</li>
+        <li><i [style.background]="'#fad750'"></i>path</li>
+        @if (entry().id === 'bipartite') {
+          <li><i [style.background]="'#fad750'"></i>ring: on the odd cycle</li>
+        }
+        <li><i [style.background]="'#50d26e'"></i>start ring</li>
+        <li><i [style.background]="'#eb4b55'"></i>goal ring</li>
+        <li><i [style.background]="'#e69646'"></i>from the goal</li>
+        @if (entry().path?.walks) {
+          <li><i [style.background]="groupColour(1)"></i>agent (where it stands)</li>
+          <li><i [style.background]="groupColour(0)"></i>walked</li>
+        }
+      }
     </ul>
   </app-section>
 
@@ -219,6 +242,6 @@
     />
   </app-section>
   <app-section title="Export">
-    <app-export-panel [stage]="stage" [stepLog]="stepLog" [name]="entry().id" />
+    <app-export-panel [stage]="stage" [stepLog]="stepLog" [name]="entry().id" [link]="link" />
   </app-section>
 </aside>

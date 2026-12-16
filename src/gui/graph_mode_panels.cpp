@@ -19,6 +19,161 @@
 
 using namespace graph_view;
 
+namespace {
+
+// A caption around a coloured node or edge: before + it + after
+struct Wording {
+	std::string_view before = {};
+	std::string_view after = {};
+	bool set() const { return !before.empty() || !after.empty(); }
+};
+
+// What the generic events mean in an algorithm (key = its id) or a family (key = the family), where
+// the default wording does not fit. Unset = the default. In the group wordings {} is the group + 1.
+// The web version has the same table (web/src/app/graph/graph-captions.ts).
+struct CaptionWords {
+	std::string_view key = {};
+	Wording group = {};        // NodeGroup (with groupOther set: group 0 only)
+	Wording groupOther = {};   // NodeGroup, groups 1 and up, when they mean something else (two sides)
+	Wording candidate = {};    // EdgeMark Candidate
+	Wording tree = {};         // EdgeMark Tree
+	Wording rejected = {};     // EdgeMark Rejected
+	Wording released = {};     // EdgeMark None
+	Wording releasedTree = {}; // EdgeMark None, from Tree
+	Wording path = {};         // Mark Path
+	Wording pathDirected = {}; // Mark Path on a directed graph
+};
+
+constexpr Wording COMPONENT_NUMBER{"", " belongs to component {}"};
+constexpr Wording COLOUR_NUMBER{"", " gets colour {}"};
+constexpr Wording ON_TOUR{"Edge ", " is on the tour"};
+constexpr Wording LEAVES_TOUR{"Edge ", " leaves the tour"};
+
+const CaptionWords CAPTION_WORDS[] = {
+    {.key = "topological", .tree = {"Remove edge ", ""}},
+    {.key = "tarjan", .group = COMPONENT_NUMBER},
+    {.key = "kosaraju", .group = COMPONENT_NUMBER, .tree = {"Follow ", " backwards"}},
+    {.key = "articulation",
+     .candidate = {"Go down edge ", ""},
+     .tree = {"Edge ", " is a bridge"},
+     .released = {"Edge ", " is not a bridge"},
+     .path = {"", " is a cut vertex"}},
+    {.key = "hierholzer",
+     .candidate = {"Walk along edge ", ""},
+     .tree = {"Edge ", " goes into the tour"},
+     .path = {"", " has an odd degree"},
+     .pathDirected = {"", " has out-degree != in-degree"}},
+    {.key = "greedy_colouring",
+     .group = COLOUR_NUMBER,
+     .candidate = {"Edge ", " leads to a coloured neighbour"},
+     .released = {"Done with edge ", ""}},
+    {.key = "dsatur", .group = COLOUR_NUMBER},
+    {.key = "bipartite",
+     .group = {"", " goes on side {}"},
+     .rejected = {"Edge ", " is on the odd cycle"},
+     .path = {"", " is on the odd cycle"}},
+    {.key = "tsp_nearest", .tree = ON_TOUR, .releasedTree = LEAVES_TOUR},
+    {.key = "tsp_2opt", .tree = ON_TOUR, .releasedTree = LEAVES_TOUR},
+    {.key = "hopcroft_karp",
+     .group = {"", " is on the left side"},
+     .groupOther = {"", " is on the right side"},
+     .tree = {"Edge ", " joins the matching"},
+     .rejected = {"Edge ", " joins two nodes of the same side"},
+     .releasedTree = {"Edge ", " leaves the matching"}},
+    {.key = "Flow and matching",
+     .group = {"", " is on the source side"},
+     .groupOther = {"", " is on the sink side"}},
+    // D* Lite: group 1 is the agent, 0 the nodes it walked
+    {.key = "dstar_lite", .group = {"", " has been walked"}, .groupOther = {"The agent is at ", ""}},
+};
+
+// The row of the algorithm, else of its family, else an empty row (all defaults)
+const CaptionWords& captionWords(std::string_view id, std::string_view family) {
+	static const CaptionWords none{};
+	for (std::string_view key : {id, family}) {
+		for (const CaptionWords& words : CAPTION_WORDS) {
+			if (words.key == key) {
+				return words;
+			}
+		}
+	}
+	return none;
+}
+
+Caption worded(const Wording& wording, const std::string& subject, sf::Color colour, long long group = 0) {
+	auto fill = [group](std::string_view text) {
+		std::string s(text);
+		if (auto at = s.find("{}"); at != std::string::npos) {
+			s.replace(at, 2, std::to_string(group + 1));
+		}
+		return s;
+	};
+	Caption c;
+	if (!wording.before.empty()) {
+		c.push_back({fill(wording.before)});
+	}
+	c.push_back({subject, colour});
+	if (!wording.after.empty()) {
+		c.push_back({fill(wording.after)});
+	}
+	return c;
+}
+
+constexpr const char* UNDIRECTED_NOTE = "This algorithm ignores directions: the edges count as undirected.";
+constexpr const char* EULER_HINT =
+    "Try the Euler preset: a random closed walk, so every degree is even (in = out when directed).";
+
+// The number of different groups (colours, sides)
+int colourCount(const GraphState& state) {
+	std::vector<int> seen;
+	for (int g : state.group) {
+		if (g >= 0 && std::ranges::find(seen, g) == seen.end()) {
+			seen.push_back(g);
+		}
+	}
+	return static_cast<int>(seen.size());
+}
+
+// The TSP runs' tour: the nodes in the order of their position (distance), each leg a shortest path
+// with the edges both ways. Closed once every node has a position. Returns the cost and whether closed.
+std::pair<long long, bool> tourCost(const Graph& g, const GraphState& state) {
+	int n = g.nodeCount();
+	std::vector<long long> d(static_cast<size_t>(n) * static_cast<size_t>(n), INF_DISTANCE);
+	auto at = [&](int i, int j) -> long long& { return d[static_cast<size_t>(i * n + j)]; };
+	for (int i = 0; i < n; i++) {
+		at(i, i) = 0;
+	}
+	for (const GraphEdge& edge : g.edges()) {
+		at(edge.from, edge.to) = std::min(at(edge.from, edge.to), edge.weight);
+		at(edge.to, edge.from) = std::min(at(edge.to, edge.from), edge.weight);
+	}
+	for (int k = 0; k < n; k++) {
+		for (int i = 0; i < n; i++) {
+			for (int j = 0; j < n; j++) {
+				if (at(i, k) < INF_DISTANCE && at(k, j) < INF_DISTANCE) {
+					at(i, j) = std::min(at(i, j), at(i, k) + at(k, j));
+				}
+			}
+		}
+	}
+	std::vector<int> order;
+	for (int v = 0; v < n; v++) {
+		if (state.distance[static_cast<size_t>(v)] < INF_DISTANCE) {
+			order.push_back(v);
+		}
+	}
+	std::ranges::stable_sort(order, {}, [&](int v) { return state.distance[static_cast<size_t>(v)]; });
+	bool closed = n > 1 && static_cast<int>(order.size()) == n;
+	long long cost = 0;
+	for (size_t i = 0; i + 1 < order.size() + (closed ? 1 : 0); i++) {
+		long long leg = at(order[i], order[(i + 1) % order.size()]);
+		cost = leg >= INF_DISTANCE || cost >= INF_DISTANCE ? INF_DISTANCE : cost + leg;
+	}
+	return {cost, closed};
+}
+
+} // namespace
+
 void GraphMode::controls() {
 	ui::section("Algorithm");
 	ImGui::SetNextItemWidth(-1.f);
@@ -29,8 +184,7 @@ void GraphMode::controls() {
 				ImGui::SeparatorText(std::string(e.family()).c_str());
 			}
 			if (ImGui::Selectable(std::string(e.name()).c_str(), i == entryIndex_)) {
-				entryIndex_ = i;
-				restartRun();
+				selectAlgorithm(e.id());
 			}
 		}
 		ImGui::EndCombo();
@@ -86,12 +240,18 @@ void GraphMode::controls() {
 	ImGui::SameLine();
 	ImGui::Checkbox("Values", &showValues_);
 	ImGui::SetItemTooltip("Distances, keys, indexes and labels next to the nodes");
+	motionCheckbox();
 
 	ui::section("Colours");
 	if (entry().path) {
 		legend(theme::FRONTIER, "frontier (in the queue)");
 		legend(theme::VISITED, "visited");
 		legend(theme::PATH, "path");
+		if (entry().path->walks) {
+			// D* Lite: node groups 1 and 0 are the agent and the nodes it walked
+			legend(groupColor(1), "agent (where it stands)");
+			legend(groupColor(0), "walked");
+		}
 	} else if (entry().graph->family == "Minimum spanning tree") {
 		legend(theme::FRONTIER, "candidate edge");
 		legend(theme::SORTED, "tree edge");
@@ -100,19 +260,51 @@ void GraphMode::controls() {
 	} else if (entry().graph->id == "tarjan") {
 		legend(theme::FRONTIER, "on the stack");
 		ImGui::TextDisabled("Node colours: components");
+	} else if (entry().graph->id == "hopcroft_karp") {
+		legend(theme::FRONTIER, "in the search, free edge on the path");
+		legend(theme::SORTED, "matched edge");
+		legend(theme::SCANNED, "dead end (this phase)");
+		ImGui::TextDisabled("Node colours: the two sides");
+	} else if (entry().graph->family == "Flow and matching") {
+		legend(theme::FRONTIER, "reached by the search");
+		legend(theme::PATH, "augmenting path");
+		legend(theme::VISITED, "edge with flow (label: flow/capacity)");
+		legend(theme::WRITE, "full edge");
+		legend(sf::Color{190, 200, 225}, "faint arrow: flow that can be pushed back");
+		legend(theme::GOAL, "minimum cut (at the end)");
+		if (entry().graph->id == "dinic") {
+			legend(theme::SCANNED, "dead end (this phase)");
+		}
+		ImGui::TextDisabled("Node colours at the end: source side | sink side");
 	} else if (entry().graph->id == "topological") {
 		legend(theme::FRONTIER, "in-degree 0, waiting");
 		legend(theme::VISITED, "placed in the order");
 		legend(theme::SORTED, "edge removed");
-	} else {
+	} else if (entry().graph->usesMatrix) {
 		legend(theme::FRONTIER, "current k (paths may go through it)");
 		legend(theme::VISITED, "done as k");
+	} else {
+		// As the web version's list
+		legend(theme::FRONTIER, "waiting / considered");
+		legend(theme::VISITED, "done");
+		legend(theme::SORTED, "tree edge");
+		legend(REJECTED, "dropped edge");
+		legend(theme::PATH, "path");
+		if (entry().graph->id == "bipartite") {
+			legend(theme::PATH, "ring: on the odd cycle");
+		}
 	}
+	bool flow = entry().graph && entry().graph->kind == GraphKind::Directed &&
+	            entry().graph->family == "Flow and matching";
 	if (entry().path || entry().graph->id == "prim") {
 		legend(theme::START, "start");
 	}
 	if (entry().path) {
 		legend(theme::GOAL, "goal");
+	}
+	if (flow) {
+		legend(theme::START, "source (start)");
+		legend(theme::GOAL, "sink (goal)");
 	}
 }
 
@@ -129,6 +321,7 @@ Caption GraphMode::captionFor(const Event* event) const {
 		        {"   ·   click: add node, right-drag: add edge", MUTED}};
 	}
 	const GraphState& state = player_.state();
+	const CaptionWords& words = captionWords(entry().id(), entry().family());
 	if (player_.atEnd()) {
 		if (entry().path && !tracer_->path().empty()) {
 			std::string route;
@@ -159,6 +352,9 @@ Caption GraphMode::captionFor(const Event* event) const {
 	std::string_view labelName = entry().graph ? entry().graph->labelName : std::string_view{};
 	switch (event->type) {
 	case EventType::Reach: {
+		if (static_cast<NodeMark>(event->flags >> 4) == NodeMark::Unseen) {
+			return {{"Next round: "}, {node(event->a)}, {" forgets its mark", MUTED}};
+		}
 		Caption c{{node(event->a), theme::FRONTIER}};
 		if (event->b >= 0) {
 			c.push_back({" reached from "});
@@ -183,23 +379,38 @@ Caption GraphMode::captionFor(const Event* event) const {
 			        {entry().graph && entry().graph->usesMatrix ? " is now k: allow paths through it"
 			                                                    : " is waiting"}};
 		case NodeMark::Path:
-			return {{"Path goes through "}, {node(event->a), theme::PATH}};
+			if (runGraph_->directed() && words.pathDirected.set()) {
+				return worded(words.pathDirected, node(event->a), theme::PATH);
+			}
+			return worded(words.path.set() ? words.path : Wording{"Path goes through ", ""}, node(event->a),
+			              theme::PATH);
+		case NodeMark::Scanned:
+			return {{node(event->a), theme::SCANNED}, {" is a dead end: step back and skip it this phase"}};
 		default:
 			return {{"Mark "}, {node(event->a)}};
 		}
 	case EventType::EdgeMark:
 		switch (static_cast<EdgeMark>(event->value)) {
 		case EdgeMark::Candidate:
-			return {{"Consider edge "}, {edgeName(event->a), theme::FRONTIER}};
+			return worded(words.candidate.set() ? words.candidate : Wording{"Consider edge ", ""},
+			              edgeName(event->a), theme::FRONTIER);
 		case EdgeMark::Tree:
-			if (entry().graph && entry().graph->id == "topological") {
-				return {{"Remove edge "}, {edgeName(event->a), theme::SORTED}};
-			}
-			return {{"Edge "}, {edgeName(event->a), theme::SORTED}, {" joins the tree"}};
+			return worded(words.tree.set() ? words.tree : Wording{"Edge ", " joins the tree"},
+			              edgeName(event->a), theme::SORTED);
 		case EdgeMark::Rejected:
-			return {{"Drop edge "}, {edgeName(event->a), REJECTED}, {": its ends are already connected"}};
+			return worded(words.rejected.set() ? words.rejected
+			                                   : Wording{"Drop edge ", ": its ends are already connected"},
+			              edgeName(event->a), REJECTED);
+		case EdgeMark::Cut:
+			return {{"Edge "}, {edgeName(event->a), theme::GOAL}, {" crosses the minimum cut (it is full)"}};
 		default:
-			return {{"Edge "}, {edgeName(event->a)}};
+			if (words.releasedTree.set() && static_cast<EdgeMark>(event->old) == EdgeMark::Tree) {
+				return worded(words.releasedTree, edgeName(event->a), CaptionPart{}.color);
+			}
+			if (words.released.set()) {
+				return worded(words.released, edgeName(event->a), CaptionPart{}.color);
+			}
+			return {{"Edge "}, {edgeName(event->a)}, {" is released", MUTED}};
 		}
 	case EventType::MatrixSet:
 		return {{std::format("dist[{}][{}] = ", node(event->a), node(event->b))},
@@ -209,11 +420,29 @@ Caption GraphMode::captionFor(const Event* event) const {
 		return {{std::format("{}[{}] = ", labelName.empty() ? "label" : labelName, node(event->a))},
 		        {number(event->value), theme::WRITE},
 		        {std::format("  (was {})", number(event->old)), MUTED}};
-	case EventType::NodeGroup:
-		return {{node(event->a), groupColor(static_cast<int>(event->value))},
-		        {entry().graph && entry().graph->id == "tarjan"
-		             ? std::format(" belongs to component {}", event->value + 1)
-		             : std::format(" joins the component of {}", node(static_cast<int>(event->value)))}};
+	case EventType::EdgeLabel: {
+		const GraphEdge& edge = runGraph_->edges()[static_cast<size_t>(event->a)];
+		Caption c{{std::format("flow {}{}{} = ", node(edge.from), "→", node(edge.to))},
+		          {std::format("{}/{}", event->value, edge.weight), theme::WRITE}};
+		if (event->old != NO_LABEL) {
+			long long change = event->value - event->old;
+			c.push_back(
+			    {std::format("  ({}{}{})", change >= 0 ? "+" : "", change, change < 0 ? ": pushed back" : ""),
+			     MUTED});
+		}
+		return c;
+	}
+	case EventType::NodeGroup: {
+		sf::Color colour = groupColor(static_cast<int>(event->value));
+		if (event->value > 0 && words.groupOther.set()) {
+			return worded(words.groupOther, node(event->a), colour, event->value);
+		}
+		if (words.group.set()) {
+			return worded(words.group, node(event->a), colour, event->value);
+		}
+		return {{node(event->a), colour},
+		        {std::format(" joins the component of {}", node(static_cast<int>(event->value)))}};
+	}
 	case EventType::Call:
 	case EventType::Return:
 		return callCaption(*event);
@@ -390,7 +619,16 @@ void GraphMode::info() {
 		ui::note("Needs a directed graph: tick Directed or pick the DAG preset.");
 	}
 	if (e.graph && e.graph->kind == GraphKind::Undirected && runGraph_->directed()) {
-		ui::note("Spanning trees ignore directions: the edges count as undirected.", ui::ACCENT);
+		ui::note(UNDIRECTED_NOTE, ui::ACCENT);
+	}
+	if (e.graph && e.graph->family == "Flow and matching") {
+		ui::paragraph(e.graph->id == "hopcroft_karp"
+		                  ? "Try the Bipartite preset. The sides are found by colouring the graph."
+		                  : "Weights are capacities. The source is the start node, the sink the goal node: "
+		                    "try the Flow network preset.");
+	}
+	if (e.graph && e.graph->id == "hierholzer" && ALL_PRESETS[presetIndex_] != GraphPreset::Euler) {
+		ui::paragraph(EULER_HINT);
 	}
 	if (e.path && e.path->usesHeuristic) {
 		ui::paragraph(
@@ -407,6 +645,35 @@ void GraphMode::info() {
 		counters = {{"matrix updates", std::to_string(state.matrixWrites)}};
 	} else if (e.graph->family == "Minimum spanning tree") {
 		counters = {{"edges kept", std::to_string(state.accepted)}};
+	} else if (e.graph->family == "Colouring") {
+		counters = {{"colours used", std::to_string(colourCount(state))},
+		            {"nodes done", std::to_string(state.visited)}};
+	} else if (e.graph->id == "articulation") {
+		counters = {{"cut vertices", std::to_string(std::ranges::count(state.marks, NodeMark::Path))},
+		            {"bridges", std::to_string(std::ranges::count(state.edgeMarks, EdgeMark::Tree))}};
+	} else if (e.graph->id.starts_with("tsp_")) {
+		auto [cost, closed] = tourCost(*runGraph_, state);
+		counters = {{closed ? "tour cost" : "cost so far", number(cost)}};
+	} else if (e.graph->id == "hopcroft_karp") {
+		auto matched = std::ranges::count(state.edgeMarks, EdgeMark::Tree);
+		counters = {{"matching size", std::to_string(matched)},
+		            {"nodes done", std::to_string(state.visited)}};
+	} else if (e.graph->family == "Flow and matching") {
+		// The flow out of the source (the edge labels)
+		long long flow = 0;
+		int full = 0;
+		for (int i = 0; i < runGraph_->edgeCount(); i++) {
+			const GraphEdge& edge = runGraph_->edges()[static_cast<size_t>(i)];
+			long long f = state.edgeLabel[static_cast<size_t>(i)];
+			if (f == NO_LABEL) {
+				continue;
+			}
+			flow += (edge.from == runGraph_->start() ? f : 0) - (edge.to == runGraph_->start() ? f : 0);
+			full += f > 0 && f >= edge.weight;
+		}
+		counters = {{player_.atEnd() ? "maximum flow" : "flow", std::to_string(flow)},
+		            {"full edges", std::to_string(full)},
+		            {"nodes done", std::to_string(state.visited)}};
 	} else {
 		counters = {{"nodes done", std::to_string(state.visited)}};
 	}

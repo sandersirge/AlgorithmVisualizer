@@ -1,56 +1,92 @@
 <aside class="controls">
-  <app-section title="Algorithm">
-    <select (change)="selectAlgorithm($any($event.target).value)" aria-label="Algorithm">
-      @for (family of families; track family) {
-        <optgroup [label]="family">
-          @for (a of algorithms; track a.id) {
-            @if (a.family === family) {
-              <option [value]="a.id" [selected]="a.id === algorithm().id">{{ a.name }}</option>
-            }
-          }
-        </optgroup>
-      }
-    </select>
-    @if (algorithm().gridOnly && !diagonal()) {
-      <p class="hint">Jump point search works with and without diagonal moves.</p>
-    }
-  </app-section>
+  <div class="segmented views" role="tablist" aria-label="View">
+    <button [class.active]="view() === 'animation'" (click)="setView('animation')">
+      Animation
+    </button>
+    <button [class.active]="view() === 'race'" (click)="setView('race')">Race</button>
+  </div>
 
-  <app-section title="Edit">
-    <div class="segmented tools">
-      @for (t of tools; track t.id) {
-        <button
-          [class.active]="tool() === t.id"
-          (click)="tool.set(t.id)"
-          [title]="t.label + ' (' + t.key + ')'"
-        >
-          {{ t.label }}
-        </button>
+  @if (view() === 'race') {
+    <app-section title="Racers">
+      <div class="picks">
+        @for (a of algorithms; track a.id) {
+          <label [title]="a.name"
+            ><input
+              type="checkbox"
+              [checked]="raceModel.chosen().includes(a.id)"
+              [disabled]="
+                !raceModel.chosen().includes(a.id) && raceModel.chosen().length >= maxRacers
+              "
+              (change)="toggleRacer(a.id, $any($event.target).checked)"
+            />{{ a.name }}</label
+          >
+        }
+      </div>
+      <p class="hint">
+        Choose 2 to {{ maxRacers }}. They all search the grid below; edit it in the Animation view.
+      </p>
+    </app-section>
+  } @else {
+    <app-section title="Algorithm">
+      <select (change)="selectAlgorithm($any($event.target).value)" aria-label="Algorithm">
+        @for (family of families; track family) {
+          <optgroup [label]="family">
+            @for (a of algorithms; track a.id) {
+              @if (a.family === family) {
+                <option [value]="a.id" [selected]="a.id === algorithm().id">{{ a.name }}</option>
+              }
+            }
+          </optgroup>
+        }
+      </select>
+      @if (algorithm().gridOnly && !diagonal()) {
+        <p class="hint">Jump point search works with and without diagonal moves.</p>
       }
-    </div>
-    @if (tool() === 'weight') {
-      <label class="field">
-        <span>Weight</span>
-        <input
-          type="range"
-          min="1"
-          max="9"
-          [value]="brushWeight()"
-          (input)="brushWeight.set($any($event.target).valueAsNumber)"
-        />
-        <output>{{ brushWeight() }}</output>
-      </label>
-    }
-    <p class="hint">Drag on the grid to paint; right-drag erases. Drag S and G to move them.</p>
-    <div class="segmented">
-      <button (click)="undo()" [disabled]="!canUndo()" title="Undo (Ctrl+Z)">↶ Undo</button>
-      <button (click)="undo(true)" [disabled]="!canRedo()" title="Redo (Ctrl+Y)">↷ Redo</button>
-    </div>
-    <div class="segmented" style="margin-top: 6px">
-      <button (click)="clearWalls()">Clear walls</button>
-      <button (click)="clearWeights()">Clear weights</button>
-    </div>
-  </app-section>
+      @if (algorithm().walks) {
+        <p class="hint">
+          Paint walls in the agent's way while it walks: it replans from where it stands.
+        </p>
+      } @else if (algorithm().dynamic) {
+        <p class="hint">Paint walls or weights while it runs: the path repairs itself.</p>
+      }
+    </app-section>
+
+    <app-section title="Edit">
+      <div class="segmented tools">
+        @for (t of tools; track t.id) {
+          <button
+            [class.active]="tool() === t.id"
+            (click)="tool.set(t.id)"
+            [title]="t.label + ' (' + t.key + ')'"
+          >
+            {{ t.label }}
+          </button>
+        }
+      </div>
+      @if (tool() === 'weight') {
+        <label class="field">
+          <span>Weight</span>
+          <input
+            type="range"
+            min="1"
+            max="9"
+            [value]="brushWeight()"
+            (input)="brushWeight.set($any($event.target).valueAsNumber)"
+          />
+          <output>{{ brushWeight() }}</output>
+        </label>
+      }
+      <p class="hint">Drag on the grid to paint; right-drag erases. Drag S and G to move them.</p>
+      <div class="segmented">
+        <button (click)="undo()" [disabled]="!canUndo()" title="Undo (Ctrl+Z)">↶ Undo</button>
+        <button (click)="undo(true)" [disabled]="!canRedo()" title="Redo (Ctrl+Y)">↷ Redo</button>
+      </div>
+      <div class="segmented" style="margin-top: 6px">
+        <button (click)="clearWalls()">Clear walls</button>
+        <button (click)="clearWeights()">Clear weights</button>
+      </div>
+    </app-section>
+  }
 
   <app-section title="Maze">
     <select (change)="maze.set(+$any($event.target).value)" aria-label="Maze">
@@ -129,76 +165,166 @@
       <li><i [style.background]="'#e69646'"></i>frontier (goal side)</li>
       <li><i [style.background]="'#af5f3c'"></i>visited (goal side)</li>
       <li><i [style.background]="'#7d87af'"></i>scanned (JPS)</li>
+      @if (algorithm().dynamic && view() === 'animation') {
+        <li><i [style.outline]="'2px solid #50d26e'"></i>g &gt; rhs (frame)</li>
+        <li><i [style.outline]="'2px solid #eb5a50'"></i>g &lt; rhs (frame)</li>
+      }
+      @if (algorithm().walks && view() === 'animation') {
+        <li><i [style.background]="'#be6eeb'"></i>agent, walked</li>
+      }
       <li><i [style.background]="'#fad750'"></i>path</li>
       <li><i [style.background]="'#966937'"></i>heavy cell</li>
       <li><i [style.background]="'#0e0f13'" style="outline: 1px solid #444"></i>wall</li>
     </ul>
   </app-section>
 
-  <app-section title="Keys">
-    <dl class="keys">
-      <dt>Space</dt>
-      <dd>play / pause</dd>
-      <dt>← →</dt>
-      <dd>step back / forward</dd>
-      <dt>Shift+← →</dt>
-      <dd>a whole {{ unit() || 'step' }}</dd>
-      <dt>W E H S G</dt>
-      <dd>wall, erase, weight, start, goal</dd>
-      <dt>1 – 9</dt>
-      <dd>weight brush</dd>
-      <dt>M / D</dt>
-      <dd>new maze / diagonal</dd>
-      <dt>Ctrl+Z / Y</dt>
-      <dd>undo / redo</dd>
-    </dl>
-  </app-section>
+  @if (view() === 'race') {
+    <app-section title="Keys">
+      <dl class="keys">
+        <dt>Space</dt>
+        <dd>play / pause</dd>
+        <dt>← →</dt>
+        <dd>one operation (Shift: 10)</dd>
+        <dt>Home / End</dt>
+        <dd>start / finish</dd>
+        <dt>+ / -</dt>
+        <dd>faster / slower</dd>
+        <dt>M / D</dt>
+        <dd>new maze / diagonal</dd>
+      </dl>
+    </app-section>
+  } @else {
+    <app-section title="Keys">
+      <dl class="keys">
+        <dt>Space</dt>
+        <dd>play / pause</dd>
+        <dt>← →</dt>
+        <dd>step back / forward</dd>
+        <dt>Shift+← →</dt>
+        <dd>a whole {{ unit() || 'step' }}</dd>
+        <dt>W E H S G</dt>
+        <dd>wall, erase, weight, start, goal</dd>
+        <dt>1 – 9</dt>
+        <dd>weight brush</dd>
+        <dt>M / D</dt>
+        <dd>new maze / diagonal</dd>
+        <dt>Ctrl+Z / Y</dt>
+        <dd>undo / redo</dd>
+      </dl>
+    </app-section>
+  }
 </aside>
 
 <main class="stage">
-  <div class="caption"><app-caption [parts]="caption()" /></div>
-  <app-stage-canvas
-    #stage
-    class="canvas editable"
-    [draw]="drawFn"
-    [ctrl]="ctrl"
-    (pointerdown)="pointerDown($event)"
-    (pointermove)="pointerMove($event)"
-    (pointerup)="pointerUp()"
-    (pointercancel)="pointerUp()"
-    (pointerleave)="pointerLeave()"
-    (contextmenu)="$event.preventDefault()"
-  />
-  <div class="status">{{ hoverText() }}</div>
-  <app-playback-bar [ctrl]="ctrl" [unit]="unit()" />
+  @if (view() === 'race') {
+    <div class="caption"><app-caption [parts]="raceModel.caption()" /></div>
+    <app-stage-canvas #raceStage class="canvas" [draw]="raceDraw" [ctrl]="raceModel.ctrl" />
+    <app-race-bar [ctrl]="$any(raceModel.ctrl)" />
+  } @else {
+    <div class="caption"><app-caption [parts]="caption()" /></div>
+    <app-stage-canvas
+      #stage
+      class="canvas editable"
+      [draw]="drawFn"
+      [ctrl]="ctrl"
+      (pointerdown)="pointerDown($event)"
+      (pointermove)="pointerMove($event)"
+      (pointerup)="pointerUp()"
+      (pointercancel)="pointerUp()"
+      (pointerleave)="pointerLeave()"
+      (contextmenu)="$event.preventDefault()"
+    />
+    <div class="status">{{ hoverText() }}</div>
+    <app-playback-bar [ctrl]="ctrl" [unit]="unit()" />
+  }
 </main>
 
-<aside class="info">
-  <h2>{{ algorithm().name }}</h2>
-  <span class="chip">{{ algorithm().family }}</span>
-  <p class="description">{{ algorithm().description }}</p>
+@if (view() === 'race') {
+  <aside class="info">
+    <h2>Race</h2>
+    <span class="chip">Grid</span>
+    <p class="description">
+      The searches run on the same grid. One tick is one cell operation for each of them: reaching a
+      cell, visiting it, or scanning past it (jump point search). Marking the found path is free. So
+      the search that touches the fewest cells finishes first.
+    </p>
+    <p class="description">
+      Finishing first is not everything: the Path column shows whether the path is also the
+      cheapest. Greedy best-first is fast but often takes a detour; DFS wanders.
+    </p>
+    <app-section title="Standings">
+      <table class="standings">
+        <thead>
+          <tr>
+            <th></th>
+            <th>Search</th>
+            <th>Path</th>
+            <th class="num">Ops</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of raceModel.standings(); track row.name) {
+            <tr>
+              <td [class.gold]="row.gold">{{ row.place }}</td>
+              <td [class.gold]="row.gold">{{ row.name }}</td>
+              <td
+                [style.color]="row.cheapest ? '#73cc80' : null"
+                [title]="row.cheapest ? 'The cheapest path among the racers' : ''"
+              >
+                {{ row.path }}
+              </td>
+              <td class="num" [class.limit]="row.limit">{{ row.limit ? 'limit' : row.ops }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+      <p class="hint">
+        Ops = cell operations to finish. Green path = the cheapest among the racers.
+      </p>
+    </app-section>
+    <app-section title="Export">
+      <app-export-panel
+        [stage]="raceStage()!"
+        [stepLog]="stepLog"
+        name="grid-race"
+        [link]="link"
+        [showStepLog]="false"
+      />
+    </app-section>
+  </aside>
+} @else {
+  <aside class="info">
+    <h2>{{ algorithm().name }}</h2>
+    <span class="chip">{{ algorithm().family }}</span>
+    <p class="description">{{ algorithm().description }}</p>
 
-  <app-section title="Properties"><app-stats [items]="properties()" /></app-section>
-  <app-section title="Counters"><app-stats [items]="counters()" /></app-section>
-  <app-section title="Quiz"><app-quiz [ctrl]="ctrl" /></app-section>
-  <app-section title="Current step"
-    ><div class="step-card"><app-caption [parts]="caption()" /></div
-  ></app-section>
-  @if (algorithm().calls?.length) {
-    <app-section title="Call stack"
-      ><app-call-stack [rows]="callRows()" (hover)="hoveredFrame.set($event)"
-    /></app-section>
-  }
-  <app-section title="Pseudocode">
-    <app-pseudocode
-      [lines]="algorithm().pseudocode"
-      [current]="currentLine()"
-      [breakpoints]="ctrl.breakpoints()"
-      (toggle)="ctrl.toggleBreakpoint($event)"
-      (clear)="ctrl.clearBreakpoints()"
-    />
-  </app-section>
-  <app-section title="Export">
-    <app-export-panel [stage]="stage" [stepLog]="stepLog" [name]="algorithm().id" />
-  </app-section>
-</aside>
+    <app-section title="Properties"><app-stats [items]="properties()" /></app-section>
+    <app-section title="Counters"><app-stats [items]="counters()" /></app-section>
+    <app-section title="Quiz"><app-quiz [ctrl]="ctrl" /></app-section>
+    <app-section title="Current step"
+      ><div class="step-card"><app-caption [parts]="caption()" /></div
+    ></app-section>
+    @if (algorithm().calls?.length) {
+      <app-section title="Call stack"
+        ><app-call-stack [rows]="callRows()" (hover)="hoveredFrame.set($event)"
+      /></app-section>
+    }
+    <app-section title="Pseudocode">
+      <app-pseudocode
+        [lines]="algorithm().pseudocode"
+        [current]="currentLine()"
+        [breakpoints]="ctrl.breakpoints()"
+        (toggle)="ctrl.toggleBreakpoint($event)"
+        (clear)="ctrl.clearBreakpoints()"
+      />
+    </app-section>
+    <app-section title="Export">
+      <app-export-panel
+        [stage]="stage()!"
+        [stepLog]="stepLog"
+        [name]="algorithm().id"
+        [link]="link"
+      />
+    </app-section>
+  </aside>
+}

@@ -9,8 +9,10 @@
 #include "core/random.hpp"
 #include "core/sort_state.hpp"
 #include "core/sorts.hpp"
+#include "core/step_clock.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <format>
 #include <memory>
 #include <vector>
@@ -358,6 +360,83 @@ void testGate() {
 	check(run.player.atEnd() && !run.player.waitingAtGate(), "without a gate the run ends");
 }
 
+// The step clock: single steps animate over a fraction of a second, jumps and fast playback do not
+void testStepClock() {
+	Run run("bubble", makeData(20, Distribution::Random, 3));
+	Player<SortState>& player = run.player;
+	StepClock clock;
+	auto observe = [&] { clock.observe(player.cursor(), player.jumps(), player.playing(), player.speed()); };
+	auto frame = [&](double seconds) {
+		clock.tick(seconds);
+		observe();
+	};
+	frame(1.0 / 60);
+	check(clock.progress() == 1.0, "a loaded run is at rest");
+	std::size_t epoch = clock.epoch();
+
+	player.stepForward();
+	frame(1.0 / 60);
+	check(clock.progress() == 0.0 && clock.forward() && clock.epoch() == epoch,
+	      "a step by hand starts an animation");
+	frame(StepClock::MAX_DURATION / 2);
+	check(clock.progress() > 0.3 && clock.progress() < 0.9, "half-way after half the time");
+	frame(1.0);
+	check(clock.progress() == 1.0 && !clock.animating(), "and at rest afterwards");
+	check(clock.strength() == 1.0, "steps by hand have full strength");
+
+	player.stepBack();
+	frame(1.0 / 60);
+	check(clock.animating() && !clock.forward(), "a step back animates backwards");
+
+	player.seek(10);
+	observe();
+	check(!clock.animating() && clock.epoch() == epoch + 1, "a seek lands at once and starts a new epoch");
+	player.seek(11);
+	observe();
+	check(!clock.animating(), "even a seek of one step (the slider)");
+
+	player.stepForward();
+	player.stepForward();
+	observe();
+	check(!clock.animating(), "two steps in one frame land at once");
+
+	player.setSpeed(10);
+	player.play();
+	player.update(0.1);
+	frame(1.0 / 60);
+	check(clock.animating() && std::abs(clock.duration() - 0.1) < 1e-9, "playing: a step lasts 1 / speed");
+	player.setSpeed(45);
+	player.update(1.5 / 45);
+	frame(1.0 / 60);
+	check(clock.animating() && clock.strength() > 0.0 && clock.strength() < 1.0,
+	      "faster playback animates more faintly");
+	player.setSpeed(200);
+	player.update(1.5 / 200);
+	frame(1.0 / 60);
+	check(!clock.animating() && clock.strength() == 0.0, "fast playback does not animate");
+	player.pause();
+
+	clock.setEnabled(false);
+	player.stepForward();
+	frame(1.0 / 60);
+	check(!clock.animating() && clock.strength() == 0.0, "smooth motion off: nothing animates");
+	clock.setEnabled(true);
+
+	double live = clock.liveTime();
+	check(clock.liveliness() == 1.0, "idle effects run after a change");
+	frame(StepClock::LIVE_SECONDS + 1.0);
+	check(clock.liveliness() == 0.0 && clock.liveTime() < clock.time() && clock.liveTime() > live,
+	      "and settle a while later");
+
+	clock.hold(0.4);
+	player.seek(3);
+	frame(1.0);
+	check(clock.progress() == 0.4 && clock.forward() && clock.holding(),
+	      "a held clock stays where it was put");
+	clock.hold(-1);
+	check(!clock.holding() && clock.progress() == 1.0, "and runs again when let go");
+}
+
 int main() {
 	testLazyPulling();
 	testSteppingAndSeeking();
@@ -369,5 +448,6 @@ int main() {
 	testStepUnitsDeclared();
 	testKeyframes();
 	testGate();
+	testStepClock();
 	return test::report("player_test");
 }

@@ -4,12 +4,15 @@
 #include "check.hpp"
 #include "core/graph_algorithms.hpp"
 #include "core/paths.hpp"
+#include "core/settings.hpp"
 #include "core/sorts.hpp"
 #include "gui/graph_mode.hpp"
 #include "gui/grid_mode.hpp"
 #include "gui/sort_mode.hpp"
+#include "gui/sound.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <format>
 #include <string>
 #include <string_view>
@@ -90,6 +93,66 @@ void testGraphCaptions() {
 	}
 }
 
+// The generic events (a node joins a group, an edge gets the Tree mark, ...) are worded per algorithm
+void testGraphWording() {
+	GraphMode graphMode;
+	Mode& mode = graphMode;
+	// The preset first: selecting an algorithm may switch Directed (as from the command line)
+	auto log = [&](std::string_view id, int preset) {
+		check(mode.selectPreset(preset) && mode.selectAlgorithm(id), std::format("graph: {} selectable", id));
+		return mode.stepLog(1'000'000);
+	};
+	auto has = [](const std::string& text, std::string_view id,
+	              std::initializer_list<std::string_view> words) {
+		for (std::string_view word : words) {
+			check(text.contains(word), std::format("graph {}: says \"{}\"", id, word));
+		}
+	};
+	auto hasNot = [](const std::string& text, std::string_view id, std::string_view words) {
+		check(!text.contains(words), std::format("graph {}: does not say \"{}\"", id, words));
+	};
+	constexpr int RANDOM = 0;
+	constexpr int BIPARTITE = 7;
+	constexpr int EULER = 8;
+	check(presetName(ALL_PRESETS[EULER]).starts_with("Euler"), "graph: the Euler preset is the last one");
+
+	std::string text = log("kosaraju", RANDOM);
+	has(text, "kosaraju", {"belongs to component 1", "backwards"});
+	hasNot(text, "kosaraju", "joins the component of");
+	text = log("articulation", RANDOM);
+	has(text, "articulation", {"Go down edge", "bridge"});
+	hasNot(text, "articulation", "joins the tree");
+	hasNot(text, "articulation", "Path goes through");
+	text = log("hierholzer", EULER);
+	has(text, "hierholzer", {"Walk along edge", "goes into the tour", "Euler circuit:"});
+	text = log("hierholzer", RANDOM);
+	has(text, "hierholzer", {"has an odd degree"});
+	text = log("greedy_colouring", RANDOM);
+	has(text, "greedy_colouring", {"gets colour 1", "gets colour 2", "Done with edge"});
+	hasNot(text, "greedy_colouring", "is released");
+	has(log("dsatur", RANDOM), "dsatur", {"gets colour 1"});
+	text = log("bipartite", RANDOM);
+	has(text, "bipartite", {"goes on side 1", "goes on side 2", "is on the odd cycle", "Not bipartite"});
+	hasNot(text, "bipartite", "Path goes through");
+	hasNot(log("bipartite", BIPARTITE), "bipartite", "odd cycle");
+	has(log("tsp_2opt", RANDOM), "tsp_2opt", {"is on the tour"});
+	has(log("tsp_nearest", RANDOM), "tsp_nearest", {"is on the tour"});
+
+	// Directed and undirected algorithms switch the Directed setting (the graph stays)
+	Settings settings;
+	check(mode.selectPreset(RANDOM) && mode.selectAlgorithm("dinic"), "graph: Dinic");
+	mode.saveSettings(settings);
+	check(settings.getBool("graph.directed", false), "graph: Dinic switches Directed on");
+	text = mode.stepLog(1'000'000);
+	has(text, "dinic", {"is on the source side"});
+	check(mode.selectAlgorithm("hopcroft_karp"), "graph: Hopcroft-Karp");
+	mode.saveSettings(settings);
+	check(!settings.getBool("graph.directed", true), "graph: Hopcroft-Karp switches Directed off");
+	check(mode.selectAlgorithm("dijkstra"), "graph: Dijkstra");
+	mode.saveSettings(settings);
+	check(!settings.getBool("graph.directed", true), "graph: a path search leaves Directed as it is");
+}
+
 void testOptions() {
 	// Through the Mode interface, as the app uses them
 	GraphMode graphMode;
@@ -140,13 +203,83 @@ void testQuizAndStepLog() {
 	check(grid.exportName() == "bfs", "export name: the algorithm id");
 }
 
+// The sorting tab's sound: pitch, tone length, which events sound, the throttle and the finish sweep
+// (the same cases as web/src/app/sorting/sound.spec.ts)
+void testSound() {
+	auto near = [](double a, double b) { return std::abs(a - b) < 1e-6; };
+	check(near(sound::pitch(0.0), 120.0) && near(sound::pitch(1.0), 1200.0), "sound: pitch range");
+	check(std::abs(sound::pitch(0.5) - 379.4733) < 1e-3, "sound: log scale (middle = geometric mean)");
+	check(near(sound::pitch(-1.0), 120.0) && near(sound::pitch(2.0), 1200.0), "sound: pitch clamped");
+	check(near(sound::toneSeconds(4), 0.1) && near(sound::toneSeconds(20), 0.05) &&
+	          near(sound::toneSeconds(1000), 0.03),
+	      "sound: tones get shorter at fast playback");
+	check(near(sound::envelope(0.0, 0.1), 0.0) && near(sound::envelope(sound::ATTACK, 0.1), 1.0) &&
+	          near(sound::envelope(0.1, 0.1), 0.0) && sound::envelope(0.05, 0.1) < 1.0,
+	      "sound: envelope fades in and out");
+
+	SortState state = SortState::initial({10, 20, 30});
+	Event compare{.type = EventType::Compare, .a = 1, .b = 2};
+	Event set{.type = EventType::Set, .a = 0, .value = 30};
+	Event count{.type = EventType::CountSet, .a = 3, .value = 1};
+	Event marker{.type = EventType::MarkSorted, .a = 2};
+	check(near(sound::toneFraction(compare, state, 10, 30).value_or(-1), 0.5), "sound: compare -> its value");
+	check(near(sound::toneFraction(set, state, 10, 30).value_or(-1), 1.0),
+	      "sound: write -> the value written");
+	check(near(sound::toneFraction(count, state, 10, 30).value_or(-1),
+	           3.0 / static_cast<double>(state.counts.size() - 1)),
+	      "sound: count -> the key");
+	check(!sound::toneFraction(marker, state, 10, 30), "sound: markers are silent");
+	check(near(sound::toneFraction(compare, state, 5, 5).value_or(-1), 0.5), "sound: equal values -> middle");
+	std::vector<Event> applied{compare, set, marker};
+	check(near(sound::newestTone(applied, state, 10, 30).value_or(-1), 1.0), "sound: the newest tone wins");
+	check(!sound::newestTone(std::span(applied).subspan(2), state, 10, 30), "sound: no tone among markers");
+
+	check(sound::audibleAdvance(5, 6, false, 4, 1.0 / 60), "sound: a step by hand");
+	check(!sound::audibleAdvance(5, 9, false, 4, 1.0 / 60), "sound: a jump by hand is silent");
+	check(!sound::audibleAdvance(6, 5, true, 4, 1.0 / 60), "sound: stepping back is silent");
+	check(!sound::audibleAdvance(5, 5, true, 4, 1.0 / 60), "sound: no step, no tone");
+	check(sound::audibleAdvance(0, 12, true, 600, 1.0 / 60), "sound: fast playback");
+	check(!sound::audibleAdvance(0, 100, true, 600, 1.0 / 60), "sound: seeking while playing is silent");
+
+	sound::Throttle throttle;
+	int admitted = 0;
+	for (int frame = 0; frame < 600; frame++) {
+		admitted += throttle.admit(frame / 60.0) ? 1 : 0;
+	}
+	check(admitted >= 420 && admitted <= 460,
+	      std::format("sound: about 45 tones/s at 60 frames/s ({})", admitted / 10));
+
+	std::vector<int> sorted(100);
+	for (int i = 0; i < 100; i++) {
+		sorted[static_cast<size_t>(i)] = i;
+	}
+	std::vector<double> sweep = sound::sweep(sorted, 0, 99);
+	check(sweep.size() == sound::SWEEP_TONES && near(sweep.front(), 0.0) && near(sweep.back(), 1.0) &&
+	          std::ranges::is_sorted(sweep),
+	      "sound: the finish sweep rises over the sorted values");
+	check(sound::sweep(std::vector<int>{1, 2, 3}, 1, 3).size() == 3, "sound: short arrays: one tone each");
+
+	// Opens the audio device (or finds none, as on a headless CI machine): never fails, at most silent
+	ToneSynth synth;
+	synth.play(440.0, 0.03, 1);
+	synth.play(sound::pitch(0.2), 0.03, 1);
+	check(true, "sound: the synthesizer plays or stays silent");
+
+	SortMode mode;
+	check(mode.setOption("sound", "on") && mode.setOption("sound", "off"), "sort: sound on and off");
+	check(!mode.setOption("sound", "loud"), "sort: sound takes on or off");
+	check(mode.setOption("quiz", "on"), "sort: the other options still work");
+}
+
 } // namespace
 
 int main() {
 	testSortCaptions();
 	testGridCaptions();
 	testGraphCaptions();
+	testGraphWording();
 	testOptions();
 	testQuizAndStepLog();
+	testSound();
 	return test::report("gui_logic_test");
 }

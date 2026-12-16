@@ -1,7 +1,12 @@
 import { Routes } from '@angular/router';
+import { Settings } from './shared/settings';
+
+const TABS = ['sorting', 'grid', 'graph'];
+/** The tab from the last visit (the desktop app's app.tab) */
+const lastTab = (): string => TABS[Settings.shared.getInt('app.tab', 0, 0, TABS.length - 1)];
 
 export const routes: Routes = [
-  { path: '', pathMatch: 'full', redirectTo: 'sorting' },
+  { path: '', pathMatch: 'full', redirectTo: lastTab },
   {
     path: 'sorting',
     title: 'Sorting · Algorithm Visualizer',

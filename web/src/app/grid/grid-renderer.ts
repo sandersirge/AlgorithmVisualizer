@@ -77,6 +77,15 @@ export interface GridScene {
   /** Cells on the call stack (IDA*), outermost first */
   callCells: number[];
   hoveredCall: number;
+  /** Draw over what is there (race lanes draw their own background) */
+  keepBackground?: boolean;
+  /**
+   * A dynamic run (LPA*, D* Lite): frame the inconsistent cells (g != rhs), and draw the path from
+   * the Path cells' parents, since repairs change it
+   */
+  dynamic?: boolean;
+  /** D* Lite: the agent (node group 1) and the cells it walked (group 0) */
+  agent?: boolean;
 }
 
 /** Draws a grid and the search on it; keeps per-cell animation state between frames */
@@ -93,7 +102,7 @@ export class GridRenderer {
     const n = grid.nodeCount();
     const L = gridLayout(w, h, grid);
     const gap = L.cell >= 7 ? 1 : 0;
-    ctx.clearRect(0, 0, w, h);
+    if (!s.keepBackground) ctx.clearRect(0, 0, w, h);
 
     // Track mark changes to animate them
     const marks = s.state.marks.length === n ? s.state.marks : new Uint8Array(n);
@@ -223,9 +232,39 @@ export class GridRenderer {
       }
     }
 
-    // The path: a glowing line through the cells marked so far, with marching dashes at the end
+    // Dynamic runs: inconsistent cells (g != rhs, waiting in the queue) get a frame, green where a
+    // cheaper way was found (g > rhs), red where the way got more expensive (g < rhs)
+    if (s.dynamic && L.cell >= 4 && s.state.label.length === n) {
+      ctx.lineWidth = Math.max(1, L.cell * 0.12);
+      for (let c = 0; c < n; c++) {
+        const g = s.state.distance[c];
+        const rhs = s.state.label[c];
+        if (g === rhs || marks[c] !== NodeMark.Frontier) continue;
+        ctx.strokeStyle = g > rhs ? THEME.start : THEME.swap;
+        const inset = ctx.lineWidth / 2;
+        ctx.strokeRect(
+          L.originX + grid.xOf(c) * L.cell + inset,
+          L.originY + grid.yOf(c) * L.cell + inset,
+          L.cell - gap - 2 * inset,
+          L.cell - gap - 2 * inset,
+        );
+      }
+    }
+
+    // The path: a glowing line through the cells marked so far, with marching dashes at the end.
+    // Dynamic runs: each path cell links to its parent (the cell before it, or for D* Lite the next
+    // one towards the goal).
     const shownPath = s.path.filter((c) => marks[c] === NodeMark.Path);
-    if (shownPath.length > 1) {
+    const links: [number, number][] = [];
+    if (s.dynamic) {
+      for (let c = 0; c < n; c++) {
+        const p = s.state.parent[c];
+        if (marks[c] === NodeMark.Path && p >= 0 && marks[p] === NodeMark.Path) links.push([p, c]);
+      }
+    } else {
+      for (let i = 1; i < shownPath.length; i++) links.push([shownPath[i - 1], shownPath[i]]);
+    }
+    if (links.length > 0) {
       ctx.save();
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
@@ -234,11 +273,12 @@ export class GridRenderer {
       ctx.strokeStyle = THEME.path;
       ctx.lineWidth = Math.max(2, L.cell * 0.22);
       ctx.beginPath();
-      shownPath.forEach((c, i) => {
-        const [x, y] = centre(c);
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      });
+      let end = -1;
+      for (const [a, b] of links) {
+        if (a !== end) ctx.moveTo(...centre(a));
+        ctx.lineTo(...centre(b));
+        end = b;
+      }
       ctx.stroke();
       if (s.atEnd) {
         ctx.shadowBlur = 0;
@@ -249,6 +289,30 @@ export class GridRenderer {
         ctx.stroke();
       }
       ctx.restore();
+    }
+
+    // D* Lite: the cells the agent walked (dots) and the agent
+    if (s.agent && s.state.group.length === n) {
+      for (let c = 0; c < n; c++) {
+        const group = s.state.group[c];
+        if (group !== 0 && group !== 1) continue;
+        const [x, y] = centre(c);
+        if (group === 0) {
+          ctx.fillStyle = withAlphaHex(THEME.pivot, 0.85);
+          ctx.beginPath();
+          ctx.arc(x, y, Math.max(1.5, L.cell * 0.16), 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(x, y, Math.max(3, L.cell * 0.42), 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = THEME.pivot;
+          ctx.beginPath();
+          ctx.arc(x, y, Math.max(2, L.cell * 0.34), 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
     }
 
     // The current cell pulses

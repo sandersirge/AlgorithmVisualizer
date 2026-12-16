@@ -40,7 +40,7 @@ namespace {
 std::vector<PathAlgorithm> buildRegistry() {
 	std::vector<PathAlgorithm> all;
 	for (auto&& family : {paths::uninformedSearches(), paths::negativeWeightSearches(),
-	                      paths::informedSearches(), paths::gridSearches()}) {
+	                      paths::informedSearches(), paths::gridSearches(), paths::incrementalSearches()}) {
 		all.insert(all.end(), family.begin(), family.end());
 	}
 	return all;

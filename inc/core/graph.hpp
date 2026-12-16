@@ -85,12 +85,17 @@ enum class GraphPreset {
 	NegativeEdges, // directed, some negative weights but no negative cycle
 	NegativeCycle, // like NegativeEdges plus one cycle of negative total weight
 	TwoParts,      // two separate components
+	FlowNetwork,   // directed, layers from the source (left) to the sink (right), weights = capacities
+	Bipartite,     // undirected, two columns with edges only between them
+	Euler,         // a random closed walk (every edge once): every degree even, or in = out when directed
 };
 
-inline constexpr GraphPreset ALL_PRESETS[] = {GraphPreset::Random,        GraphPreset::Mesh,
-                                              GraphPreset::Dag,           GraphPreset::NegativeEdges,
-                                              GraphPreset::NegativeCycle, GraphPreset::TwoParts};
+inline constexpr GraphPreset ALL_PRESETS[] = {
+    GraphPreset::Random,        GraphPreset::Mesh,          GraphPreset::Dag,
+    GraphPreset::NegativeEdges, GraphPreset::NegativeCycle, GraphPreset::TwoParts,
+    GraphPreset::FlowNetwork,   GraphPreset::Bipartite,     GraphPreset::Euler};
 
 std::string_view presetName(GraphPreset preset);
-// directed is used where the preset does not decide it (Dag and the negative presets are directed)
+// directed is used where the preset does not decide it (Dag, the negative presets and the flow network
+// are directed, Bipartite is undirected)
 Graph makeGraph(GraphPreset preset, int nodes, bool directed, std::uint64_t seed);

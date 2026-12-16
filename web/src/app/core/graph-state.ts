@@ -18,6 +18,7 @@ export enum EdgeMark {
   Candidate, // waiting in a queue (Prim) or being looked at
   Tree, // part of the result
   Rejected, // looked at and dropped
+  Cut, // crosses the minimum cut (maximum flow)
 }
 
 export const INF_DISTANCE = Infinity;
@@ -31,6 +32,7 @@ export interface GraphState {
   label: Float64Array;
   group: Int32Array;
   edgeMarks: Uint8Array;
+  edgeLabel: Float64Array; // NO_LABEL = none
   matrixSize: number;
   matrix: Float64Array;
   next: Int32Array;
@@ -51,6 +53,7 @@ export function initialGraphState(nodes: number, edges = 0, matrix = false): Gra
     label: new Float64Array(nodes).fill(NO_LABEL),
     group: new Int32Array(nodes).fill(-1),
     edgeMarks: new Uint8Array(edges),
+    edgeLabel: new Float64Array(edges).fill(NO_LABEL),
     matrixSize: m,
     matrix: new Float64Array(m * m).fill(INF_DISTANCE),
     next: new Int32Array(m * m).fill(-1),
@@ -72,6 +75,7 @@ export function cloneGraphState(s: GraphState): GraphState {
     label: s.label.slice(),
     group: s.group.slice(),
     edgeMarks: s.edgeMarks.slice(),
+    edgeLabel: s.edgeLabel.slice(),
     matrix: s.matrix.slice(),
     next: s.next.slice(),
     frames: s.frames.map((f) => ({ kind: f.kind, args: [...f.args] as Frame['args'] })),
@@ -115,6 +119,9 @@ export function applyGraph(s: GraphState, e: Event): void {
     case EventType.NodeLabel:
       s.label[i] = e.value;
       break;
+    case EventType.EdgeLabel:
+      s.edgeLabel[i] = e.value;
+      break;
     case EventType.NodeGroup:
       s.group[i] = e.value;
       break;
@@ -151,6 +158,9 @@ export function undoGraph(s: GraphState, e: Event): void {
       break;
     case EventType.NodeLabel:
       s.label[i] = e.old;
+      break;
+    case EventType.EdgeLabel:
+      s.edgeLabel[i] = e.old;
       break;
     case EventType.NodeGroup:
       s.group[i] = e.old;
@@ -216,6 +226,9 @@ export class GraphTracer {
   }
   edgeMarkOf(edge: number): EdgeMark {
     return this.state.edgeMarks[edge];
+  }
+  edgeLabelOf(edge: number): number {
+    return this.state.edgeLabel[edge];
   }
   matrixAt(row: number, column: number): number {
     return matrixAt(this.state, row, column);
@@ -292,6 +305,19 @@ export class GraphTracer {
   label(node: number, value: number, line: number): Event {
     return this.record(
       event({ type: EventType.NodeLabel, line, a: node, value, old: this.state.label[node] }),
+    );
+  }
+
+  /** The number shown on an edge (the flow through it) */
+  edgeLabel(edge: number, value: number, line: number): Event {
+    return this.record(
+      event({
+        type: EventType.EdgeLabel,
+        line,
+        a: edge,
+        value,
+        old: this.state.edgeLabel[edge],
+      }),
     );
   }
 

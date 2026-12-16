@@ -18,5 +18,6 @@ std::vector<PathAlgorithm> uninformedSearches();     // BFS, DFS, bidirectional 
 std::vector<PathAlgorithm> informedSearches();       // greedy best-first, A*, IDA*
 std::vector<PathAlgorithm> gridSearches();           // jump point search
 std::vector<PathAlgorithm> negativeWeightSearches(); // Bellman-Ford
+std::vector<PathAlgorithm> incrementalSearches();    // LPA*, D* Lite
 
 } // namespace paths

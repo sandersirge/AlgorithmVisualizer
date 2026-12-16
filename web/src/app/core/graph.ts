@@ -234,6 +234,9 @@ export enum GraphPreset {
   NegativeEdges, // directed, some negative weights but no negative cycle
   NegativeCycle, // like NegativeEdges plus one cycle of negative total weight
   TwoParts, // two separate components
+  FlowNetwork, // directed, layers from the source (left) to the sink (right), weights = capacities
+  Bipartite, // undirected, two columns with edges only between them
+  Euler, // a random closed walk (every edge once): every degree even, or in = out when directed
 }
 
 export const ALL_PRESETS: readonly GraphPreset[] = [
@@ -243,6 +246,9 @@ export const ALL_PRESETS: readonly GraphPreset[] = [
   GraphPreset.NegativeEdges,
   GraphPreset.NegativeCycle,
   GraphPreset.TwoParts,
+  GraphPreset.FlowNetwork,
+  GraphPreset.Bipartite,
+  GraphPreset.Euler,
 ];
 
 export function presetName(preset: GraphPreset): string {
@@ -259,6 +265,12 @@ export function presetName(preset: GraphPreset): string {
       return 'Negative cycle';
     case GraphPreset.TwoParts:
       return 'Two components';
+    case GraphPreset.FlowNetwork:
+      return 'Flow network (source to sink)';
+    case GraphPreset.Bipartite:
+      return 'Bipartite (two columns)';
+    case GraphPreset.Euler:
+      return 'Euler (a closed walk)';
   }
   return '?';
 }
@@ -364,11 +376,77 @@ function setEnds(g: Graph): void {
   g.setGoal(right);
 }
 
+function joined(g: Graph, a: number, b: number): boolean {
+  return g.findEdge(a, b) >= 0 || g.findEdge(b, a) >= 0;
+}
+
+/**
+ * A random walk from node 0 that never uses a pair of nodes twice, closed back at node 0: every edge
+ * once, so it is an Euler circuit. Each hop goes to one of the four nearest nodes it may still use,
+ * preferring one the walk has not been to.
+ */
+function closedWalk(g: Graph, rng: Rng): void {
+  const n = g.nodeCount();
+  const visited = new Array<boolean>(n).fill(false);
+  visited[0] = true;
+  let unvisited = n - 1;
+  const walk = [0];
+  for (let step = 0; step < 3 * n && (step < n + Math.trunc(n / 2) || unvisited > 0); step++) {
+    const at = walk[walk.length - 1];
+    const candidates = range(0, n).filter((w) => w !== at && !joined(g, at, w));
+    if (candidates.length === 0) break;
+    candidates.sort((p, q) => g.length(at, p) - g.length(at, q));
+    const nearest = Math.min(4, candidates.length);
+    const fresh = candidates.slice(0, nearest).filter((w) => !visited[w]);
+    const w =
+      fresh.length === 0
+        ? candidates[rng.uniform(0, nearest - 1)]
+        : fresh[rng.uniform(0, fresh.length - 1)];
+    g.addEdge(at, w, lengthWeight(g, at, w));
+    if (!visited[w]) unvisited--;
+    visited[w] = true;
+    walk.push(w);
+  }
+  // Back to node 0: directly, or through one more node, or else without the last hop and again
+  while (walk.length > 1 && walk[walk.length - 1] !== 0) {
+    const at = walk[walk.length - 1];
+    if (!joined(g, at, 0)) {
+      g.addEdge(at, 0, lengthWeight(g, at, 0));
+      walk.push(0);
+      continue;
+    }
+    let via = -1;
+    for (let w = 1; w < n; w++) {
+      if (
+        w !== at &&
+        !joined(g, at, w) &&
+        !joined(g, w, 0) &&
+        (via < 0 || g.length(at, w) + g.length(w, 0) < g.length(at, via) + g.length(via, 0))
+      ) {
+        via = w;
+      }
+    }
+    if (via >= 0) {
+      g.addEdge(at, via, lengthWeight(g, at, via));
+      g.addEdge(via, 0, lengthWeight(g, via, 0));
+      walk.push(via, 0);
+      continue;
+    }
+    g.removeEdge(g.edgeCount() - 1);
+    walk.pop();
+  }
+  // Two nodes: no closed walk, one edge (an Euler path)
+  if (g.edgeCount() === 0 && n >= 2) g.addEdge(0, 1, lengthWeight(g, 0, 1));
+}
+
 function range(from: number, count: number): number[] {
   return Array.from({ length: Math.max(0, count) }, (_, i) => from + i);
 }
 
-/** directed is used where the preset does not decide it (Dag and the negative presets are directed) */
+/**
+ * directed is used where the preset does not decide it (Dag, the negative presets and the flow
+ * network are directed, Bipartite is undirected)
+ */
 export function makeGraph(
   preset: GraphPreset,
   nodes: number,
@@ -485,6 +563,92 @@ export function makeGraph(
       if (directed) orient(g, rng);
       break;
     }
+    case GraphPreset.FlowNetwork: {
+      // The source (node 0) on the left, the sink (the last node) on the right, layers in between
+      g.setDirected(true);
+      const middle = nodes - 2;
+      const layers = middle === 0 ? 0 : Math.max(1, Math.round(Math.sqrt(middle * 0.8)));
+      g.addNode(f(0.04), f(0.5));
+      const layerOf = [-1];
+      for (let i = 0; i < middle; i++) {
+        const layer = Math.trunc((i * layers) / middle);
+        const inLayer = layerOf.filter((l) => l === layer).length;
+        const layerSize =
+          Math.trunc((middle * (layer + 1) + layers - 1) / layers) -
+          Math.trunc((middle * layer + layers - 1) / layers);
+        const x = f(f(0.04) + f(f(f(0.92) * f(layer + 1)) / f(layers + 1)));
+        const y = f(f(0.08) + f(f(f(0.84) * f(inLayer + 0.5)) / Math.max(1, layerSize)));
+        const dx = uniformFloat(rng, f(-0.025), f(0.025));
+        const dy = uniformFloat(rng, f(-0.03), f(0.03));
+        g.addNode(f(x + dx), f(y + dy));
+        layerOf.push(layer);
+      }
+      const sink = nodes - 1;
+      g.addNode(f(0.96), f(0.5));
+      layerOf.push(layers);
+      const inLayer = (layer: number): number[] =>
+        range(1, middle).filter((v) => layerOf[v] === layer);
+      const capacity = (): number => rng.uniform(2, 9);
+      // Every middle node gets one or two edges from the layer before (the source before layer 0)
+      for (let v = 1; v <= middle; v++) {
+        const layer = layerOf[v];
+        if (layer === 0) {
+          g.addEdge(0, v, capacity());
+          continue;
+        }
+        const earlier = inLayer(layer - 1);
+        rng.shuffle(earlier);
+        const count = Math.min(earlier.length, rng.uniform(1, 2));
+        for (let k = 0; k < count; k++) g.addEdge(earlier[k], v, capacity());
+      }
+      // Every middle node gets an edge onwards: the last layer to the sink, the others to a random
+      // node of the next layer when they have none yet
+      for (let u = 1; u <= middle; u++) {
+        const layer = layerOf[u];
+        if (layer === layers - 1) {
+          g.addEdge(u, sink, capacity());
+          continue;
+        }
+        if (!g.edges().some((e) => e.from === u)) {
+          const next = inLayer(layer + 1);
+          const pick = rng.uniform(0, next.length - 1);
+          g.addEdge(u, next[pick], capacity());
+        }
+      }
+      // Some edges inside a layer, downwards, so paths can cross over
+      for (let u = 1; u < middle; u++) {
+        if (layerOf[u] === layerOf[u + 1] && rng.chance(0.3)) g.addEdge(u, u + 1, capacity());
+      }
+      if (middle === 0) g.addEdge(0, sink, capacity());
+      break;
+    }
+    case GraphPreset.Bipartite: {
+      // The left column first (nodes 0 .. left - 1), then the right one; every left node gets one to
+      // three edges to the right
+      const left = Math.trunc((nodes + 1) / 2);
+      const right = nodes - left;
+      for (let side = 0; side < 2; side++) {
+        const count = side === 0 ? left : right;
+        for (let i = 0; i < count; i++) {
+          const x = f(side === 0 ? 0.2 : 0.8);
+          const y = f(f(0.08) + f(f(f(0.84) * f(i + 0.5)) / count));
+          const dx = uniformFloat(rng, f(-0.03), f(0.03));
+          g.addNode(f(x + dx), y);
+        }
+      }
+      for (let u = 0; u < left; u++) {
+        const others = range(left, right);
+        rng.shuffle(others);
+        const count = Math.min(right, rng.uniform(1, 3));
+        for (let k = 0; k < count; k++) g.addEdge(u, others[k], 1);
+      }
+      break;
+    }
+    case GraphPreset.Euler:
+      g.setDirected(directed);
+      placeNodes(g, nodes, rng, f(0.05), f(0.95));
+      closedWalk(g, rng);
+      break;
   }
   setEnds(g);
   return g;

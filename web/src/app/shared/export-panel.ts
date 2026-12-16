@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, OnDestroy, input, signal } from '@angular/core';
+import { GifWriter } from '../core/gif-writer';
 import { StageCanvas } from './stage-canvas';
 
 /**
@@ -10,10 +11,20 @@ import { StageCanvas } from './stage-canvas';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="buttons">
-      <button (click)="saveLog()" title="Every step of the run in words, as a text file">
-        Step log
-      </button>
+      @if (showStepLog()) {
+        <button (click)="saveLog()" title="Every step of the run in words, as a text file">
+          Step log
+        </button>
+      }
       <button (click)="savePicture()" title="A PNG of the drawing">Picture</button>
+      @if (link()) {
+        <button
+          (click)="copyLink()"
+          title="An address that opens this tab with the same algorithm, input and step"
+        >
+          🔗 Copy link
+        </button>
+      }
       @if (recording()) {
         <button class="stop" (click)="stopRecording()">■ Stop ({{ seconds() }} s)</button>
       } @else {
@@ -23,6 +34,17 @@ import { StageCanvas } from './stage-canvas';
           title="Records the drawing while you play, step or edit"
         >
           ● Record video
+        </button>
+      }
+      @if (gifRecording()) {
+        <button class="stop" (click)="stopGif()">■ Stop GIF ({{ gifFrames() }})</button>
+      } @else {
+        <button
+          (click)="startGif()"
+          [disabled]="recording()"
+          title="An animated GIF of the drawing while you play, step or edit (10 frames a second, up to a minute)"
+        >
+          ● Record GIF
         </button>
       }
     </div>
@@ -56,11 +78,19 @@ export class ExportPanel implements OnDestroy {
   readonly stage = input.required<StageCanvas>();
   readonly stepLog = input.required<() => string>();
   readonly name = input.required<string>();
+  /** Makes the address of the current view (empty: no link button) */
+  readonly link = input<(() => string) | null>(null);
+  /** False for views without a single run (a race, the benchmark): no step log button */
+  readonly showStepLog = input(true);
 
   protected readonly recording = signal(false);
   protected readonly seconds = signal(0);
   protected readonly message = signal('');
   protected readonly canRecord = typeof MediaRecorder !== 'undefined';
+  protected readonly gifRecording = signal(false);
+  protected readonly gifFrames = signal(0);
+  private gif: GifWriter | null = null;
+  private gifTimer = 0;
   private recorder: MediaRecorder | null = null;
   private timer = 0;
 
@@ -68,6 +98,14 @@ export class ExportPanel implements OnDestroy {
     const log = this.stepLog()();
     download(new Blob([log], { type: 'text/plain' }), `${this.fileName()}.txt`);
     this.message.set(`Saved the step log (${log.split('\n').length - 2} steps).`);
+  }
+
+  protected copyLink(): void {
+    const url = this.link()?.() ?? '';
+    navigator.clipboard?.writeText(url).then(
+      () => this.message.set('Copied a link to this view.'),
+      () => this.message.set(url),
+    );
   }
 
   protected savePicture(): void {
@@ -112,8 +150,50 @@ export class ExportPanel implements OnDestroy {
     clearInterval(this.timer);
   }
 
+  /** Like the desktop app's GIF recording: the drawing every 100 ms, scaled to at most 720 px wide */
+  protected startGif(): void {
+    const source = this.stage().element;
+    const scale = Math.min(1, MAX_GIF_WIDTH / source.width);
+    const width = Math.max(1, Math.round(source.width * scale));
+    const height = Math.max(1, Math.round(source.height * scale));
+    const frame = document.createElement('canvas');
+    frame.width = width;
+    frame.height = height;
+    const ctx = frame.getContext('2d', { willReadFrequently: true })!;
+    const writer = new GifWriter(width, height);
+    this.gif = writer;
+    this.gifRecording.set(true);
+    this.gifFrames.set(0);
+    this.message.set('');
+    const capture = (): void => {
+      // The page background behind the (transparent) drawing
+      ctx.fillStyle = GIF_BACKGROUND;
+      ctx.fillRect(0, 0, width, height);
+      ctx.drawImage(source, 0, 0, width, height);
+      writer.addFrame(ctx.getImageData(0, 0, width, height).data, 10);
+      this.gifFrames.set(writer.frames);
+      if (writer.frames >= MAX_GIF_FRAMES) this.stopGif();
+    };
+    capture();
+    this.gifTimer = window.setInterval(capture, 100);
+  }
+
+  protected stopGif(): void {
+    clearInterval(this.gifTimer);
+    const writer = this.gif;
+    this.gif = null;
+    this.gifRecording.set(false);
+    if (!writer) return;
+    const bytes = writer.finish();
+    download(new Blob([bytes as BlobPart], { type: 'image/gif' }), `${this.fileName()}.gif`);
+    this.message.set(
+      `Saved a GIF of ${writer.frames} frames (${Math.round(bytes.length / 1024)} KB).`,
+    );
+  }
+
   ngOnDestroy(): void {
     if (this.recording()) this.stopRecording();
+    if (this.gifRecording()) this.stopGif();
   }
 
   private fileName(): string {
@@ -121,6 +201,10 @@ export class ExportPanel implements OnDestroy {
     return `algoviz-${this.name()}-${stamp}`;
   }
 }
+
+const MAX_GIF_WIDTH = 720;
+const MAX_GIF_FRAMES = 600;
+const GIF_BACKGROUND = '#20232b';
 
 function download(blob: Blob, name: string): void {
   const url = URL.createObjectURL(blob);

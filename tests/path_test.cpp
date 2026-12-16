@@ -1,6 +1,7 @@
 // Path searches on random grids: they find a path exactly when one exists, the path is valid,
 // the optimal ones match a reference Dijkstra / BFS, and the recorded steps replay and undo.
-// Also: the maze generators give connected mazes.
+// Also: the maze generators give connected mazes, and the dynamic searches (LPA*, D* Lite) repair
+// their path when costs change during the run.
 #include "call_check.hpp"
 #include "check.hpp"
 #include "core/grid.hpp"
@@ -8,11 +9,13 @@
 #include "core/random.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <deque>
 #include <format>
 #include <functional>
 #include <queue>
 #include <string>
+#include <tuple>
 #include <vector>
 
 using test::check;
@@ -231,11 +234,204 @@ void testMazes() {
 	}
 }
 
+// Runs a dynamic search on its own copy of the grid with cost changes during the run. Whenever it
+// shows a path (or finds none) the distances must equal a fresh Dijkstra on the grid as changed so
+// far: from the start (LPA*) or from the agent (D* Lite). Returns the events.
+std::vector<Event> runWithChanges(const PathAlgorithm& algorithm, const Grid& base,
+                                  const std::vector<CostChange>& changes, GraphTracer& tracer, Grid& grid,
+                                  const std::string& name) {
+	grid = base;
+	SearchProblem problem{grid, &grid, grid.start(), grid.goal(), &changes, &grid};
+	std::vector<Event> events;
+	bool distancesOk = true;
+	for (const Event& event : algorithm.run(tracer, problem)) {
+		events.push_back(event);
+		if (events.size() > 3'000'000) {
+			check(false, name + ": too many steps");
+			break;
+		}
+		if (event.type != EventType::Message) {
+			continue;
+		}
+		const std::string& text = tracer.messages()[static_cast<size_t>(event.a)];
+		bool shown = text.starts_with("Path") || text.starts_with("Plan") || text.starts_with("New plan");
+		bool none = text.starts_with("No path");
+		if (!shown && !none) {
+			continue;
+		}
+		int from = grid.start();
+		if (algorithm.walks) {
+			for (int cell = 0; cell < grid.nodeCount(); cell++) {
+				from = tracer.groupOf(cell) == 1 ? cell : from;
+			}
+		}
+		long long reference = referenceDistances(grid, from, false)[static_cast<size_t>(grid.goal())];
+		long long found = none ? INF_DISTANCE : tracer.distanceOf(algorithm.walks ? from : grid.goal());
+		if (found != reference) {
+			distancesOk = false;
+			check(false, std::format("{}: \"{}\" at step {}: {} vs Dijkstra {}", name, text, events.size(),
+			                         found, reference));
+		}
+	}
+	check(distancesOk, name + ": every repaired path is the cheapest on the changed grid");
+	return events;
+}
+
+std::vector<CostChange> randomChanges(const Grid& grid, std::size_t steps, Rng& rng) {
+	std::vector<CostChange> changes(static_cast<size_t>(rng.uniform(1, 4)));
+	for (CostChange& change : changes) {
+		change.at = static_cast<std::size_t>(rng.uniform(0, static_cast<int>(steps)));
+		int cells = rng.uniform(1, 6);
+		for (int k = 0; k < cells; k++) {
+			int cell = rng.uniform(0, grid.nodeCount() - 1);
+			int weight = rng.chance(0.5) ? Grid::WALL : rng.uniform(1, Grid::MAX_WEIGHT);
+			change.cells.push_back({cell, weight});
+		}
+	}
+	std::ranges::sort(changes, {}, &CostChange::at);
+	return changes;
+}
+
+// Walls added and removed and weights changed at random steps of the run
+void testDynamicSearches() {
+	Rng rng(4242);
+	for (std::string_view id : {"lpastar", "dstar_lite"}) {
+		const PathAlgorithm& algorithm = *findPath(id);
+		int changed = 0;
+		for (int round = 0; round < 120; round++) {
+			int width = rng.uniform(4, 18);
+			int height = rng.uniform(3, 14);
+			Grid base =
+			    randomGrid(width, height, 0.05 * rng.uniform(0, 6), round % 3 == 1, round % 2 == 0, rng);
+			std::string name = std::format("{} dynamic round {} ({}x{})", id, round, width, height);
+			// How long the run is without changes, to put the changes inside it
+			GraphTracer plain(base.nodeCount());
+			SearchProblem problem{base, &base, base.start(), base.goal()};
+			std::size_t steps = 0;
+			for ([[maybe_unused]] const Event& event : algorithm.run(plain, problem)) {
+				steps++;
+			}
+			std::vector<CostChange> changes = randomChanges(base, steps, rng);
+			GraphTracer tracer(base.nodeCount());
+			Grid grid = base;
+			std::vector<Event> events = runWithChanges(algorithm, base, changes, tracer, grid, name);
+			changed += std::ranges::count_if(tracer.messages(), [](const std::string& text) {
+				           return text.starts_with("Costs changed");
+			           }) > 0;
+			// LPA* applies every change: its last path is the cheapest on the final grid
+			const std::vector<int>& path = tracer.path();
+			if (!algorithm.walks) {
+				long long reference =
+				    referenceDistances(grid, grid.start(), false)[static_cast<size_t>(grid.goal())];
+				check(path.empty() == (reference == INF_DISTANCE), name + ": a path exactly when one exists");
+				check(path.empty() || pathCost(grid, path) == reference,
+				      std::format("{}: final path cost {} vs Dijkstra {}", name, pathCost(grid, path),
+				                  reference));
+			} else if (!path.empty()) {
+				check(path.front() == base.start() && path.back() == base.goal(),
+				      name + ": the agent arrives");
+			}
+			// The events replay to the tracer's state and undo to the start
+			GraphState start = GraphState::initial(base.nodeCount());
+			GraphState state = start;
+			for (const Event& event : events) {
+				apply(state, event);
+			}
+			check(state == tracer.state(), name + ": replay gives the tracer's state");
+			for (auto it = events.rbegin(); it != events.rend(); ++it) {
+				undo(state, *it);
+			}
+			check(state == start, name + ": undoing all steps restores the start");
+			// The same changes give the same run
+			GraphTracer again(base.nodeCount());
+			Grid gridAgain = base;
+			std::vector<Event> eventsAgain = runWithChanges(algorithm, base, changes, again, gridAgain, name);
+			check(eventsAgain.size() == events.size() && again.state() == tracer.state(),
+			      name + ": the same changes give the same run");
+		}
+		check(changed > 60, std::format("{}: most rounds apply a change ({})", id, changed));
+	}
+}
+
+// Expansions: Mark events to Visited on the pseudocode line that pops the queue
+int expansions(const std::vector<Event>& events, std::size_t from = 0) {
+	int count = 0;
+	for (std::size_t i = from; i < events.size(); i++) {
+		count += events[i].type == EventType::Mark &&
+		         events[i].value == static_cast<long long>(NodeMark::Visited) && events[i].line == 2;
+	}
+	return count;
+}
+
+// LPA* reuses its work: after a small change at the end it re-expands fewer cells than a fresh
+// search of the changed grid
+void testRepairReusesWork() {
+	const PathAlgorithm& lpa = *findPath("lpastar");
+	Grid base(30, 20);
+	base.setStartAndGoal(base.index(2, 10), base.index(27, 10));
+	for (int y = 4; y < 17; y++) {
+		base.setWeight(base.index(12, y), Grid::WALL);
+	}
+	GraphTracer first(base.nodeCount());
+	Grid grid = base;
+	std::vector<Event> plain = runWithChanges(lpa, base, {}, first, grid, "lpa plain");
+	// Block the path near the goal
+	std::vector<CostChange> changes{{plain.size(), {}}};
+	for (int y = 8; y <= 12; y++) {
+		changes[0].cells.push_back({base.index(22, y), Grid::WALL});
+	}
+	GraphTracer repaired(base.nodeCount());
+	std::vector<Event> events = runWithChanges(lpa, base, changes, repaired, grid, "lpa repair");
+	check(events.size() > plain.size(), "the change is applied after the first path");
+	int repairWork = expansions(events, plain.size());
+	GraphTracer fresh(base.nodeCount());
+	Grid changedGrid = grid;
+	std::vector<Event> freshEvents = runWithChanges(lpa, changedGrid, {}, fresh, grid, "lpa fresh");
+	int freshWork = expansions(freshEvents);
+	check(repairWork > 0 && repairWork < freshWork,
+	      std::format("LPA* repair re-expands fewer cells ({}) than a fresh search ({})", repairWork,
+	                  freshWork));
+	check(pathCost(grid, repaired.path()) == pathCost(grid, fresh.path()), "repaired path = fresh path cost");
+}
+
+// Parity of dynamic runs with the web version (the parity test only runs static ones): a fixed grid
+// and fixed changes give the same number of events and the same hash as in paths.spec.ts
+void testDynamicParity() {
+	for (auto [id, count, hash] :
+	     {std::tuple{"lpastar", 952, 0x367bd1dcu}, std::tuple{"dstar_lite", 1757, 0x5347dc2eu}}) {
+		Grid base(20, 14);
+		generateMaze(base, MazeKind::RandomWeights, 7);
+		std::vector<CostChange> changes{{40, {}}, {300, {{base.index(10, 6), 1}, {base.index(14, 7), 9}}}};
+		for (int y = 2; y <= 11; y++) {
+			changes[0].cells.push_back({base.index(10, y), Grid::WALL});
+		}
+		GraphTracer tracer(base.nodeCount());
+		Grid grid = base;
+		std::vector<Event> events = runWithChanges(*findPath(id), base, changes, tracer, grid, id);
+		// FNV-1a over the type, line and nodes of each event
+		std::uint32_t h = 2166136261u;
+		for (const Event& event : events) {
+			for (int x : {static_cast<int>(event.type), static_cast<int>(event.line), event.a, event.b}) {
+				h = (h ^ static_cast<std::uint32_t>(x)) * 16777619u;
+			}
+		}
+		check(std::ranges::count_if(
+		          tracer.messages(),
+		          [](const std::string& text) { return text.starts_with("Costs changed"); }) == 2,
+		      std::format("{}: both changes are applied", id));
+		check(static_cast<int>(events.size()) == count && h == hash,
+		      std::format("{}: {} events, hash {:08x} (as in paths.spec.ts)", id, events.size(), h));
+	}
+}
+
 } // namespace
 
 int main() {
-	check(pathAlgorithms().size() == 11, "registry lists the 11 path searches");
+	check(pathAlgorithms().size() == 13, "registry lists the 13 path searches");
 	testSearches();
+	testDynamicSearches();
+	testRepairReusesWork();
+	testDynamicParity();
 	testJumpPointSearchMore();
 	testMazes();
 	return test::report("path_test");

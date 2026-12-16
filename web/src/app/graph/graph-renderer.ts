@@ -1,6 +1,6 @@
 import { Event, EventType } from '../core/event';
 import { Graph } from '../core/graph';
-import { EdgeMark, GraphState, NodeMark } from '../core/graph-state';
+import { EdgeMark, GraphState, NO_LABEL, NodeMark } from '../core/graph-state';
 import { THEME, easeInOut } from '../shared/theme';
 
 type Rgb = [number, number, number];
@@ -52,6 +52,10 @@ export interface GraphScene {
   current: Event | null;
   /** True for path searches: parent links are drawn as the search tree */
   pathSearch: boolean;
+  /** Max flow: source and sink rings, and during the run the residual arrows */
+  flow: boolean;
+  /** Matching: the weights mean nothing and are not drawn */
+  matching: boolean;
   /** 0..1 through the current step's animation */
   progress: number;
   runId: number;
@@ -199,6 +203,20 @@ export class GraphRenderer {
             edgeColour[e] = REJECTED;
             edgeWidth[e] = 1.5;
             break;
+          case EdgeMark.Cut:
+            edgeColour[e] = hex(THEME.goal);
+            edgeWidth[e] = 5;
+            break;
+          case EdgeMark.None: {
+            // Flow algorithms: an edge without a mark shows how much flows through it
+            const flow = s.state.edgeLabel[e];
+            if (flow !== NO_LABEL && flow > 0) {
+              const capacity = Math.max(0, g.edges()[e].weight);
+              edgeColour[e] = flow >= capacity ? hex(THEME.write) : hex(THEME.visited);
+              edgeWidth[e] = capacity > 0 ? 2.5 + (4 * flow) / capacity : 2;
+            }
+            break;
+          }
         }
       }
       if (s.pathSearch) {
@@ -270,16 +288,21 @@ export class GraphRenderer {
         ctx.restore();
       }
       if (g.directed()) this.arrow(ctx, a, b, c, css(colour), width);
-      if (s.showWeights) {
+      const flow = stateOk ? s.state.edgeLabel[e] : NO_LABEL;
+      // The residual graph during a flow run: an edge with flow can take it back, a faint arrow the
+      // other way with that room
+      if (flow !== NO_LABEL && flow > 0 && !s.atEnd) this.residual(ctx, a, b, flow);
+      if (flow !== NO_LABEL || (s.showWeights && !s.matching)) {
         const [mx, my] = along(a, b, c, 0.5);
-        const text = String(edge.weight);
+        const text = flow !== NO_LABEL ? `${flow}/${edge.weight}` : String(edge.weight);
+        const full = flow !== NO_LABEL && flow > 0 && flow >= edge.weight;
         ctx.font = '12px system-ui';
         const tw = ctx.measureText(text).width + 8;
         ctx.fillStyle = e === s.selectedEdge ? '#34406a' : 'rgba(24, 26, 32, 0.9)';
         ctx.beginPath();
         ctx.roundRect(mx - tw / 2, my - 9, tw, 18, 9);
         ctx.fill();
-        ctx.fillStyle = edge.weight < 0 ? THEME.goal : '#c9cdd8';
+        ctx.fillStyle = full ? THEME.write : edge.weight < 0 ? THEME.goal : '#c9cdd8';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(text, mx, my + 0.5);
@@ -312,6 +335,11 @@ export class GraphRenderer {
       } else if (ev.type === EventType.EdgeMark && ev.a < m) {
         from = g.edges()[ev.a].from;
         to = g.edges()[ev.a].to;
+      } else if (ev.type === EventType.EdgeLabel && ev.a < m && ev.old !== NO_LABEL) {
+        // Flow pushed back runs against the edge
+        from = g.edges()[ev.a].from;
+        to = g.edges()[ev.a].to;
+        if (ev.value < ev.old) [from, to] = [to, from];
       }
       if (from >= 0 && to >= 0 && from < n && to < n) {
         const e = edgeBetween(g, from, to);
@@ -330,7 +358,9 @@ export class GraphRenderer {
             ? css(REJECTED)
             : ev.type === EventType.EdgeMark && ev.value === EdgeMark.Tree
               ? THEME.sorted
-              : THEME.frontier;
+              : ev.type === EventType.EdgeLabel
+                ? THEME.write
+                : THEME.frontier;
         ctx.save();
         ctx.shadowColor = colour;
         ctx.shadowBlur = 16;
@@ -378,8 +408,12 @@ export class GraphRenderer {
       if (stateOk) {
         const group = s.state.group[v];
         const mark = s.state.marks[v] as NodeMark;
+        // A node on the path keeps its group colour and gets a ring in the path colour
         if (group >= 0) target = GROUP_RGB[group % GROUP_RGB.length];
-        if (NODE_COLOURS[mark] && !(group >= 0 && mark === NodeMark.Visited))
+        if (
+          NODE_COLOURS[mark] &&
+          !(group >= 0 && (mark === NodeMark.Visited || mark === NodeMark.Path))
+        )
           target = NODE_COLOURS[mark]!;
       }
       const key = target.join(',');
@@ -406,10 +440,19 @@ export class GraphRenderer {
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fill();
+      // A node with a group on the path (a bipartite check's odd cycle, D* Lite's walk): the fill
+      // shows the group, this ring the path
+      if (stateOk && s.state.group[v] >= 0 && s.state.marks[v] === NodeMark.Path) {
+        ctx.strokeStyle = THEME.path;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(x, y, r + 6, 0, Math.PI * 2);
+        ctx.stroke();
+      }
       // Start, goal, hover and current rings
       const rings: [string, number][] = [];
-      if (s.pathSearch && v === g.start()) rings.push([THEME.start, 3]);
-      if (s.pathSearch && v === g.goal()) rings.push([THEME.goal, 3]);
+      if ((s.pathSearch || s.flow) && v === g.start()) rings.push([THEME.start, 3]);
+      if ((s.pathSearch || s.flow) && v === g.goal()) rings.push([THEME.goal, 3]);
       if (v === s.hoverNode) rings.push(['#ffffff', 1.5]);
       rings.forEach(([c, lw], i) => {
         ctx.strokeStyle = c;
@@ -459,6 +502,56 @@ export class GraphRenderer {
     const target = this.nodeTarget[v] ?? NODE;
     const t = Math.min(1, (now - this.nodeChanged[v]) / FADE);
     return mix(this.nodeFrom[v], target, easeInOut(t));
+  }
+
+  /** A faint arrow from b back to a beside the edge, with the room to push back */
+  private residual(
+    ctx: CanvasRenderingContext2D,
+    a: [number, number],
+    b: [number, number],
+    room: number,
+  ): void {
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const len = Math.hypot(dx, dy) || 1;
+    const ux = dx / len;
+    const uy = dy / len;
+    // The side away from a twin's bend
+    const ox = uy * 9;
+    const oy = -ux * 9;
+    const tip: [number, number] = [
+      a[0] + ux * (NODE_RADIUS + 3) + ox,
+      a[1] + uy * (NODE_RADIUS + 3) + oy,
+    ];
+    const tail: [number, number] = [
+      b[0] - ux * (NODE_RADIUS + 3) + ox,
+      b[1] - uy * (NODE_RADIUS + 3) + oy,
+    ];
+    ctx.save();
+    ctx.strokeStyle = 'rgba(190, 200, 225, 0.4)';
+    ctx.fillStyle = 'rgba(190, 200, 225, 0.4)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(tail[0], tail[1]);
+    ctx.lineTo(tip[0] + ux * 7, tip[1] + uy * 7);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(tip[0], tip[1]);
+    ctx.lineTo(tip[0] + ux * 9 - uy * 4.5, tip[1] + uy * 9 + ux * 4.5);
+    ctx.lineTo(tip[0] + ux * 9 + uy * 4.5, tip[1] + uy * 9 - ux * 4.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.font = '11px system-ui';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = 'rgba(150, 160, 190, 0.95)';
+    ctx.fillText(
+      String(room),
+      (tip[0] + tail[0]) / 2 + ox * 1.3,
+      (tip[1] + tail[1]) / 2 + oy * 1.3,
+    );
+    ctx.textBaseline = 'alphabetic';
+    ctx.restore();
   }
 
   private edgePath(

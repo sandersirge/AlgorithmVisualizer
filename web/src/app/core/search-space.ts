@@ -20,6 +20,23 @@ export interface SearchSpace {
   heuristic(u: number, goal: number): number;
 }
 
+/**
+ * Dynamic pathfinding (LPA*, D* Lite): cells whose weight the user changed while the run played.
+ * The run applies a change at its first check (before an expansion, after a move) once it has
+ * emitted `at` events, so replaying the same changes gives the same events: the player can record,
+ * undo and seek a run with changes like any other.
+ */
+export interface CellChange {
+  cell: number;
+  /** Grid.WALL = 0, or 1..9 */
+  weight: number;
+}
+export interface CostChange {
+  /** The step (events emitted) at which the user made the change */
+  at: number;
+  cells: CellChange[];
+}
+
 /** One search: where from, where to, and on what */
 export interface SearchProblem {
   space: SearchSpace;
@@ -27,4 +44,10 @@ export interface SearchProblem {
   grid?: import('./grid').Grid;
   start: number;
   goal: number;
+  /**
+   * Dynamic runs only (PathAlgorithm.dynamic): the changes, ordered by `at`, and the grid they are
+   * applied to. That grid is the run's own copy, the same object as space and grid.
+   */
+  changes?: readonly CostChange[];
+  editable?: import('./grid').Grid;
 }

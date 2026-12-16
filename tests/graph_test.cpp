@@ -11,6 +11,7 @@
 #include <deque>
 #include <format>
 #include <functional>
+#include <iterator>
 #include <memory>
 #include <numeric>
 #include <string>
@@ -486,6 +487,41 @@ void testPresets() {
 						check(std::ranges::all_of(c, [&](int x) { return std::ranges::count(c, x) == 1; }),
 						      name + ": acyclic");
 					}
+					if (preset == GraphPreset::FlowNetwork) {
+						check(g.directed() && g.start() == 0 && g.goal() == nodes - 1,
+						      name + ": directed, from the first node to the last");
+						check(hops(g, g.start())[static_cast<size_t>(g.goal())] < INF_DISTANCE,
+						      name + ": the sink can be reached");
+					}
+					if (preset == GraphPreset::Bipartite) {
+						check(!g.directed() && std::ranges::all_of(g.edges(),
+						                                           [&](const GraphEdge& e) {
+							                                           return e.from < (nodes + 1) / 2 &&
+							                                                  e.to >= (nodes + 1) / 2;
+						                                           }),
+						      name + ": undirected, edges only between the columns");
+					}
+					if (preset == GraphPreset::Euler) {
+						// A closed walk from node 0: balanced degrees, and every node on it reachable
+						std::vector<int> out(static_cast<size_t>(nodes), 0);
+						std::vector<int> in(static_cast<size_t>(nodes), 0);
+						for (const GraphEdge& e : g.edges()) {
+							out[static_cast<size_t>(e.from)]++;
+							in[static_cast<size_t>(e.to)]++;
+						}
+						std::vector<long long> reach = hops(g, 0);
+						bool balanced = true;
+						bool connected = true;
+						for (int v = 0; v < nodes; v++) {
+							auto i = static_cast<size_t>(v);
+							balanced = balanced && (directed ? out[i] == in[i] : (out[i] + in[i]) % 2 == 0);
+							connected = connected && (out[i] + in[i] == 0 || reach[i] < INF_DISTANCE);
+						}
+						check(g.directed() == directed, name + ": directed as asked");
+						check(nodes < 3 || (balanced && g.edgeCount() >= nodes), name + ": an Euler circuit");
+						check(nodes != 2 || g.edgeCount() == 1, name + ": two nodes, one edge");
+						check(connected, name + ": the walk's nodes can be reached from the first");
+					}
 					if (preset == GraphPreset::Random || preset == GraphPreset::Mesh) {
 						if (!directed) {
 							check(hops(g, g.start())[static_cast<size_t>(g.goal())] < INF_DISTANCE,
@@ -501,7 +537,17 @@ void testPresets() {
 } // namespace
 
 int main() {
-	check(graphAlgorithms().size() == 7, "registry lists the 7 graph algorithms");
+	// The first seven in this order; later milestones append (flow.cpp: max flow and matching)
+	const char* first[] = {"floyd_warshall", "johnson",     "prim",  "kruskal",
+	                       "boruvka",        "topological", "tarjan"};
+	bool inOrder = graphAlgorithms().size() >= std::size(first);
+	for (std::size_t i = 0; inOrder && i < std::size(first); i++) {
+		inOrder = graphAlgorithms()[i].id == first[i];
+	}
+	check(inOrder, "registry lists the 7 graph algorithms of milestone 2 first");
+	for (const char* id : {"edmonds_karp", "dinic", "hopcroft_karp"}) {
+		check(findGraphAlgorithm(id) != nullptr, std::string(id) + " is registered");
+	}
 	testPathSearches();
 	testAllPairs();
 	testSpanningTrees();

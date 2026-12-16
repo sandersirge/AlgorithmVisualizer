@@ -147,6 +147,12 @@ std::string_view presetName(GraphPreset preset) {
 		return "Negative cycle";
 	case GraphPreset::TwoParts:
 		return "Two components";
+	case GraphPreset::FlowNetwork:
+		return "Flow network (source to sink)";
+	case GraphPreset::Bipartite:
+		return "Bipartite (two columns)";
+	case GraphPreset::Euler:
+		return "Euler (a closed walk)";
 	}
 	return "?";
 }
@@ -270,6 +276,76 @@ void setEnds(Graph& g) {
 	}
 	g.setStart(left);
 	g.setGoal(right);
+}
+
+bool joined(const Graph& g, int a, int b) {
+	return g.findEdge(a, b) >= 0 || g.findEdge(b, a) >= 0;
+}
+
+// A random walk from node 0 that never uses a pair of nodes twice, closed back at node 0: every edge
+// once, so it is an Euler circuit. Each hop goes to one of the four nearest nodes it may still use,
+// preferring one the walk has not been to.
+void closedWalk(Graph& g, Rng& rng) {
+	int n = g.nodeCount();
+	std::vector<bool> visited(static_cast<size_t>(n), false);
+	visited[0] = true;
+	int unvisited = n - 1;
+	std::vector<int> walk{0};
+	for (int step = 0; step < 3 * n && (step < n + n / 2 || unvisited > 0); step++) {
+		int at = walk.back();
+		std::vector<int> candidates;
+		for (int w = 0; w < n; w++) {
+			if (w != at && !joined(g, at, w)) {
+				candidates.push_back(w);
+			}
+		}
+		if (candidates.empty()) {
+			break;
+		}
+		std::ranges::stable_sort(candidates, [&](int p, int q) { return g.length(at, p) < g.length(at, q); });
+		int nearest = std::min(4, static_cast<int>(candidates.size()));
+		std::vector<int> fresh;
+		for (int k = 0; k < nearest; k++) {
+			if (!visited[static_cast<size_t>(candidates[static_cast<size_t>(k)])]) {
+				fresh.push_back(candidates[static_cast<size_t>(k)]);
+			}
+		}
+		int w = fresh.empty()
+		            ? candidates[static_cast<size_t>(rng.uniform(0, nearest - 1))]
+		            : fresh[static_cast<size_t>(rng.uniform(0, static_cast<int>(fresh.size()) - 1))];
+		g.addEdge(at, w, lengthWeight(g, at, w));
+		unvisited -= visited[static_cast<size_t>(w)] ? 0 : 1;
+		visited[static_cast<size_t>(w)] = true;
+		walk.push_back(w);
+	}
+	// Back to node 0: directly, or through one more node, or else without the last hop and again
+	while (walk.size() > 1 && walk.back() != 0) {
+		int at = walk.back();
+		if (!joined(g, at, 0)) {
+			g.addEdge(at, 0, lengthWeight(g, at, 0));
+			walk.push_back(0);
+			continue;
+		}
+		int via = -1;
+		for (int w = 1; w < n; w++) {
+			if (w != at && !joined(g, at, w) && !joined(g, w, 0) &&
+			    (via < 0 || g.length(at, w) + g.length(w, 0) < g.length(at, via) + g.length(via, 0))) {
+				via = w;
+			}
+		}
+		if (via >= 0) {
+			g.addEdge(at, via, lengthWeight(g, at, via));
+			g.addEdge(via, 0, lengthWeight(g, via, 0));
+			walk.push_back(via);
+			walk.push_back(0);
+			continue;
+		}
+		g.removeEdge(g.edgeCount() - 1);
+		walk.pop_back();
+	}
+	if (g.edgeCount() == 0 && n >= 2) {
+		g.addEdge(0, 1, lengthWeight(g, 0, 1)); // two nodes: no closed walk, one edge (an Euler path)
+	}
 }
 
 std::vector<int> allNodes(const Graph& g) {
@@ -421,6 +497,114 @@ Graph makeGraph(GraphPreset preset, int nodes, bool directed, std::uint64_t seed
 		}
 		break;
 	}
+	case GraphPreset::FlowNetwork: {
+		// The source (node 0) on the left, the sink (the last node) on the right, layers in between
+		g.setDirected(true);
+		int middle = nodes - 2;
+		int layers = middle == 0 ? 0 : std::max(1, static_cast<int>(std::round(std::sqrt(middle * 0.8))));
+		g.addNode(0.04f, 0.5f);
+		std::vector<int> layerOf{-1};
+		for (int i = 0; i < middle; i++) {
+			int layer = i * layers / middle;
+			int inLayer = static_cast<int>(std::ranges::count(layerOf, layer));
+			int layerSize =
+			    (middle * (layer + 1) + layers - 1) / layers - (middle * layer + layers - 1) / layers;
+			float x = 0.04f + 0.92f * (static_cast<float>(layer) + 1.f) / (static_cast<float>(layers) + 1.f);
+			float y = 0.08f + 0.84f * (static_cast<float>(inLayer) + 0.5f) /
+			                      static_cast<float>(std::max(1, layerSize));
+			float dx = uniformFloat(rng, -0.025f, 0.025f);
+			float dy = uniformFloat(rng, -0.03f, 0.03f);
+			g.addNode(x + dx, y + dy);
+			layerOf.push_back(layer);
+		}
+		int sink = nodes - 1;
+		g.addNode(0.96f, 0.5f);
+		layerOf.push_back(layers);
+		auto inLayer = [&](int layer) {
+			std::vector<int> ids;
+			for (int v = 1; v <= middle; v++) {
+				if (layerOf[static_cast<size_t>(v)] == layer) {
+					ids.push_back(v);
+				}
+			}
+			return ids;
+		};
+		auto capacity = [&rng] { return static_cast<long long>(rng.uniform(2, 9)); };
+		// Every middle node gets one or two edges from the layer before (the source before layer 0)
+		for (int v = 1; v <= middle; v++) {
+			int layer = layerOf[static_cast<size_t>(v)];
+			if (layer == 0) {
+				g.addEdge(0, v, capacity());
+				continue;
+			}
+			std::vector<int> earlier = inLayer(layer - 1);
+			rng.shuffle(std::span(earlier));
+			int count = std::min<int>(static_cast<int>(earlier.size()), rng.uniform(1, 2));
+			for (int k = 0; k < count; k++) {
+				g.addEdge(earlier[static_cast<size_t>(k)], v, capacity());
+			}
+		}
+		// Every middle node gets an edge onwards: the last layer to the sink, the others to a random node
+		// of the next layer when they have none yet
+		for (int u = 1; u <= middle; u++) {
+			int layer = layerOf[static_cast<size_t>(u)];
+			if (layer == layers - 1) {
+				g.addEdge(u, sink, capacity());
+				continue;
+			}
+			std::vector<int> arcs;
+			for (const GraphEdge& e : g.edges()) {
+				if (e.from == u) {
+					arcs.push_back(e.to);
+				}
+			}
+			if (arcs.empty()) {
+				std::vector<int> next = inLayer(layer + 1);
+				int pick = rng.uniform(0, static_cast<int>(next.size()) - 1);
+				g.addEdge(u, next[static_cast<size_t>(pick)], capacity());
+			}
+		}
+		// Some edges inside a layer, downwards, so paths can cross over
+		for (int u = 1; u < middle; u++) {
+			if (layerOf[static_cast<size_t>(u)] == layerOf[static_cast<size_t>(u) + 1] && rng.chance(0.3)) {
+				g.addEdge(u, u + 1, capacity());
+			}
+		}
+		if (middle == 0) {
+			g.addEdge(0, sink, capacity());
+		}
+		break;
+	}
+	case GraphPreset::Bipartite: {
+		// The left column first (nodes 0 .. left - 1), then the right one; every left node gets one to
+		// three edges to the right
+		int left = (nodes + 1) / 2;
+		int right = nodes - left;
+		for (int side = 0; side < 2; side++) {
+			int count = side == 0 ? left : right;
+			for (int i = 0; i < count; i++) {
+				float x = side == 0 ? 0.2f : 0.8f;
+				float y = 0.08f + 0.84f * (static_cast<float>(i) + 0.5f) / static_cast<float>(count);
+				float dx = uniformFloat(rng, -0.03f, 0.03f);
+				g.addNode(x + dx, y);
+			}
+		}
+		for (int u = 0; u < left; u++) {
+			std::vector<int> others(static_cast<size_t>(right));
+			std::iota(others.begin(), others.end(), left);
+			rng.shuffle(std::span(others));
+			int count = std::min(right, rng.uniform(1, 3));
+			for (int k = 0; k < count; k++) {
+				g.addEdge(u, others[static_cast<size_t>(k)], 1);
+			}
+		}
+		break;
+	}
+	case GraphPreset::Euler:
+		g.setDirected(directed);
+		placeNodes(g, nodes, rng, 0.05f, 0.95f);
+		closedWalk(g, rng);
+		break;
 	}
 	setEnds(g);
 	return g;

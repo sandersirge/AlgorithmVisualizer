@@ -4,7 +4,7 @@
 // algoviz --screenshot out.png [--mode M] [--algorithm ID] [--preset P] [--hide left|right|both] [--step N]
 //         [--scale F]
 //                                                 saves a picture of tab M (0 = sorting) at step N
-// algoviz --record out.gif [same options] [--to N] [--frames F] [--delay D]
+// algoviz --record out.gif [same options] [--to N] [--frames F] [--delay D] [--motion K]
 //                                                 saves an animated GIF of the run
 // algoviz --step-log out.txt [same options]       saves every step of the run in words
 // algoviz --version | --help | --no-settings
@@ -69,6 +69,8 @@ Recordings (the same options choose the tab and the run):
   --to N                  last step of the recording (default: the end of the run)
   --frames F              number of frames, spread evenly over the steps (default 60)
   --delay D               hundredths of a second per frame (default 10)
+  --motion K              draw each step's animation in K frames (default 1: steps at rest);
+                          e.g. --to 40 --frames 41 --motion 6 for smooth single steps
   --step-log FILE         save every step of the run in words to FILE
 )";
 
@@ -110,6 +112,8 @@ int main(int argc, char* argv[]) {
 			options.lastStep = static_cast<std::size_t>(std::atoll(value.c_str()));
 		} else if (option == "--frames") {
 			options.frames = std::clamp(std::atoi(value.c_str()), 1, 2000);
+		} else if (option == "--motion") {
+			options.motion = std::clamp(std::atoi(value.c_str()), 1, 30);
 		} else if (option == "--delay") {
 			options.delay = std::clamp(std::atoi(value.c_str()), 2, 1000);
 		} else if (option == "--mode") {

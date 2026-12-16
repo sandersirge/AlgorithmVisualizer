@@ -44,6 +44,9 @@ public:
 		std::size_t lastStep = 0;
 		int frames = 60;
 		int delay = 10;
+		// Frames per recorded step: 1 shows each step at rest; more draw the step's animation in
+		// between (the `delay` is shared among them)
+		int motion = 1;
 	};
 
 	// Runs until the window is closed, or renders a few frames, saves a screenshot and returns.

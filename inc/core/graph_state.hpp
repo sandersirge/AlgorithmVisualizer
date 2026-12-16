@@ -46,6 +46,8 @@ struct GraphState {
 	// The first step of the best known path from row to column (-1 = none yet), for path queries
 	std::vector<int> next;
 	std::vector<Frame> frames; // the call stack of recursive algorithms (IDA*, Tarjan), outermost first
+	// Maze generation runs: every grid cell's weight (0 = wall), changed by CellWeight; empty otherwise
+	std::vector<std::uint8_t> cells;
 
 	long long visited = 0;  // Mark events to Visited / VisitedB
 	long long reached = 0;  // Reach events (discoveries and distance improvements)

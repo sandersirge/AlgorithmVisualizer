@@ -29,6 +29,7 @@ public:
 	int auxAt(int i) const { return aux_[static_cast<size_t>(i)]; }
 	int countAt(int i) const { return counts_[static_cast<size_t>(i)]; }
 	int key(int value) const { return value / keyDivisor_; }
+	int keyDivisor() const { return keyDivisor_; }
 	int keyAt(int i) const { return key(at(i)); }
 	// Largest key in the input (counting/radix/bucket sorts size their buckets with it)
 	int maxKey() const { return maxKey_; }

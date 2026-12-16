@@ -75,9 +75,39 @@ void testSortCaptions() {
 
 void testGridCaptions() {
 	GridMode mode;
-	for (const PathAlgorithm& algorithm : pathAlgorithms()) {
+	for (const PathAlgorithm& algorithm : gridAlgorithms()) {
 		checkCaptions(mode, "grid", algorithm.id);
 	}
+	// The extras and the heuristic options say what happens in words
+	Mode& grid = mode;
+	auto log = [&](std::string_view id) {
+		check(grid.selectAlgorithm(id), std::format("grid: {} selectable", id));
+		return grid.stepLog(1'000'000);
+	};
+	std::string text = log("grid_kruskal");
+	check(text.contains("joins the tree") && text.contains("Drop edge") && text.contains("Spanning"),
+	      "grid kruskal: edges and the result in words");
+	check(log("grid_components").contains("belongs to component 1"), "grid components: in words");
+	check(log("dead_end_filling").contains("Fill the dead end"), "grid dead-end filling: in words");
+	check(log("wall_follower_right").contains("The agent moves to"), "grid wall follower: in words");
+	check(log("theta_star").contains("Straight line to"), "grid theta*: shortcuts in words");
+	check(grid.setOption("heuristic", "manhattan") && grid.setOption("weight", "3.5") &&
+	          !grid.setOption("heuristic", "nope") && !grid.setOption("weight", "6") &&
+	          !grid.setOption("weight", "x"),
+	      "grid: heuristic and weight options");
+	check(log("weighted_astar").contains("f = g + 3.5 h"), "grid weighted A*: the weight in the numbers");
+	Settings saved;
+	grid.saveSettings(saved);
+	check(saved.getString("grid.heuristic", "") == "manhattan" &&
+	          saved.getDouble("grid.weight", 0, 0, 9) == 3.5,
+	      "grid: heuristic and weight saved");
+	GridMode loaded;
+	loaded.loadSettings(saved);
+	Settings again;
+	loaded.saveSettings(again);
+	check(again.getString("grid.heuristic", "") == "manhattan" &&
+	          again.getDouble("grid.weight", 0, 0, 9) == 3.5,
+	      "grid: heuristic and weight loaded");
 }
 
 void testGraphCaptions() {

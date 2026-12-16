@@ -189,7 +189,7 @@ Generator<Event> jumpPointSearch(GraphTracer& t, const SearchProblem& p) {
 	std::priority_queue<Entry, std::vector<Entry>, std::greater<>> open;
 	long long order = 0;
 	co_yield t.reach(p.start, -1, 0, 0);
-	open.emplace(g.heuristic(p.start, p.goal), 0, order++, p.start);
+	open.emplace(estimate(p, p.start, p.goal), 0, order++, p.start);
 	std::vector<int> scanned;
 	Jumper jumper(g, p.goal, scanned);
 	while (!open.empty()) {
@@ -221,7 +221,7 @@ Generator<Event> jumpPointSearch(GraphTracer& t, const SearchProblem& p) {
 			long long gCost = t.distanceOf(u) + g.lineCost(u, jumpPoint);
 			if (gCost < t.distanceOf(jumpPoint)) {
 				co_yield t.reach(jumpPoint, u, gCost, 6);
-				long long h = g.heuristic(jumpPoint, p.goal);
+				long long h = estimate(p, jumpPoint, p.goal);
 				open.emplace(gCost + h, h, order++, jumpPoint);
 			}
 		}

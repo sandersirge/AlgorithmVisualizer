@@ -14,9 +14,24 @@ import {
   undoGraph,
 } from './graph-state';
 import { ALL_MAZES, Grid, MazeKind, generateMaze, mazeIsPerfect, mazeName } from './grid';
-import { Optimality, PATH_ALGORITHMS, PathAlgorithm, findPath } from './paths';
+import {
+  ALL_HEURISTICS,
+  GRID_ALGORITHMS,
+  Optimality,
+  PATH_ALGORITHMS,
+  PathAlgorithm,
+  anyAnglePathCost,
+  estimate,
+  findGridAlgorithm,
+  findPath,
+  heuristicFromId,
+  heuristicId,
+  heuristicName,
+  lineOfSight,
+  segmentCost,
+} from './paths';
 import { Rng } from './random';
-import { CostChange, SearchSpace } from './search-space';
+import { CostChange, Heuristic, SearchProblem, SearchSpace } from './search-space';
 
 /** Reference shortest distances from start: by cost (Dijkstra) or by number of steps (BFS) */
 function referenceDistances(space: SearchSpace, start: number, hops: boolean): number[] {
@@ -71,7 +86,13 @@ function randomGrid(
 }
 
 /** Returns a list of failures (empty = fine), so one test can cover many rounds quickly */
-function checkSearch(algorithm: PathAlgorithm, grid: Grid, name: string): string[] {
+function checkSearch(
+  algorithm: PathAlgorithm,
+  grid: Grid,
+  name: string,
+  heuristic = Heuristic.Default,
+  weightTenths = 20,
+): string[] {
   const failures: string[] = [];
   const fail = (what: string): void => {
     failures.push(`${name}: ${what}`);
@@ -83,6 +104,8 @@ function checkSearch(algorithm: PathAlgorithm, grid: Grid, name: string): string
     grid,
     start: grid.start,
     goal: grid.goal,
+    heuristic,
+    weightTenths,
   })) {
     events.push(e);
     if (events.length > 3_000_000) {
@@ -94,18 +117,33 @@ function checkSearch(algorithm: PathAlgorithm, grid: Grid, name: string): string
   const hops = referenceDistances(grid, grid.start, true);
   const reachable = costs[grid.goal] !== INF_DISTANCE;
   const path = tracer.path;
-  if ((path.length === 0) === reachable) fail('finds a path exactly when the goal is reachable');
+  // The grid tab's extras (beam search, wall followers) may fail although there is a path
+  if (findPath(algorithm.id)) {
+    if ((path.length === 0) === reachable) fail('finds a path exactly when the goal is reachable');
+  } else {
+    if (!reachable && path.length > 0) fail('no path when the goal is unreachable');
+    if (path.length === 0 && tracer.messages.length === 0) fail('a failure says why');
+  }
   if (reachable && path.length > 0) {
     if (path[0] !== grid.start || path[path.length - 1] !== grid.goal)
       fail('path from start to goal');
-    const cost = pathCost(grid, path);
-    if (cost < 0) fail('every step of the path is a legal move');
+    const cost = algorithm.anyAngle ? anyAnglePathCost(grid, path) : pathCost(grid, path);
+    if (cost < 0)
+      fail(
+        algorithm.anyAngle
+          ? 'every segment has a line of sight'
+          : 'every step of the path is a legal move',
+      );
     const uniformCost = !algorithm.ignoresWeights || grid.uniform();
-    if (algorithm.optimality === Optimality.Cost && uniformCost && cost !== costs[grid.goal]) {
-      fail(`cheapest path (${cost} vs reference ${costs[grid.goal]})`);
+    const cheapest = costs[grid.goal];
+    if (algorithm.optimality === Optimality.Cost && uniformCost && cost !== cheapest) {
+      fail(`cheapest path (${cost} vs reference ${cheapest})`);
     }
-    if (algorithm.id === 'weighted_astar' && cost > 2 * costs[grid.goal])
-      fail('at most twice the cheapest');
+    // Every g is at most a grid path's cost, and the estimate never overestimates those
+    if (algorithm.anyAngle && cost > cheapest) fail(`no costlier than A* (${cost} vs ${cheapest})`);
+    // The heuristic counts w times, so the path costs at most w times the cheapest
+    if (algorithm.id === 'weighted_astar' && 10 * cost > weightTenths * cheapest)
+      fail(`at most w = ${weightTenths / 10} times the cheapest`);
     if (algorithm.optimality === Optimality.Hops && path.length - 1 !== hops[grid.goal])
       fail('fewest steps');
   }
@@ -146,8 +184,8 @@ const replacer = (_: string, v: unknown): unknown =>
   ArrayBuffer.isView(v) ? Array.from(v as Uint8Array) : v;
 
 describe('path searches', () => {
-  it('lists the 13 path searches', () => {
-    expect(PATH_ALGORITHMS.length).toBe(13);
+  it('lists the 16 path searches', () => {
+    expect(PATH_ALGORITHMS.length).toBe(16);
     expect(PATH_ALGORITHMS.map((a) => a.id)).toEqual([
       'bfs',
       'dfs',
@@ -159,14 +197,17 @@ describe('path searches', () => {
       'astar',
       'weighted_astar',
       'idastar',
+      'bidirectional_astar',
       'jps',
+      'theta_star',
       'lpastar',
       'dstar_lite',
+      'dead_end_filling',
     ]);
     for (const a of PATH_ALGORITHMS) expect(findPath(a.id)).toBe(a);
   });
 
-  for (const algorithm of PATH_ALGORITHMS) {
+  for (const algorithm of GRID_ALGORITHMS.filter((a) => !a.cellGraph)) {
     it(`${algorithm.id}: valid, optimal where promised, replays and undoes`, () => {
       const rng = new Rng(2024);
       const failures: string[] = [];
@@ -449,5 +490,265 @@ describe('mazes', () => {
     generateMaze(a, MazeKind.Wilson, 5);
     generateMaze(b, MazeKind.Wilson, 5);
     expect(a.equals(b)).toBe(true);
+  });
+});
+
+describe("the grid tab's algorithms", () => {
+  it('are the path searches plus the extras, each family in one block', () => {
+    expect(GRID_ALGORITHMS.length).toBe(PATH_ALGORITHMS.length + 7);
+    const families = GRID_ALGORITHMS.map((a) => a.family);
+    for (let i = 0; i < families.length; i++) {
+      for (let j = i + 2; j < families.length; j++) {
+        // A family that comes back after another one would be split in the list
+        expect(families[i] === families[j] && families[j - 1] !== families[i]).toBe(false);
+      }
+    }
+    for (const a of GRID_ALGORITHMS) expect(findGridAlgorithm(a.id)).toBe(a);
+    for (const id of [
+      'beam',
+      'wall_follower_left',
+      'wall_follower_right',
+      'grid_prim',
+      'grid_kruskal',
+      'grid_boruvka',
+      'grid_components',
+    ]) {
+      expect(findGridAlgorithm(id), id).toBeDefined();
+      expect(findPath(id), id).toBeUndefined();
+    }
+  });
+});
+
+/** Distances from every cell to the goal: Dijkstra from the goal along the moves backwards */
+function distancesToGoal(grid: Grid): number[] {
+  const dist = new Array<number>(grid.nodeCount()).fill(INF_DISTANCE);
+  const done = new Array<boolean>(grid.nodeCount()).fill(false);
+  dist[grid.goal] = 0;
+  for (;;) {
+    let u = -1;
+    for (let v = 0; v < dist.length; v++)
+      if (!done[v] && dist[v] < INF_DISTANCE && (u < 0 || dist[v] < dist[u])) u = v;
+    if (u < 0) break;
+    done[u] = true;
+    for (const arc of grid.predecessors(u))
+      if (dist[u] + arc.cost < dist[arc.to]) dist[arc.to] = dist[u] + arc.cost;
+  }
+  return dist;
+}
+
+/** Manhattan overestimates a diagonal step */
+const admissible = (h: Heuristic, diagonal: boolean): boolean =>
+  h !== Heuristic.Manhattan || !diagonal;
+
+describe('heuristics', () => {
+  it('have ids, names and the values of the desktop app', () => {
+    expect(ALL_HEURISTICS.length).toBe(6);
+    for (const h of ALL_HEURISTICS) {
+      expect(heuristicFromId(heuristicId(h))).toBe(h);
+      expect(heuristicName(h).length).toBeGreaterThan(0);
+    }
+    expect(heuristicFromId('nope')).toBeUndefined();
+    // dx = 6, dy = 3
+    const open = new Grid(9, 7);
+    open.setStartAndGoal(open.index(1, 1), open.index(7, 4));
+    const valueOf = (heuristic: Heuristic): number =>
+      estimate(
+        { space: open, grid: open, start: open.start, goal: open.goal, heuristic },
+        open.start,
+        open.goal,
+      );
+    expect(ALL_HEURISTICS.map(valueOf)).toEqual([72, 90, 66, 60, 72, 0]);
+    open.diagonal = false;
+    expect(valueOf(Heuristic.Default)).toBe(90);
+  });
+
+  it('admissible and consistent where claimed; A* stays optimal, weighted A* within w', () => {
+    const rng = new Rng(606);
+    const astar = findPath('astar')!;
+    const bidirectional = findPath('bidirectional_astar')!;
+    const weighted = findPath('weighted_astar')!;
+    const failures: string[] = [];
+    for (let round = 0; round < 24; round++) {
+      const diagonal = round % 2 === 0;
+      const grid = randomGrid(
+        rng.uniform(3, 14),
+        rng.uniform(3, 10),
+        0.1 * rng.uniform(0, 4),
+        round % 3 === 1,
+        diagonal,
+        rng,
+      );
+      const toGoal = distancesToGoal(grid);
+      for (const heuristic of ALL_HEURISTICS) {
+        const name = `${heuristicId(heuristic)} round ${round}`;
+        const p: SearchProblem = {
+          space: grid,
+          grid,
+          start: grid.start,
+          goal: grid.goal,
+          heuristic,
+        };
+        if (!admissible(heuristic, diagonal)) continue;
+        for (let cell = 0; cell < grid.nodeCount(); cell++) {
+          const h = estimate(p, cell, grid.goal);
+          if (h > toGoal[cell]) failures.push(`${name}: overestimates at ${cell}`);
+          for (const arc of grid.neighbors(cell))
+            if (h > arc.cost + estimate(p, arc.to, grid.goal))
+              failures.push(`${name}: not consistent at ${cell}`);
+        }
+        failures.push(...checkSearch(astar, grid, `astar ${name}`, heuristic));
+        failures.push(
+          ...checkSearch(bidirectional, grid, `bidirectional_astar ${name}`, heuristic),
+        );
+        if (heuristic === Heuristic.Zero) continue;
+        for (let tenths = 10; tenths <= 50; tenths += 10)
+          failures.push(
+            ...checkSearch(weighted, grid, `weighted w=${tenths} ${name}`, heuristic, tenths),
+          );
+      }
+    }
+    expect(failures).toEqual([]);
+  });
+
+  it('A* with Manhattan on a 4-connected grid finds what Dijkstra finds, visiting no more', () => {
+    const grid = new Grid(20, 14);
+    grid.diagonal = false;
+    generateMaze(grid, MazeKind.RandomWeights, 9);
+    const p: SearchProblem = {
+      space: grid,
+      grid,
+      start: grid.start,
+      goal: grid.goal,
+      heuristic: Heuristic.Manhattan,
+    };
+    const a = new GraphTracer(grid.nodeCount());
+    for (const _ of findPath('astar')!.run(a, p));
+    const d = new GraphTracer(grid.nodeCount());
+    for (const _ of findPath('dijkstra')!.run(d, p));
+    expect(a.path.length).toBeGreaterThan(0);
+    expect(pathCost(grid, a.path)).toBe(pathCost(grid, d.path));
+    expect(a.state.visited).toBeLessThanOrEqual(d.state.visited);
+  });
+});
+
+describe("Theta*'s lines of sight", () => {
+  it('stop at walls and cut corners; segments cost their length', () => {
+    const grid = new Grid(5, 5);
+    grid.setWeight(grid.index(2, 2), Grid.WALL);
+    expect(lineOfSight(grid, grid.index(0, 2), grid.index(4, 2))).toBe(false);
+    expect(lineOfSight(grid, grid.index(0, 0), grid.index(4, 1))).toBe(true);
+    expect(lineOfSight(grid, grid.index(0, 0), grid.index(4, 4))).toBe(false);
+    grid.setWeight(grid.index(2, 2), 1);
+    grid.setWeight(grid.index(1, 0), Grid.WALL);
+    expect(lineOfSight(grid, grid.index(0, 0), grid.index(1, 1))).toBe(false);
+    expect(segmentCost(grid, grid.index(0, 1), grid.index(4, 3))).toBe(45);
+    expect(segmentCost(grid, grid.index(0, 1), grid.index(3, 4))).toBe(42);
+  });
+
+  it('are symmetric, and a move is a segment that costs the move', () => {
+    const rng = new Rng(88);
+    for (let round = 0; round < 20; round++) {
+      const g = randomGrid(rng.uniform(2, 12), rng.uniform(2, 10), 0.3, true, round % 2 === 0, rng);
+      for (let a = 0; a < g.nodeCount(); a++) {
+        if (g.isWall(a)) continue;
+        for (let b = 0; b < g.nodeCount(); b++)
+          if (!g.isWall(b)) expect(lineOfSight(g, a, b)).toBe(lineOfSight(g, b, a));
+        for (const arc of g.neighbors(a)) {
+          expect(lineOfSight(g, a, arc.to)).toBe(true);
+          expect(segmentCost(g, a, arc.to)).toBe(arc.cost);
+        }
+      }
+    }
+  });
+});
+
+/** The path with the fewest steps (in a perfect maze the only one), or [] */
+function bfsPath(grid: Grid): number[] {
+  const parent = new Array<number>(grid.nodeCount()).fill(-2);
+  const queue = [grid.start];
+  parent[grid.start] = -1;
+  for (let head = 0; head < queue.length; head++) {
+    for (const arc of grid.neighbors(queue[head])) {
+      if (parent[arc.to] === -2) {
+        parent[arc.to] = queue[head];
+        queue.push(arc.to);
+      }
+    }
+  }
+  if (parent[grid.goal] === -2) return [];
+  const path: number[] = [];
+  for (let v = grid.goal; v !== -1; v = parent[v]) path.push(v);
+  return path.reverse();
+}
+
+function runPath(algorithm: PathAlgorithm, grid: Grid): { path: number[]; messages: string[] } {
+  const tracer = new GraphTracer(grid.nodeCount());
+  for (const _ of algorithm.run(tracer, {
+    space: grid,
+    grid,
+    start: grid.start,
+    goal: grid.goal,
+  }));
+  return { path: tracer.path, messages: [...tracer.messages] };
+}
+
+describe('maze solvers', () => {
+  it('wall followers and dead-end filling solve perfect mazes; wall followers may circle', () => {
+    let perfect = 0;
+    let circles = 0;
+    for (const kind of ALL_MAZES) {
+      for (const seed of [1, 2]) {
+        for (const diagonal of [false, true]) {
+          const grid = new Grid(23 + seed, 15);
+          generateMaze(grid, kind, seed);
+          grid.diagonal = diagonal;
+          const expected = bfsPath(grid);
+          for (const id of ['wall_follower_left', 'wall_follower_right', 'dead_end_filling']) {
+            const { path, messages } = runPath(findGridAlgorithm(id)!, grid);
+            const name = `${id} on ${mazeName(kind)} seed ${seed}`;
+            if (mazeIsPerfect(kind)) {
+              expect(path, name).toEqual(expected);
+              perfect++;
+            } else if (path.length === 0 && id !== 'dead_end_filling' && expected.length > 0) {
+              const last = messages[messages.length - 1] ?? '';
+              expect(
+                last.startsWith('Going in circles') || last.startsWith('Walled in'),
+                name,
+              ).toBe(true);
+              circles++;
+            }
+          }
+        }
+      }
+    }
+    expect(perfect).toBeGreaterThan(40);
+    expect(circles).toBeGreaterThan(0);
+  });
+
+  it('a wall follower circles on an open grid; beam search is not complete', () => {
+    const open = new Grid(12, 9);
+    const walk = runPath(findGridAlgorithm('wall_follower_left')!, open);
+    expect(walk.path).toEqual([]);
+    expect(walk.messages.at(-1)!.startsWith('Going in circles')).toBe(true);
+    const beam = findGridAlgorithm('beam')!;
+    expect(runPath(beam, open).path.length).toBeGreaterThan(0);
+    const rng = new Rng(515);
+    let failed = 0;
+    for (let round = 0; round < 200; round++) {
+      const grid = randomGrid(
+        rng.uniform(8, 20),
+        rng.uniform(6, 14),
+        0.35,
+        false,
+        round % 2 === 0,
+        rng,
+      );
+      const { path, messages } = runPath(beam, grid);
+      if (bfsPath(grid).length > 0 && path.length === 0) {
+        failed++;
+        expect(messages.at(-1)!.startsWith('Beam search failed')).toBe(true);
+      }
+    }
+    expect(failed).toBeGreaterThan(0);
   });
 });

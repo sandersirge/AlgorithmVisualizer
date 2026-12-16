@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <vector>
 
 // A move from one node to another and what it costs
@@ -28,6 +29,11 @@ public:
 
 class Grid;
 
+// The estimate the informed searches use (SearchProblem::heuristic). Default is the space's own:
+// octile distance on grids with diagonal moves, Manhattan without, straight-line on graphs. The others
+// measure on the grid's cells (SearchProblem::grid); graphs keep Default for them (Zero works anywhere).
+enum class Heuristic : std::uint8_t { Default, Manhattan, Euclidean, Chebyshev, Octile, Zero };
+
 // Dynamic pathfinding (LPA*, D* Lite): cells whose weight the user changed while the run played.
 // The run applies a change at its first check (before an expansion, after a move) once it has
 // emitted `at` events, so replaying the same changes gives the same events: the player can record,
@@ -51,4 +57,7 @@ struct SearchProblem {
 	// applied to. That grid is the run's own copy, the same object as space and grid. Null = static.
 	const std::vector<CostChange>* changes = nullptr;
 	Grid* editable = nullptr;
+	Heuristic heuristic = Heuristic::Default;
+	// Weighted A*: f = g + w h with w = weightTenths / 10 (10..50; integers keep both apps exact)
+	int weightTenths = 20;
 };

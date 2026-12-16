@@ -4,6 +4,8 @@
 #include "core/graph_state.hpp"
 #include "core/graph_tracer.hpp"
 #include "core/grid.hpp"
+#include "core/grid_graph.hpp"
+#include "core/mazes.hpp"
 #include "core/paths.hpp"
 #include "core/player.hpp"
 #include "gui/caption.hpp"
@@ -35,7 +37,8 @@ public:
 	void seek(std::size_t step) override;
 	void playback() override;
 	// edit=STEP:X1,Y1-X2,Y2[:WEIGHT]: paints a wall (or weight) line at that step of a dynamic run, as
-	// the mouse would (for screenshots of a repair); other options as PlayerMode
+	// the mouse would (for screenshots of a repair); heuristic=ID (heuristicId), weight=W (weighted A*,
+	// 1..5); other options as PlayerMode
 	bool setOption(std::string_view name, std::string_view value) override;
 	void saveSettings(Settings& settings) const override;
 	void loadSettings(const Settings& settings) override;
@@ -47,7 +50,7 @@ private:
 	// While painting, the run restarts at most this often (and once more when the mouse is released)
 	static constexpr double RESTART_INTERVAL = 0.1;
 
-	const PathAlgorithm& algorithm() const { return pathAlgorithms()[static_cast<size_t>(algorithmIndex_)]; }
+	const PathAlgorithm& algorithm() const { return gridAlgorithms()[static_cast<size_t>(algorithmIndex_)]; }
 	// A new run of the selected algorithm on a copy of the edited grid
 	void restartRun();
 	// Starts the run on runGrid_ (and for dynamic runs a copy of it, which takes changes_)
@@ -84,15 +87,29 @@ private:
 	// Distances: steps for BFS/DFS/bidirectional BFS, cost / 10 otherwise
 	std::string formatDistance(long long distance) const;
 	std::string cellName(int cell) const;
-	std::string_view algorithmId() const override { return algorithm().id; }
-	std::string_view algorithmName() const override { return algorithm().name; }
-	const std::vector<std::string_view>& pseudocode() const override { return algorithm().pseudocode; }
-	std::string_view stepUnit() const override { return algorithm().stepUnit; }
-	const std::vector<CallSignature>& callSignatures() const override { return algorithm().calls; }
+	// While a maze is built these describe its generator (see building_)
+	std::string_view algorithmId() const override { return building_ ? buildMaze().id : algorithm().id; }
+	std::string_view algorithmName() const override {
+		return building_ ? mazeName(buildMaze().kind) : algorithm().name;
+	}
+	const std::vector<std::string_view>& pseudocode() const override {
+		return building_ ? buildMaze().pseudocode : algorithm().pseudocode;
+	}
+	std::string_view stepUnit() const override {
+		return building_ ? buildMaze().stepUnit : algorithm().stepUnit;
+	}
+	const std::vector<CallSignature>& callSignatures() const override {
+		static const std::vector<CallSignature> NONE;
+		return building_ ? NONE : algorithm().calls;
+	}
 	std::string nodeName(int node) const override { return cellName(node); }
 	std::string describe(const Event& event) const override;
 	Caption captionFor(const Event* event) const override;
 	Caption dynamicCaption(const Event& event) const;
+	// Spanning trees and components on the cell graph: edges and component colours in words
+	Caption cellGraphCaption(const Event& event) const;
+	// "(1, 2) - (2, 2)"
+	std::string edgeName(int edge) const;
 	// "g = 8.4   h = 6.0   f = 14.4" (or steps / distance) for a node of the current run
 	std::string numbersFor(int cell, long long distance) const;
 	// Cost of the found path in the run's grid
@@ -143,4 +160,30 @@ private:
 	std::vector<CostChange> changes_;
 	std::unique_ptr<SearchProblem> problem_;
 	std::unique_ptr<GraphTracer> tracer_;
+	std::unique_ptr<GridGraph> cellGraph_; // runGrid_'s cells as a graph (cellGraph algorithms)
+	// The informed searches' estimate, and weighted A*'s w in tenths (1.0 .. 5.0 in steps of 0.5)
+	Heuristic heuristic_ = Heuristic::Default;
+	int weightTenths_ = 20;
+
+	// Watching a maze being built (grid_mode_build.cpp). With watchBuild_ on, Generate makes grid_ the
+	// finished maze at once, sets up the search on it as always, and then plays the maze generator's
+	// run in the player instead: playback, speed, step back, captions and pseudocode as for a search.
+	// The drawing shows the run's own cells. When the run ends, or a search is picked, the grid edited,
+	// resized or cleared, restartRun() goes back to the search on the finished maze.
+	const MazeInfo& buildMaze() const { return mazeInfo(ALL_MAZES[buildIndex_]); }
+	// before = grid_ before generateMaze() made it the finished maze
+	void startBuild(const Grid& before);
+	// The build run's grid at the step shown
+	Grid buildGrid() const;
+	Caption buildCaption(const Event* event) const;
+	void buildInfo();
+	// The "Watch it being built" checkbox (and a button to skip to the search while building)
+	void buildControls();
+	std::vector<std::pair<sf::Color, const char*>> buildLegend() const;
+	sf::Color buildCellColor(const Grid& grid, int cell, NodeMark mark) const;
+	bool watchBuild_ = false;
+	bool building_ = false;           // the player plays the build run
+	int buildIndex_ = 0;              // the maze being built (index into ALL_MAZES)
+	std::unique_ptr<Grid> buildGrid_; // the build run's grid, changed by the generator as it runs ahead
+	std::unique_ptr<MazeTracer> buildTracer_;
 };

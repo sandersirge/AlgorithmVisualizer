@@ -44,8 +44,8 @@ for the panels.
   as a line, and a fading glow on the cells changed by the last steps.
 - **Breakpoints:** click a pseudocode line (a red dot appears) and playing pauses each time that line
   runs, e.g. on every swap or every merge. Click it again to remove it.
-- **Call stack:** recursive algorithms (merge, quick and 3-way quick sort, stooge, bitonic, MSD
-  radix, IDA*, Tarjan) list their active calls, innermost on top: `mergeSort(0, 14)` inside
+- **Call stack:** recursive algorithms (merge, in-place merge, quick and 3-way quick sort, introsort,
+  pdqsort, stooge, bitonic, MSD radix, IDA*, Tarjan) list their active calls, innermost on top: `mergeSort(0, 14)` inside
   `mergeSort(0, 29)`. Hover a row to see what that call works on (its range under the bars, or its
   cell or node). Merge sort's copies to and from `aux` fly between the two strips.
 - **Whole steps:** `<<` and `>>` (or Shift+arrows) jump a whole pass, merge, partition or node
@@ -59,9 +59,9 @@ for the panels.
 | Exchange | bubble, cocktail shaker, odd-even, gnome, comb |
 | Selection | selection, cycle, pancake, heap |
 | Insertion | insertion, binary insertion, Shell (Ciura gaps) |
-| Merge and partition | merge, Timsort (simplified), quick (Lomuto), 3-way quick, dual-pivot quick, introsort, bitonic |
-| Distribution | counting, radix LSD (base 10, 2 and 16), radix MSD, bucket |
-| Slow on purpose | stooge, bogo |
+| Merge and partition | merge, Timsort (simplified), in-place merge (SymMerge), quick (Lomuto), 3-way quick, dual-pivot quick, introsort, pdqsort (simplified), bitonic |
+| Distribution | counting, radix LSD (base 10, 2, 16 and 256), radix MSD, bucket, bead (gravity) |
+| Slow on purpose | stooge, bogo, sleep (simulated) |
 
 Each comes with its pseudocode, best/average/worst time, space, stability and a short description.
 **Sound** (View > Sound, off by default): a short tone per comparison and write, pitched by value,
@@ -87,9 +87,14 @@ array of counting, radix and bucket sort.
 
 Draw walls and weighted cells (1-9) with the mouse (Ctrl+Z undoes), drag the start and goal, toggle diagonal moves
 (never cutting corners) and generate mazes: recursive backtracker, randomized Prim, randomized
-Kruskal, recursive division, Wilson's, Aldous-Broder, growing tree, sidewinder, binary tree, random
-walls, random weights. Moves cost 1 (1.4 diagonally) times the
-weight of the cell entered.
+Kruskal, recursive division, Wilson's, Aldous-Broder, growing tree, sidewinder, binary tree, Eller's
+(row by row), random walls, random weights. Moves cost 1 (1.4 diagonally) times the
+weight of the cell entered. Tick *Watch it being built* to see a maze generator at work: Generate
+then plays the generation in the normal player (speed, step back, captions, pseudocode, the
+generator's sets in colour), and the search runs on the finished maze when it ends.
+
+The informed searches take a **heuristic** (default, Manhattan, Euclidean, Chebyshev, octile, zero),
+and weighted A\* a **weight** slider (w = 1 to 5).
 
 **Race:** switch the grid tab to *Race* and pick 2 to 4 searches. They search the same grid side by
 side on one clock that counts cell operations (reaching, visiting or scanning a cell; marking the
@@ -101,8 +106,10 @@ and Dijkstra with the same path, while greedy best-first is quick but may take a
 |---|---|---|
 | Uninformed | breadth-first, depth-first, bidirectional BFS | fewest steps (DFS: any path) |
 | Uninformed | Dijkstra, bidirectional Dijkstra | cheapest path |
-| Informed | greedy best-first, A*, weighted A* (w = 2), IDA* | greedy: any path; weighted A*: at most twice the cheapest; A*, IDA*: cheapest |
-| Grid only | jump point search | cheapest when all weights are 1 |
+| Informed | greedy best-first, A*, weighted A* (w = 1 to 5), IDA*, bidirectional A* (average potential), beam search (width 4) | greedy, beam: any path (beam may miss one); weighted A*: at most w times the cheapest; A*, IDA*, bidirectional A*: cheapest |
+| Grid only | jump point search; Theta\* (any-angle: straight segments with line of sight) | JPS: cheapest when all weights are 1; Theta\*: never dearer than A\* |
+| Maze solvers (grid only) | dead-end filling, left- and right-hand wall follower (an agent walks; notices going in circles) | dead-end filling: fewest steps; wall follower: any path in a perfect maze |
+| Graph algorithms on the grid | Prim, Kruskal, Borůvka (spanning tree or forest of the open cells), connected components | edges drawn between cell centres |
 | Incremental | LPA\*, D\* Lite | cheapest; paint walls or weights *while they run* and the path repairs itself, reusing earlier work. D\* Lite walks an agent along the path and replans from where it stands when its way is blocked |
 
 ## Graph algorithms

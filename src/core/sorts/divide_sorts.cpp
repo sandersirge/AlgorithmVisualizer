@@ -386,36 +386,36 @@ Generator<Event> dualPivotQuickSort(SortTracer& t) {
 	YIELD_FROM(finish(t));
 }
 
-// Heap sort of a[lo..hi] only: the heap's root is lo (introsort's fallback)
-Generator<Event> siftDownRange(SortTracer& t, int lo, int i, int size) {
+// Heap sort of a[lo..hi] only: the heap's root is lo (the fallback of introsort and pdqsort)
+Generator<Event> siftDownRange(SortTracer& t, int lo, int i, int size, int line) {
 	while (true) {
 		int child = 2 * i + 1;
 		if (child >= size) {
 			co_return;
 		}
 		if (child + 1 < size) {
-			co_yield t.compare(lo + child + 1, lo + child, 5);
+			co_yield t.compare(lo + child + 1, lo + child, line);
 			if (t.greater()) {
 				child++;
 			}
 		}
-		co_yield t.compare(lo + child, lo + i, 5);
+		co_yield t.compare(lo + child, lo + i, line);
 		if (!t.greater()) {
 			co_return;
 		}
-		co_yield t.swap(lo + child, lo + i, 5);
+		co_yield t.swap(lo + child, lo + i, line);
 		i = child;
 	}
 }
 
-Generator<Event> heapSortRange(SortTracer& t, int lo, int hi) {
+Generator<Event> heapSortRange(SortTracer& t, int lo, int hi, int line) {
 	int n = hi - lo + 1;
 	for (int i = n / 2 - 1; i >= 0; i--) {
-		YIELD_FROM(siftDownRange(t, lo, i, n));
+		YIELD_FROM(siftDownRange(t, lo, i, n, line));
 	}
 	for (int end = n - 1; end > 0; end--) {
-		co_yield t.swap(lo, lo + end, 5);
-		YIELD_FROM(siftDownRange(t, lo, 0, end));
+		co_yield t.swap(lo, lo + end, line);
+		YIELD_FROM(siftDownRange(t, lo, 0, end, line));
 	}
 }
 
@@ -434,7 +434,7 @@ Generator<Event> introRange(SortTracer& t, int lo, int hi, int depth, int callLi
 	if (depth == 0) {
 		co_yield t.message(
 		    "depth limit reached: heap sort on a[" + std::to_string(lo) + ".." + std::to_string(hi) + "]", 4);
-		YIELD_FROM(heapSortRange(t, lo, hi));
+		YIELD_FROM(heapSortRange(t, lo, hi, 5));
 		co_yield t.ret(callLine);
 		co_return;
 	}
@@ -486,6 +486,306 @@ Generator<Event> introSort(SortTracer& t) {
 	YIELD_FROM(finish(t, 9));
 }
 
+// Pattern-defeating quicksort (Orson Peters' pdqsort, Rust's sort_unstable and Boost's pdqsort),
+// simplified: both sides are recursive calls (the original loops on the right side) and the
+// insertion sort threshold is 16 instead of 24.
+constexpr int PDQ_SMALL = 16;        // smaller ranges are insertion sorted right away
+constexpr int PDQ_NINTHER = 128;     // larger ranges take the median of three medians
+constexpr int PDQ_PARTIAL_LIMIT = 8; // values a partial insertion sort may move before giving up
+
+// Orders a[i] <= a[j]
+Generator<Event> sort2(SortTracer& t, int i, int j, int line) {
+	co_yield t.compare(j, i, line);
+	if (t.less()) {
+		co_yield t.swap(i, j, line);
+	}
+}
+
+// Orders a[i] <= a[j] <= a[k]: the median ends up in the middle index
+Generator<Event> sort3(SortTracer& t, int i, int j, int k, int line) {
+	YIELD_FROM(sort2(t, i, j, line));
+	YIELD_FROM(sort2(t, j, k, line));
+	YIELD_FROM(sort2(t, i, j, line));
+}
+
+// Partitions a[lo+1..hi] around the pivot a[lo]: values < pivot (equalLeft: <= pivot) first.
+// split = the last index of the left part (lo when it is empty); already = no swap was needed.
+Generator<Event> pdqPartition(SortTracer& t, int lo, int hi, bool equalLeft, int line, int& split,
+                              bool& already) {
+	auto goesLeft = [&t, equalLeft] { return equalLeft ? t.lessOrEqual() : t.less(); };
+	int i = lo + 1;
+	int j = hi;
+	bool first = true;
+	while (true) {
+		while (i <= j) {
+			co_yield t.compare(i, lo, line);
+			if (!goesLeft()) {
+				break;
+			}
+			i++;
+		}
+		while (i <= j) {
+			co_yield t.compare(j, lo, line);
+			if (goesLeft()) {
+				break;
+			}
+			j--;
+		}
+		if (first) {
+			already = i > j;
+			first = false;
+		}
+		if (i >= j) {
+			break;
+		}
+		co_yield t.swap(i, j, line);
+		i++;
+		j--;
+	}
+	split = j;
+}
+
+// Insertion sort that gives up once it has moved more than PDQ_PARTIAL_LIMIT values; sorted = it
+// finished. Cheap on ranges that are already (nearly) sorted, which is what makes pdqsort linear on them.
+Generator<Event> partialInsertion(SortTracer& t, int lo, int hi, bool& sorted) {
+	int moved = 0;
+	sorted = true;
+	for (int i = lo + 1; i <= hi && sorted; i++) {
+		int key = t.at(i);
+		co_yield t.pivot(i, 9);
+		int j = i - 1;
+		while (j >= lo) {
+			co_yield t.compareValue(j, key, 9);
+			if (!t.greater()) {
+				break;
+			}
+			co_yield t.set(j + 1, t.at(j), 9);
+			j--;
+			moved++;
+		}
+		if (j + 1 != i) {
+			co_yield t.set(j + 1, key, 9);
+		}
+		sorted = moved <= PDQ_PARTIAL_LIMIT;
+	}
+	if (t.pivotIndex() != -1) {
+		co_yield t.pivot(-1, 9);
+	}
+	if (!sorted) {
+		co_yield t.message("more than " + std::to_string(PDQ_PARTIAL_LIMIT) + " moves: give up, partition",
+		                   9);
+	}
+}
+
+// Swaps a few values of a[lo..hi] (one side of a bad partition) so that a pattern which fooled the
+// pivot choice is not met again
+Generator<Event> breakPatterns(SortTracer& t, int lo, int hi) {
+	int size = hi - lo + 1;
+	if (size < PDQ_SMALL) {
+		co_return;
+	}
+	int quarter = size / 4;
+	co_yield t.swap(lo, lo + quarter, 8);
+	co_yield t.swap(hi, hi + 1 - quarter, 8);
+	if (size > PDQ_NINTHER) {
+		co_yield t.swap(lo + 1, lo + quarter + 1, 8);
+		co_yield t.swap(lo + 2, lo + quarter + 2, 8);
+		co_yield t.swap(hi - 1, hi - quarter, 8);
+		co_yield t.swap(hi - 2, hi - 1 - quarter, 8);
+	}
+}
+
+Generator<Event> pdqRange(SortTracer& t, int lo, int hi, int bad, bool leftmost, int callLine) {
+	if (hi <= lo) {
+		co_return;
+	}
+	co_yield t.call(0, lo, hi, bad, 0);
+	t.beginStep();
+	co_yield t.range(lo, hi, 1);
+	int size = hi - lo + 1;
+	if (size < PDQ_SMALL) {
+		YIELD_FROM(insertionRange(t, lo, hi, 1, 1, 1));
+		co_yield t.ret(callLine);
+		co_return;
+	}
+	// Pivot to a[lo]: the median of a[lo], a[mid], a[hi], or Tukey's ninther for large ranges
+	int mid = lo + size / 2;
+	if (size > PDQ_NINTHER) {
+		YIELD_FROM(sort3(t, lo, mid, hi, 2));
+		YIELD_FROM(sort3(t, lo + 1, mid - 1, hi - 1, 2));
+		YIELD_FROM(sort3(t, lo + 2, mid + 1, hi - 2, 2));
+		YIELD_FROM(sort3(t, mid - 1, mid, mid + 1, 2));
+		co_yield t.swap(lo, mid, 2);
+	} else {
+		YIELD_FROM(sort3(t, mid, lo, hi, 2));
+	}
+	co_yield t.pivot(lo, 2);
+	int split = lo;
+	bool already = false;
+	// a[lo-1] is from an earlier partition, so it is <= every value here. If it equals the pivot,
+	// the values equal to the pivot are done: move them to the front and sort only the rest
+	// (this keeps many duplicates linear).
+	if (!leftmost) {
+		co_yield t.compare(lo - 1, lo, 3);
+		if (!t.less()) {
+			YIELD_FROM(pdqPartition(t, lo, hi, true, 4, split, already));
+			co_yield t.pivot(-1, 4);
+			YIELD_FROM(pdqRange(t, split + 1, hi, bad, false, 4));
+			co_yield t.ret(callLine);
+			co_return;
+		}
+	}
+	YIELD_FROM(pdqPartition(t, lo, hi, false, 5, split, already));
+	if (split != lo) {
+		co_yield t.swap(lo, split, 5);
+	}
+	int p = split;
+	co_yield t.pivot(-1, 5);
+	int leftSize = p - lo;
+	int rightSize = hi - p;
+	if (leftSize < size / 8 || rightSize < size / 8) {
+		bad--;
+		co_yield t.message("bad partition (" + std::to_string(leftSize) + " | " + std::to_string(rightSize) +
+		                       "): " + std::to_string(bad) + " more allowed",
+		                   6);
+		if (bad == 0) {
+			co_yield t.message("too many bad partitions: heap sort on a[" + std::to_string(lo) + ".." +
+			                       std::to_string(hi) + "]",
+			                   7);
+			YIELD_FROM(heapSortRange(t, lo, hi, 7));
+			co_yield t.ret(callLine);
+			co_return;
+		}
+		YIELD_FROM(breakPatterns(t, lo, p - 1));
+		YIELD_FROM(breakPatterns(t, p + 1, hi));
+	} else if (already) {
+		co_yield t.message("already partitioned: try insertion sort on both sides", 9);
+		bool sorted = false;
+		YIELD_FROM(partialInsertion(t, lo, p - 1, sorted));
+		if (sorted) {
+			YIELD_FROM(partialInsertion(t, p + 1, hi, sorted));
+		}
+		if (sorted) {
+			co_yield t.ret(callLine);
+			co_return;
+		}
+	}
+	YIELD_FROM(pdqRange(t, lo, p - 1, bad, leftmost, 10));
+	YIELD_FROM(pdqRange(t, p + 1, hi, bad, false, 10));
+	co_yield t.ret(callLine);
+}
+
+Generator<Event> pdqSort(SortTracer& t) {
+	int bad = 0; // bad partitions allowed before heap sort: log2 n
+	for (int n = t.size(); n > 1; n /= 2) {
+		bad++;
+	}
+	YIELD_FROM(pdqRange(t, 0, t.size() - 1, bad, true, 0));
+	YIELD_FROM(finish(t));
+}
+
+// In-place merge sort as Go's sort.Stable: insertion sort blocks of 8 (Go: 20), then merge
+// neighbouring runs bottom-up with SymMerge (Kim and Kutzner 2004), which needs no buffer: it
+// rotates the middle part into place and recurses. O(n log n) comparisons, O(n log^2 n) swaps.
+constexpr int SYM_BLOCK = 8;
+
+// Reverses a[lo..hi] by swaps; three reversals rotate a range
+Generator<Event> reverseRange(SortTracer& t, int lo, int hi, int line) {
+	for (; lo < hi; lo++, hi--) {
+		co_yield t.swap(lo, hi, line);
+	}
+}
+
+// Merges the sorted runs a[lo..mid-1] and a[mid..hi] (Go's symMerge(lo, mid, hi + 1))
+Generator<Event> symMerge(SortTracer& t, int lo, int mid, int hi, int callLine) {
+	co_yield t.call(0, lo, hi, mid, 2);
+	co_yield t.range(lo, hi, 2);
+	int end = hi + 1;
+	if (mid - lo == 1) {
+		// One value on the left: binary search the first right value >= it, shift it there
+		int i = mid;
+		int j = end;
+		while (i < j) {
+			int h = (i + j) / 2;
+			co_yield t.compare(h, lo, 3);
+			if (t.less()) {
+				i = h + 1;
+			} else {
+				j = h;
+			}
+		}
+		for (int k = lo; k < i - 1; k++) {
+			co_yield t.swap(k, k + 1, 3);
+		}
+	} else if (end - mid == 1) {
+		// One value on the right: binary search the first left value > it, shift it there
+		int i = lo;
+		int j = mid;
+		while (i < j) {
+			int h = (i + j) / 2;
+			co_yield t.compare(mid, h, 3);
+			if (!t.less()) {
+				i = h + 1;
+			} else {
+				j = h;
+			}
+		}
+		for (int k = mid; k > i; k--) {
+			co_yield t.swap(k, k - 1, 3);
+		}
+	} else {
+		// Find the cut: a[start..mid-1] (the left run's large values) and a[mid..cut-1] (the right
+		// run's small values) are symmetric around the middle of the whole range and change places
+		int half = (lo + end) / 2;
+		int n = half + mid;
+		int start = mid > half ? n - end : lo;
+		int r = mid > half ? half : mid;
+		int p = n - 1;
+		while (start < r) {
+			int c = (start + r) / 2;
+			co_yield t.compare(p - c, c, 4);
+			if (!t.less()) {
+				start = c + 1;
+			} else {
+				r = c;
+			}
+		}
+		int cut = n - start;
+		if (start < mid && mid < cut) {
+			YIELD_FROM(reverseRange(t, start, mid - 1, 5));
+			YIELD_FROM(reverseRange(t, mid, cut - 1, 5));
+			YIELD_FROM(reverseRange(t, start, cut - 1, 5));
+		}
+		if (lo < start && start < half) {
+			YIELD_FROM(symMerge(t, lo, start, half - 1, 6));
+		}
+		if (half < cut && cut < end) {
+			YIELD_FROM(symMerge(t, half, cut, hi, 6));
+		}
+	}
+	co_yield t.ret(callLine);
+}
+
+Generator<Event> inPlaceMergeSort(SortTracer& t) {
+	int n = t.size();
+	for (int lo = 0; lo < n - 1; lo += SYM_BLOCK) {
+		int hi = std::min(n, lo + SYM_BLOCK) - 1;
+		t.beginStep();
+		co_yield t.range(lo, hi, 0);
+		YIELD_FROM(insertionRange(t, lo, hi, 0, 0, 0));
+	}
+	for (int width = SYM_BLOCK; width < n; width *= 2) {
+		for (int lo = 0; lo + width < n; lo += 2 * width) {
+			t.beginStep();
+			if (lo == 0) {
+				co_yield t.message("merging runs of " + std::to_string(width), 1);
+			}
+			YIELD_FROM(symMerge(t, lo, lo + width, std::min(n, lo + 2 * width) - 1, 1));
+		}
+	}
+	YIELD_FROM(finish(t));
+}
+
 } // namespace
 
 std::vector<SortAlgorithm> divideSorts() {
@@ -531,6 +831,31 @@ std::vector<SortAlgorithm> divideSorts() {
 	        .maxSize = 2000,
 	        .stepUnit = "run or merge",
 	        .run = timSort,
+	    },
+	    {
+	        .id = "inplace_merge",
+	        .name = "In-place merge sort (SymMerge)",
+	        .family = "Merge and partition",
+	        .description =
+	            "Stable merge sort without a helper array, as Go's sort.Stable: insertion sort on blocks "
+	            "of 8, then neighbouring runs are merged bottom-up with SymMerge (Kim and Kutzner), which "
+	            "binary searches a cut, rotates the middle part into place by three reversals and merges "
+	            "the two smaller halves the same way. O(n log^2 n) swaps instead of O(n) memory. (Not a "
+	            "true block merge sort: WikiSort and GrailSort reach O(n log n) with much more code.)",
+	        .pseudocode = {"insertion sort each block of 8",
+	                       "for width = 8, 16, 32, ...: symMerge each pair of neighbouring runs",
+	                       "symMerge(lo, hi, mid):  (merge a[lo..mid-1] and a[mid..hi])",
+	                       "  if a run has one value: binary search its place, swap it there",
+	                       "  binary search the cut: a[start..mid-1] > a[mid..cut-1], symmetric around "
+	                       "the middle",
+	                       "  rotate them: reverse both, then reverse a[start..cut-1]",
+	                       "  symMerge(lo, middle-1, start); symMerge(middle, hi, cut)"},
+	        .complexity = {"O(n)", "O(n log^2 n)", "O(n log^2 n)", "O(log n)"},
+	        .stable = true,
+	        .maxSize = 1000,
+	        .stepUnit = "block or merge",
+	        .calls = {{"symMerge", {"lo", "hi", "mid"}}},
+	        .run = inPlaceMergeSort,
 	    },
 	    {
 	        .id = "quick",
@@ -610,6 +935,32 @@ std::vector<SortAlgorithm> divideSorts() {
 	        .stepUnit = "partition",
 	        .calls = {{"intro", {"lo", "hi", "depth"}}},
 	        .run = introSort,
+	    },
+	    {
+	        .id = "pdq",
+	        .name = "Pattern-defeating quicksort",
+	        .family = "Merge and partition",
+	        .description =
+	            "pdqsort (Rust's sort_unstable, Boost): introsort's idea with a few tricks. A partition that "
+	            "needed no swap hints at sorted data, so a short insertion sort is tried that gives up "
+	            "after 8 moves (linear on sorted input). A very uneven partition counts as bad and breaks "
+	            "patterns by swapping a few values; after log2 n bad ones that range is heap sorted. Values "
+	            "equal to the value before the range are put aside at once (linear on many duplicates).",
+	        .pseudocode =
+	            {"pdq(lo, hi, bad):", "  if hi - lo + 1 < 16: insertion sort a[lo..hi]; return",
+	             "  pivot = median of 3 (ninther over 128 values), moved to a[lo]",
+	             "  if not leftmost and a[lo-1] == pivot:",
+	             "    put the values == pivot first; pdq(the rest); return",
+	             "  partition: < pivot left, >= pivot right; already = no swaps needed",
+	             "  if one side < size / 8: bad partition", "    if --bad == 0: heap sort a[lo..hi]; return",
+	             "    break patterns: swap a few values on both sides",
+	             "  elif already: insertion sort both sides (give up after 8 moves); if done: return",
+	             "  pdq(lo, p-1, bad); pdq(p+1, hi, bad)"},
+	        .complexity = {"O(n)", "O(n log n)", "O(n log n)", "O(log n)"},
+	        .maxSize = 2000,
+	        .stepUnit = "range",
+	        .calls = {{"pdq", {"lo", "hi", "bad"}}},
+	        .run = pdqSort,
 	    },
 	    {
 	        .id = "bitonic",

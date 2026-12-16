@@ -7,7 +7,7 @@ item says what to do, why, roughly how big it is (**S** = an evening, **M** = a 
 ## Progress
 
 Items marked **done** below are released: phase 1 in v1.1.0, 2.1, 2.2, 2.4 and 2.5 in v1.2.0 (2.9 after it).
-2.3, 2.6, 2.7, 2.10, 3.3, 3.5 and parts of 3.1, 3.2 and 3.4 are done and not released yet. Notes:
+2.3, 2.6, 2.7, 2.10 and all of phase 3 are done and not released yet. Notes:
 
 - 1.2: `cppcoreguidelines-avoid-reference-coroutine-parameters` is *not* enabled. Every algorithm
   takes its long-lived tracer (and graph or problem) by reference, so the check would flag ~60
@@ -39,7 +39,7 @@ Items marked **done** below are released: phase 1 in v1.1.0, 2.1, 2.2, 2.4 and 2
 - 3.1 / 3.2 / 3.4 so far: introsort, dual-pivot quick sort, binary insertion sort, radix LSD in base
   2 and 16; weighted A\* (fixed w = 2, no slider yet) and bidirectional Dijkstra (reverse costs from
   `Grid::predecessors`); Wilson's, Aldous-Broder, growing tree, sidewinder and binary tree mazes.
-- 4.4: not WebAssembly but a port: the core (events, player, tracers, 27 sorts, 11 path searches, 11
+- 4.4: not WebAssembly but a port: the core (events, player, tracers, 27 sorts (32 by now), 11 path searches, 11
   mazes, 7 graph algorithms, presets) is TypeScript in `web/src/app/core`, with generators in place
   of the coroutines and SplitMix64 on BigInt so seeds give the same data as the desktop app (graph
   presets were compared against `graph.cpp` output). The UI is Angular with canvas drawing and its
@@ -72,7 +72,23 @@ Items marked **done** below are released: phase 1 in v1.1.0, 2.1, 2.2, 2.4 and 2
   capacities are the edge weights, source/sink the start/goal, and the minimum cut is shown at the
   end. TSP uses shortest-path distances, so the graph need not be complete. New presets: flow
   network, bipartite, Euler. Tested against brute-force or simpler references (`flow_test`,
-  `graph_more_test` and their web twins). The parity fixture now holds 811 runs.
+  `graph_more_test` and their web twins). The parity fixture now holds 811 runs (1109 after the rest of phase 3).
+- 3.1: pdqsort recurses on both sides and uses 16 as its insertion threshold (real: 24); a
+  hill-climbed killer input in the tests reaches the heap sort fallback. The "block merge sort" is
+  SymMerge (Go's `sort.Stable`: O(n log² n) swaps, no buffer), not WikiSort/GrailSort. Bead sort
+  writes back the row widths, not the values (`rebuildsValues`: tests give it plain keys). Sleep
+  sort is simulated tick by tick; same-tick values wake in index order.
+- 3.2: heuristics and the weight live on `SearchProblem`; "default" is the old behaviour, so the old
+  runs kept their hashes. Bidirectional A\* uses the average potential (bidirectional Dijkstra on
+  adjusted, never negative costs), so the usual stopping rule is exact. Theta\*'s segments cost
+  min(ceil(10 × length), octile) × the heaviest cell crossed. Beam search (width 4) and the wall
+  followers are not complete, so they are grid-tab extras (`gridAlgorithms()`) that do not race.
+- 3.4: every maze generator is a coroutine (`core/mazes`) yielding the new `CellWeight` event plus
+  marks and sets; `generateMaze` runs it to the end and gives the same grids as before (tested
+  against the old output's hashes).
+- 3.6: `GridGraph` (open cells as nodes, an edge per move, weight = mean of both directions) with
+  grid versions of Prim, Kruskal, Borůvka and connected components; the graph tab's own algorithms
+  stop at 26 nodes (4.3).
 - Exports: the web race and benchmark views got the Export section; `--record --motion K` draws each
   step's animation in K frames.
 - Also fixed on the way: grid drags could get stuck when the mouse was released over a panel;
@@ -119,12 +135,12 @@ Features that help a learner follow what happens, not just watch it.
 
 | # | Item | Size | Notes |
 |---|---|---|---|
-| 3.1 | **partly done** (introsort, dual-pivot quick, binary insertion, radix base 2 and 16) Sorting: **introsort / pdqsort** (what `std::sort` really does), **block merge sort** (in-place stable), **bead sort**, **sleep sort**, **radix with a selectable base** (2, 10, 16, 256) | M | `src/core/sorts/`; the tracer already covers everything these need |
-| 3.2 | **partly done** (weighted A\* with w = 2, bidirectional Dijkstra) Path search: **weighted A\*** (h × w, w slider), **selectable heuristics** (Manhattan, Euclidean, Chebyshev, octile, 0), **bidirectional Dijkstra / A\***, **Theta\*** (any-angle paths), **beam search** | M | `src/core/paths/`; heuristics through `SearchProblem` |
+| 3.1 | **done** Sorting: **introsort / pdqsort** (what `std::sort` really does), **block merge sort** (in-place stable), **bead sort**, **sleep sort**, **radix with a selectable base** (2, 10, 16, 256) | M | `src/core/sorts/`; the tracer already covers everything these need |
+| 3.2 | **done** Path search: **weighted A\*** (h × w, w slider), **selectable heuristics** (Manhattan, Euclidean, Chebyshev, octile, 0), **bidirectional Dijkstra / A\***, **Theta\*** (any-angle paths), **beam search** | M | `src/core/paths/`; heuristics through `SearchProblem` |
 | 3.3 | **done** Dynamic pathfinding: **D\* Lite / LPA\***, where walls can be painted *while* the search runs and the path repairs itself | L | needs events that change the grid during a run; impressive demo |
-| 3.4 | **partly done** (Wilson's, Aldous-Broder, growing tree, sidewinder, binary tree) Mazes: **Wilson's**, **Aldous-Broder**, **Eller's**, **growing tree**, **sidewinder**, **binary tree**; maze solvers **wall follower** and **dead-end filling**; animate generation as its own run | M | `grid.cpp`; generation as a generator gives step playback for free |
+| 3.4 | **done** Mazes: **Wilson's**, **Aldous-Broder**, **Eller's**, **growing tree**, **sidewinder**, **binary tree**; maze solvers **wall follower** and **dead-end filling**; animate generation as its own run | M | `grid.cpp`; generation as a generator gives step playback for free |
 | 3.5 | **done** Graphs: **max flow** (Edmonds-Karp, Dinic) with residual edges, **bipartite matching** (Hopcroft-Karp), **articulation points and bridges**, **Kosaraju** next to Tarjan, **Euler path** (Hierholzer), **greedy / DSatur colouring**, **bipartiteness check**, **TSP heuristics** (nearest neighbour, 2-opt) | L | `src/core/graph_algorithms/`; flow needs edge capacities and a flow label per edge |
-| 3.6 | **Grid as a graph source**: run the graph algorithms (MST, SCC) on the grid's cells | S | `Grid` already implements `SearchSpace`; needs edge ids |
+| 3.6 | **done** **Grid as a graph source**: run the graph algorithms (MST, SCC) on the grid's cells | S | `Grid` already implements `SearchSpace`; needs edge ids |
 
 ## Phase 4 (v2.0): bigger steps
 

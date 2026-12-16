@@ -21,6 +21,20 @@ export interface SearchSpace {
 }
 
 /**
+ * The estimate the informed searches use (SearchProblem.heuristic). Default is the space's own:
+ * octile distance on grids with diagonal moves, Manhattan without, straight-line on graphs. The others
+ * measure on the grid's cells (SearchProblem.grid); graphs keep Default for them (Zero works anywhere).
+ */
+export enum Heuristic {
+  Default,
+  Manhattan,
+  Euclidean,
+  Chebyshev,
+  Octile,
+  Zero,
+}
+
+/**
  * Dynamic pathfinding (LPA*, D* Lite): cells whose weight the user changed while the run played.
  * The run applies a change at its first check (before an expansion, after a move) once it has
  * emitted `at` events, so replaying the same changes gives the same events: the player can record,
@@ -50,4 +64,8 @@ export interface SearchProblem {
    */
   changes?: readonly CostChange[];
   editable?: import('./grid').Grid;
+  /** Default when missing */
+  heuristic?: Heuristic;
+  /** Weighted A*: f = g + w h with w = weightTenths / 10 (10..50; integers keep both apps exact); 20 when missing */
+  weightTenths?: number;
 }

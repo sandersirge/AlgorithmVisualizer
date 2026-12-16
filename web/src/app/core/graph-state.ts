@@ -37,6 +37,8 @@ export interface GraphState {
   matrix: Float64Array;
   next: Int32Array;
   frames: Frame[];
+  /** Maze generation runs: every grid cell's weight (0 = wall), changed by CellWeight; empty otherwise */
+  cells: Uint8Array;
   visited: number;
   reached: number;
   accepted: number;
@@ -58,6 +60,7 @@ export function initialGraphState(nodes: number, edges = 0, matrix = false): Gra
     matrix: new Float64Array(m * m).fill(INF_DISTANCE),
     next: new Int32Array(m * m).fill(-1),
     frames: [],
+    cells: new Uint8Array(0),
     visited: 0,
     reached: 0,
     accepted: 0,
@@ -79,6 +82,7 @@ export function cloneGraphState(s: GraphState): GraphState {
     matrix: s.matrix.slice(),
     next: s.next.slice(),
     frames: s.frames.map((f) => ({ kind: f.kind, args: [...f.args] as Frame['args'] })),
+    cells: s.cells.slice(),
   };
 }
 
@@ -125,6 +129,9 @@ export function applyGraph(s: GraphState, e: Event): void {
     case EventType.NodeGroup:
       s.group[i] = e.value;
       break;
+    case EventType.CellWeight:
+      s.cells[i] = e.value;
+      break;
     case EventType.Call:
     case EventType.Return:
       s.calls += applyFrame(s.frames, e);
@@ -164,6 +171,9 @@ export function undoGraph(s: GraphState, e: Event): void {
       break;
     case EventType.NodeGroup:
       s.group[i] = e.old;
+      break;
+    case EventType.CellWeight:
+      s.cells[i] = e.old;
       break;
     case EventType.Call:
     case EventType.Return:

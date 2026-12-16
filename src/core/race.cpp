@@ -77,6 +77,9 @@ const std::vector<int>& PathRace::path(std::size_t lane) const {
 
 long long PathRace::pathCost(std::size_t lane) const {
 	const std::vector<int>& cells = path(lane);
+	if (algorithm(lane).anyAngle) {
+		return anyAnglePathCost(*grid_, cells); // Theta*'s segments cost their straight lines
+	}
 	long long cost = 0;
 	std::vector<Arc> arcs;
 	for (std::size_t i = 1; i < cells.size(); i++) {

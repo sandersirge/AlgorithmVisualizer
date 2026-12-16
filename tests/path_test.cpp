@@ -82,8 +82,11 @@ Grid randomGrid(int width, int height, double walls, bool weights, bool diagonal
 	return grid;
 }
 
-void testSearch(const PathAlgorithm& algorithm, const Grid& grid, const std::string& name) {
+void testSearch(const PathAlgorithm& algorithm, const Grid& grid, const std::string& name,
+                Heuristic heuristic = Heuristic::Default, int weightTenths = 20) {
 	SearchProblem problem{grid, &grid, grid.start(), grid.goal()};
+	problem.heuristic = heuristic;
+	problem.weightTenths = weightTenths;
 	GraphTracer tracer(grid.nodeCount());
 	std::vector<Event> events;
 	for (const Event& event : algorithm.run(tracer, problem)) {
@@ -99,20 +102,33 @@ void testSearch(const PathAlgorithm& algorithm, const Grid& grid, const std::str
 	auto hops = referenceDistances(grid, grid.start(), true);
 	bool reachable = costs[static_cast<size_t>(grid.goal())] != INF_DISTANCE;
 	const std::vector<int>& path = tracer.path();
-	check(path.empty() != reachable, name + ": finds a path exactly when the goal is reachable");
+	// The grid tab's extras (beam search, wall followers) may fail although there is a path
+	bool complete = findPath(algorithm.id) != nullptr;
+	if (complete) {
+		check(path.empty() != reachable, name + ": finds a path exactly when the goal is reachable");
+	} else {
+		check(reachable || path.empty(), name + ": no path when the goal is unreachable");
+		check(!path.empty() || tracer.messages().size() > 0, name + ": a failure says why");
+	}
 	if (reachable && !path.empty()) {
 		check(path.front() == grid.start() && path.back() == grid.goal(), name + ": path from start to goal");
-		long long cost = pathCost(grid, path);
-		check(cost >= 0, name + ": every step of the path is a legal move");
+		long long cost = algorithm.anyAngle ? anyAnglePathCost(grid, path) : pathCost(grid, path);
+		check(cost >= 0, name + (algorithm.anyAngle ? ": every segment has a line of sight"
+		                                            : ": every step of the path is a legal move"));
 		bool uniformCost = !algorithm.ignoresWeights || grid.uniform();
+		long long cheapest = costs[static_cast<size_t>(grid.goal())];
 		if (algorithm.optimality == Optimality::Cost && uniformCost) {
-			check(cost == costs[static_cast<size_t>(grid.goal())],
-			      std::format("{}: cheapest path ({} vs reference {})", name, cost,
-			                  costs[static_cast<size_t>(grid.goal())]));
+			check(cost == cheapest,
+			      std::format("{}: cheapest path ({} vs reference {})", name, cost, cheapest));
+		}
+		if (algorithm.anyAngle) {
+			// Every g is at most a grid path's cost, and the estimate never overestimates those
+			check(cost <= cheapest, std::format("{}: no costlier than A* ({} vs {})", name, cost, cheapest));
 		}
 		if (algorithm.id == "weighted_astar") {
-			// The heuristic counts twice, so the path costs at most twice the cheapest
-			check(cost <= 2 * costs[static_cast<size_t>(grid.goal())], name + ": at most twice the cheapest");
+			// The heuristic counts w times, so the path costs at most w times the cheapest
+			check(10 * cost <= weightTenths * cheapest,
+			      std::format("{}: at most w = {} times the cheapest", name, weightTenths / 10.0));
 		}
 		if (algorithm.optimality == Optimality::Hops) {
 			check(static_cast<long long>(path.size()) - 1 == hops[static_cast<size_t>(grid.goal())],
@@ -153,8 +169,12 @@ void testSearch(const PathAlgorithm& algorithm, const Grid& grid, const std::str
 
 void testSearches() {
 	Rng rng(2024);
-	for (const PathAlgorithm& algorithm : pathAlgorithms()) {
-		check(findPath(algorithm.id) == &algorithm, std::string(algorithm.id) + ": findPath");
+	for (const PathAlgorithm& algorithm : gridAlgorithms()) {
+		if (algorithm.cellGraph) {
+			continue; // grid_graph_test
+		}
+		check(findGridAlgorithm(algorithm.id) == &algorithm,
+		      std::string(algorithm.id) + ": findGridAlgorithm");
 		for (int round = 0; round < 160; round++) {
 			int width = rng.uniform(2, 14);
 			int height = rng.uniform(2, 12);
@@ -424,11 +444,290 @@ void testDynamicParity() {
 	}
 }
 
+// Distances from every cell to the goal: Dijkstra from the goal along the moves backwards
+std::vector<long long> distancesToGoal(const Grid& grid) {
+	std::vector<long long> dist(static_cast<size_t>(grid.nodeCount()), INF_DISTANCE);
+	using Entry = std::pair<long long, int>;
+	std::priority_queue<Entry, std::vector<Entry>, std::greater<>> queue;
+	dist[static_cast<size_t>(grid.goal())] = 0;
+	queue.emplace(0, grid.goal());
+	std::vector<Arc> arcs;
+	while (!queue.empty()) {
+		auto [d, u] = queue.top();
+		queue.pop();
+		if (d != dist[static_cast<size_t>(u)]) {
+			continue;
+		}
+		grid.predecessors(u, arcs);
+		for (const Arc& arc : arcs) {
+			if (d + arc.cost < dist[static_cast<size_t>(arc.to)]) {
+				dist[static_cast<size_t>(arc.to)] = d + arc.cost;
+				queue.emplace(d + arc.cost, arc.to);
+			}
+		}
+	}
+	return dist;
+}
+
+// Which heuristic is admissible (and consistent) where: Manhattan overestimates a diagonal step
+bool admissible(Heuristic heuristic, bool diagonal) {
+	return heuristic != Heuristic::Manhattan || !diagonal;
+}
+
+// The heuristics never overestimate where claimed and are consistent there; A* and bidirectional A*
+// with them find the cheapest path, and weighted A* stays within w times it
+void testHeuristics() {
+	check(std::size(ALL_HEURISTICS) == 6, "6 heuristics");
+	for (Heuristic heuristic : ALL_HEURISTICS) {
+		Heuristic back = Heuristic::Zero;
+		check(heuristicFromId(heuristicId(heuristic), back) && back == heuristic &&
+		          !heuristicName(heuristic).empty(),
+		      std::format("{}: id round trip", heuristicId(heuristic)));
+	}
+	Heuristic unknown = Heuristic::Octile;
+	check(!heuristicFromId("nope", unknown) && unknown == Heuristic::Octile,
+	      "unknown heuristic ids are refused");
+	// Exact values on a 9x7 grid from (1, 1) to (7, 4): dx = 6, dy = 3
+	Grid open(9, 7);
+	open.setStartAndGoal(open.index(1, 1), open.index(7, 4));
+	SearchProblem problem{open, &open, open.start(), open.goal()};
+	auto valueOf = [&](Heuristic heuristic) {
+		problem.heuristic = heuristic;
+		return estimate(problem, open.start(), open.goal());
+	};
+	check(valueOf(Heuristic::Default) == 72 && valueOf(Heuristic::Octile) == 72 &&
+	          valueOf(Heuristic::Manhattan) == 90 && valueOf(Heuristic::Chebyshev) == 60 &&
+	          valueOf(Heuristic::Euclidean) == 66 && valueOf(Heuristic::Zero) == 0,
+	      "heuristic values for dx = 6, dy = 3");
+	open.setDiagonal(false);
+	check(valueOf(Heuristic::Default) == 90, "default = Manhattan without diagonal moves");
+
+	Rng rng(606);
+	const PathAlgorithm& astar = *findPath("astar");
+	const PathAlgorithm& bidirectional = *findPath("bidirectional_astar");
+	const PathAlgorithm& weighted = *findPath("weighted_astar");
+	bool estimatesOk = true;
+	bool consistentOk = true;
+	for (int round = 0; round < 60; round++) {
+		bool diagonal = round % 2 == 0;
+		Grid grid = randomGrid(rng.uniform(3, 16), rng.uniform(3, 12), 0.1 * rng.uniform(0, 4),
+		                       round % 3 == 1, diagonal, rng);
+		std::vector<long long> toGoal = distancesToGoal(grid);
+		std::vector<Arc> arcs;
+		for (Heuristic heuristic : ALL_HEURISTICS) {
+			std::string name = std::format("{} round {} ({})", heuristicId(heuristic), round,
+			                               diagonal ? "diagonal" : "4-way");
+			SearchProblem p{grid, &grid, grid.start(), grid.goal()};
+			p.heuristic = heuristic;
+			if (admissible(heuristic, diagonal)) {
+				for (int cell = 0; cell < grid.nodeCount(); cell++) {
+					estimatesOk =
+					    estimatesOk && estimate(p, cell, grid.goal()) <= toGoal[static_cast<size_t>(cell)];
+					grid.neighbors(cell, arcs);
+					for (const Arc& arc : arcs) {
+						consistentOk = consistentOk && estimate(p, cell, grid.goal()) <=
+						                                   arc.cost + estimate(p, arc.to, grid.goal());
+					}
+				}
+				testSearch(astar, grid, "astar " + name, heuristic);
+				testSearch(bidirectional, grid, "bidirectional_astar " + name, heuristic);
+			}
+			for (int tenths = 10; tenths <= 50; tenths += 5) {
+				if (admissible(heuristic, diagonal) && heuristic != Heuristic::Zero) {
+					testSearch(weighted, grid, std::format("weighted_astar w={} {}", tenths / 10.0, name),
+					           heuristic, tenths);
+				}
+			}
+		}
+	}
+	check(estimatesOk, "admissible heuristics never overestimate the cost to the goal");
+	check(consistentOk, "admissible heuristics are consistent: h(u) <= w(u, v) + h(v)");
+
+	// A* with Manhattan on a 4-connected grid = Dijkstra; with Zero it expands like Dijkstra
+	Grid grid(20, 14);
+	grid.setDiagonal(false);
+	generateMaze(grid, MazeKind::RandomWeights, 9);
+	SearchProblem p{grid, &grid, grid.start(), grid.goal()};
+	p.heuristic = Heuristic::Manhattan;
+	GraphTracer a(grid.nodeCount());
+	for ([[maybe_unused]] const Event& event : astar.run(a, p)) {
+	}
+	GraphTracer d(grid.nodeCount());
+	for ([[maybe_unused]] const Event& event : findPath("dijkstra")->run(d, p)) {
+	}
+	check(pathCost(grid, a.path()) == pathCost(grid, d.path()) && !a.path().empty(),
+	      "A* with Manhattan on a 4-connected grid: Dijkstra's cost");
+	check(a.state().visited <= d.state().visited, "A* with Manhattan visits no more cells than Dijkstra");
+}
+
+// Theta*'s lines of sight: symmetric, never through walls or cut corners; a neighbour's segment costs
+// the move
+void testLineOfSight() {
+	Grid grid(5, 5);
+	grid.setWeight(grid.index(2, 2), Grid::WALL);
+	check(!lineOfSight(grid, grid.index(0, 2), grid.index(4, 2)), "a wall blocks the line");
+	check(lineOfSight(grid, grid.index(0, 0), grid.index(4, 1)), "a shallow line passes above the wall");
+	check(!lineOfSight(grid, grid.index(0, 0), grid.index(4, 4)), "the diagonal through the wall is blocked");
+	grid.setWeight(grid.index(2, 2), 1);
+	grid.setWeight(grid.index(1, 0), Grid::WALL);
+	check(!lineOfSight(grid, grid.index(0, 0), grid.index(1, 1)), "no line through a cut corner");
+	check(segmentCost(grid, grid.index(0, 1), grid.index(4, 3)) == 45, "length ceil(10 sqrt 20) = 45");
+	check(segmentCost(grid, grid.index(0, 1), grid.index(3, 4)) == 42, "a diagonal line costs 14 a cell");
+
+	Rng rng(88);
+	bool symmetric = true;
+	bool neighbours = true;
+	std::vector<Arc> arcs;
+	for (int round = 0; round < 40; round++) {
+		Grid g = randomGrid(rng.uniform(2, 12), rng.uniform(2, 10), 0.3, true, round % 2 == 0, rng);
+		for (int a = 0; a < g.nodeCount(); a++) {
+			if (g.isWall(a)) {
+				continue;
+			}
+			for (int b = 0; b < g.nodeCount(); b++) {
+				symmetric = symmetric && (g.isWall(b) || lineOfSight(g, a, b) == lineOfSight(g, b, a));
+			}
+			g.neighbors(a, arcs);
+			for (const Arc& arc : arcs) {
+				neighbours = neighbours && lineOfSight(g, a, arc.to) && segmentCost(g, a, arc.to) == arc.cost;
+			}
+		}
+	}
+	check(symmetric, "a sees b exactly when b sees a");
+	check(neighbours, "every move has a line of sight and its segment costs the move");
+}
+
+// The path along the only way from the start to the goal of a perfect maze
+std::vector<int> bfsPath(const Grid& grid) {
+	std::vector<int> parent(static_cast<size_t>(grid.nodeCount()), -2);
+	std::deque<int> queue{grid.start()};
+	parent[static_cast<size_t>(grid.start())] = -1;
+	std::vector<Arc> arcs;
+	while (!queue.empty()) {
+		int u = queue.front();
+		queue.pop_front();
+		grid.neighbors(u, arcs);
+		for (const Arc& arc : arcs) {
+			if (parent[static_cast<size_t>(arc.to)] == -2) {
+				parent[static_cast<size_t>(arc.to)] = u;
+				queue.push_back(arc.to);
+			}
+		}
+	}
+	std::vector<int> path;
+	if (parent[static_cast<size_t>(grid.goal())] == -2) {
+		return path;
+	}
+	for (int v = grid.goal(); v != -1; v = parent[static_cast<size_t>(v)]) {
+		path.push_back(v);
+	}
+	std::ranges::reverse(path);
+	return path;
+}
+
+std::vector<int> runPath(const PathAlgorithm& algorithm, const Grid& grid,
+                         std::vector<std::string>* messages) {
+	SearchProblem problem{grid, &grid, grid.start(), grid.goal()};
+	GraphTracer tracer(grid.nodeCount());
+	for ([[maybe_unused]] const Event& event : algorithm.run(tracer, problem)) {
+	}
+	if (messages) {
+		*messages = tracer.messages();
+	}
+	return tracer.path();
+}
+
+// Wall followers and dead-end filling solve every perfect maze with the only path there is; on
+// mazes with loops the wall followers may go in circles and say so
+void testMazeSolvers() {
+	int perfect = 0;
+	int circles = 0;
+	for (MazeKind kind : ALL_MAZES) {
+		for (std::uint64_t seed : {1u, 2u, 3u, 4u}) {
+			for (bool diagonal : {false, true}) {
+				Grid grid(23 + static_cast<int>(seed), 15);
+				generateMaze(grid, kind, seed);
+				grid.setDiagonal(diagonal);
+				std::string name =
+				    std::format("{} seed {}{}", mazeName(kind), seed, diagonal ? " diagonal" : "");
+				std::vector<int> expected = bfsPath(grid);
+				for (std::string_view id :
+				     {"wall_follower_left", "wall_follower_right", "dead_end_filling"}) {
+					std::vector<std::string> messages;
+					std::vector<int> path = runPath(*findGridAlgorithm(id), grid, &messages);
+					if (mazeIsPerfect(kind)) {
+						check(path == expected, std::format("{} on {}: the maze's only path", id, name));
+						perfect++;
+					} else if (path.empty() && id != "dead_end_filling" && !expected.empty()) {
+						check(!messages.empty() && (messages.back().starts_with("Going in circles") ||
+						                            messages.back().starts_with("Walled in")),
+						      std::format("{} on {}: says why it stopped", id, name));
+						circles++;
+					}
+				}
+			}
+		}
+	}
+	check(perfect > 100, std::format("many perfect mazes solved ({})", perfect));
+	check(circles > 0, std::format("a wall follower goes in circles on some imperfect grids ({})", circles));
+
+	// An open grid: no wall near the start to follow, so it circles at once
+	Grid open(12, 9);
+	std::vector<std::string> messages;
+	check(runPath(*findGridAlgorithm("wall_follower_left"), open, &messages).empty() && !messages.empty() &&
+	          messages.back().starts_with("Going in circles"),
+	      "wall follower on an open grid: going in circles");
+	// Beam search: an open grid works; on grids with walls it sometimes loses every way to the goal
+	check(!runPath(*findGridAlgorithm("beam"), open, nullptr).empty(), "beam search crosses an open grid");
+	Rng rng(515);
+	int failed = 0;
+	for (int round = 0; round < 200; round++) {
+		Grid grid = randomGrid(rng.uniform(8, 20), rng.uniform(6, 14), 0.35, false, round % 2 == 0, rng);
+		bool reachable = !bfsPath(grid).empty();
+		std::vector<int> path = runPath(*findGridAlgorithm("beam"), grid, &messages);
+		if (reachable && path.empty()) {
+			failed++;
+			check(messages.back().starts_with("Beam search failed"), "beam search says that it failed");
+		}
+	}
+	check(failed > 0,
+	      std::format("beam search is not complete: it failed {} times with a path there", failed));
+}
+
+// The grid tab's registry: the path searches plus the extras, each family in one block
+void testGridRegistry() {
+	auto all = gridAlgorithms();
+	check(all.size() == pathAlgorithms().size() + 7,
+	      std::format("the grid tab lists {} algorithms", all.size()));
+	bool grouped = true;
+	for (std::size_t i = 0; i < all.size(); i++) {
+		for (std::size_t j = i + 2; j < all.size(); j++) {
+			// A family that comes back after another one would be split in the list
+			grouped = grouped && !(all[i].family == all[j].family && all[j - 1].family != all[i].family);
+		}
+		check(findGridAlgorithm(all[i].id) == &all[i], std::string(all[i].id) + ": findGridAlgorithm");
+		check(!findPath(all[i].id) || findPath(all[i].id)->id == all[i].id,
+		      std::string(all[i].id) + ": same id");
+	}
+	check(grouped, "every family is one block in the grid tab's list");
+	for (std::string_view id : {"beam", "wall_follower_left", "wall_follower_right", "grid_prim",
+	                            "grid_kruskal", "grid_boruvka", "grid_components"}) {
+		check(findGridAlgorithm(id) && !findPath(id),
+		      std::format("{}: in the grid tab only (not raced)", id));
+	}
+	check(findPath("theta_star") && findPath("bidirectional_astar") && findPath("dead_end_filling"),
+	      "Theta*, bidirectional A* and dead-end filling are path searches");
+}
+
 } // namespace
 
 int main() {
-	check(pathAlgorithms().size() == 13, "registry lists the 13 path searches");
+	check(pathAlgorithms().size() == 16, "registry lists the 16 path searches");
+	testGridRegistry();
 	testSearches();
+	testHeuristics();
+	testLineOfSight();
+	testMazeSolvers();
 	testDynamicSearches();
 	testRepairReusesWork();
 	testDynamicParity();

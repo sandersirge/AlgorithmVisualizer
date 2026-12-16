@@ -1,6 +1,8 @@
 import { Event, EventType } from '../core/event';
-import { GraphState, INF_DISTANCE, NodeMark } from '../core/graph-state';
+import { EdgeMark, GraphState, INF_DISTANCE, NodeMark } from '../core/graph-state';
 import { Grid } from '../core/grid';
+import { GridGraph } from '../core/grid-graph';
+import { GROUP_RGB } from '../graph/graph-renderer';
 import { THEME } from '../shared/theme';
 
 type Rgb = [number, number, number];
@@ -20,6 +22,8 @@ const css = (c: Rgb, alpha = 1): string =>
     : `rgba(${Math.round(c[0])}, ${Math.round(c[1])}, ${Math.round(c[2])}, ${alpha})`;
 
 const OPEN = hex(THEME.cellOpen);
+/** Dropped edges of the cell graph (the graph view's colour) */
+const REJECTED_EDGE: Rgb = [120, 62, 66];
 const HEAVY = hex(THEME.cellHeavy);
 const WALL = hex(THEME.cellWall);
 const MARK_COLOURS: Record<NodeMark, [Rgb, number] | null> = {
@@ -31,6 +35,32 @@ const MARK_COLOURS: Record<NodeMark, [Rgb, number] | null> = {
   [NodeMark.VisitedB]: [hex(THEME.visitedB), 0.7],
   [NodeMark.Scanned]: [hex(THEME.scanned), 0.65],
 };
+
+// Maze builds (GridScene.building): the generator's marks, also on walls, and its sets as colours
+const BUILD_MARKS: Partial<Record<NodeMark, Rgb>> = {
+  [NodeMark.Frontier]: hex(THEME.frontier),
+  [NodeMark.Visited]: hex(THEME.visited),
+  [NodeMark.Scanned]: hex(THEME.scanned),
+};
+// The desktop app's group colours (graph_view::GROUP_COLORS)
+const SET_RGB: Rgb[] = [
+  [90, 190, 120],
+  [230, 150, 70],
+  [120, 140, 235],
+  [220, 90, 140],
+  [70, 185, 195],
+  [200, 190, 80],
+  [170, 110, 220],
+  [150, 200, 90],
+  [235, 110, 90],
+  [110, 170, 170],
+];
+/**
+ * Sets are numbered 0, 1, 2 (Eller) or by a room's cell (Kruskal); mixing the number spreads
+ * neighbouring sets over the colours (as in the desktop app)
+ */
+const setRgb = (set: number): Rgb => SET_RGB[(Math.imul(set, 0x9e3779b1) >>> 16) % SET_RGB.length];
+export const setColour = (set: number): string => css(setRgb(set));
 
 /** How long a cell takes to change colour, ms */
 const CELL_FADE = 260;
@@ -86,6 +116,13 @@ export interface GridScene {
   dynamic?: boolean;
   /** D* Lite: the agent (node group 1) and the cells it walked (group 0) */
   agent?: boolean;
+  /** A maze being built: marks show on walls too, node groups are sets drawn as colours */
+  building?: boolean;
+  /**
+   * Spanning trees and components on the grid's cell graph: its marked edges are drawn between the
+   * cell centres, node groups (components) tint the cells, and there are no parent lines
+   */
+  cellGraph?: GridGraph | null;
 }
 
 /** Draws a grid and the search on it; keeps per-cell animation state between frames */
@@ -120,7 +157,7 @@ export class GridRenderer {
       for (let c = 0; c < n; c++) {
         if (marks[c] === this.shownMarks[c]) continue;
         if (animate) {
-          this.fromColour[c] = this.colourOf(grid, c, this.shownMarks[c]);
+          this.fromColour[c] = this.colourOf(grid, c, this.shownMarks[c], s);
           this.changedAt[c] = now;
           if (marks[c] === NodeMark.Visited || marks[c] === NodeMark.VisitedB) {
             this.ripples.push({
@@ -140,7 +177,7 @@ export class GridRenderer {
     for (let c = 0; c < n; c++) {
       const x = L.originX + grid.xOf(c) * L.cell;
       const y = L.originY + grid.yOf(c) * L.cell;
-      const target = this.colourOf(grid, c, marks[c]);
+      const target = this.colourOf(grid, c, marks[c], s);
       const t = (now - this.changedAt[c]) / CELL_FADE;
       let colour = target;
       let inset = 0;
@@ -180,8 +217,9 @@ export class GridRenderer {
       L.originY + (grid.yOf(c) + 0.5) * L.cell - gap / 2,
     ];
 
-    // Search tree: a short line from each reached cell towards its parent
-    if (s.showTree && L.cell >= 9 && s.state.parent.length === n) {
+    // Search tree: a line from each reached cell towards its parent (part of the way for neighbours,
+    // the whole way for jump points and Theta*'s parents far apart)
+    if (s.showTree && L.cell >= 9 && s.state.parent.length === n && !s.cellGraph) {
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
       ctx.lineWidth = Math.max(1, L.cell * 0.07);
       ctx.beginPath();
@@ -190,10 +228,39 @@ export class GridRenderer {
         if (p < 0 || marks[c] === NodeMark.Unseen) continue;
         const [x0, y0] = centre(c);
         const [x1, y1] = centre(p);
+        const neighbour =
+          Math.abs(grid.xOf(c) - grid.xOf(p)) <= 1 && Math.abs(grid.yOf(c) - grid.yOf(p)) <= 1;
+        const part = neighbour ? 0.45 : 1;
         ctx.moveTo(x0, y0);
-        ctx.lineTo(x0 + (x1 - x0) * 0.45, y0 + (y1 - y0) * 0.45);
+        ctx.lineTo(x0 + (x1 - x0) * part, y0 + (y1 - y0) * part);
       }
       ctx.stroke();
+    }
+
+    // The cell graph's marked edges between cell centres: tree edges bold, candidates thin, dropped
+    // faint
+    const cellGraph = s.cellGraph;
+    if (cellGraph && s.state.edgeMarks.length === cellGraph.edgeCount()) {
+      ctx.save();
+      ctx.lineCap = 'round';
+      const styles: [EdgeMark, string, number][] = [
+        [EdgeMark.Rejected, css(REJECTED_EDGE), 0.08],
+        [EdgeMark.Candidate, THEME.frontier, 0.08],
+        [EdgeMark.Tree, THEME.path, 0.2],
+      ];
+      for (const [mark, colour, width] of styles) {
+        ctx.strokeStyle = colour;
+        ctx.lineWidth = Math.max(1, L.cell * width);
+        ctx.beginPath();
+        for (let e = 0; e < cellGraph.edgeCount(); e++) {
+          if (s.state.edgeMarks[e] !== mark) continue;
+          const edge = cellGraph.edge(e);
+          ctx.moveTo(...centre(edge.a));
+          ctx.lineTo(...centre(edge.b));
+        }
+        ctx.stroke();
+      }
+      ctx.restore();
     }
 
     // Distances in the cells
@@ -317,7 +384,11 @@ export class GridRenderer {
 
     // The current cell pulses
     const e = s.current;
-    if (e && (e.type === EventType.Mark || e.type === EventType.Reach) && e.a >= 0 && e.a < n) {
+    const marked =
+      e?.type === EventType.Mark ||
+      e?.type === EventType.Reach ||
+      (s.building && e?.type !== EventType.Message);
+    if (e && marked && e.a >= 0 && e.a < n) {
       const [x, y] = centre(e.a);
       const pulse = 0.5 + 0.5 * Math.sin(now / 130);
       ctx.strokeStyle = `rgba(255, 255, 255, ${0.55 + 0.45 * pulse})`;
@@ -350,11 +421,27 @@ export class GridRenderer {
     }
   }
 
-  private colourOf(grid: Grid, cell: number, mark: number): Rgb {
+  private colourOf(grid: Grid, cell: number, mark: number, s: GridScene): Rgb {
+    if (s.building) return this.buildColour(grid, cell, mark, s);
     if (grid.isWall(cell)) return WALL;
     const ground = mix(OPEN, HEAVY, (grid.weight(cell) - 1) / (Grid.MAX_WEIGHT - 1));
     const m = MARK_COLOURS[mark as NodeMark];
-    return m ? mix(ground, m[0], m[1]) : ground;
+    const colour = m ? mix(ground, m[0], m[1]) : ground;
+    // Spanning trees and components: the component colours
+    const group = s.cellGraph ? (s.state.group[cell] ?? -1) : -1;
+    return group >= 0 ? mix(colour, GROUP_RGB[group % GROUP_RGB.length], 0.5) : colour;
+  }
+
+  /** Walls show the generator's marks too (Prim's frontier and Wilson's walk are still walls) */
+  private buildColour(grid: Grid, cell: number, mark: number, s: GridScene): Rgb {
+    const markRgb = BUILD_MARKS[mark as NodeMark] ?? hex(THEME.muted);
+    if (grid.isWall(cell)) return mark === NodeMark.Unseen ? WALL : mix(WALL, markRgb, 0.45);
+    let colour = mix(OPEN, HEAVY, (grid.weight(cell) - 1) / (Grid.MAX_WEIGHT - 1));
+    if (mark !== NodeMark.Unseen)
+      colour = mix(colour, markRgb, mark === NodeMark.Frontier ? 0.8 : 0.6);
+    const set = s.state.group[cell] ?? -1;
+    if (set >= 0) colour = mix(colour, setRgb(set), 0.7);
+    return colour;
   }
 
   private endpoint(

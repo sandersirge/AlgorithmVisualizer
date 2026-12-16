@@ -90,7 +90,8 @@ export class GridRaceModel {
     // The cheapest path among the finished racers
     let cheapest = Infinity;
     for (let i = 0; i < race.laneCount; i++) {
-      if (race.finished(i) && race.path(i).length) cheapest = Math.min(cheapest, race.pathCost(i));
+      if (race.finished(i) && race.path(i).length)
+        cheapest = Math.min(cheapest, this.race.pathCost(i));
     }
     const rows: (PathStanding & { order: number })[] = [];
     for (let i = 0; i < race.laneCount; i++) {
@@ -101,7 +102,7 @@ export class GridRaceModel {
         gold: place === 1,
         name: race.lane(i).name,
         path: this.pathText(i),
-        cheapest: race.finished(i) && race.path(i).length > 0 && race.pathCost(i) === cheapest,
+        cheapest: race.finished(i) && race.path(i).length > 0 && this.race.pathCost(i) === cheapest,
         ops: total >= 0 ? String(total) : `${race.lane(i).workAfter.at(-1)}+`,
         limit: race.limitReached(i),
         order: place || 99,

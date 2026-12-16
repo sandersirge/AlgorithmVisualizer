@@ -10,17 +10,35 @@ import {
 } from '@angular/core';
 import { Event, EventType } from '../core/event';
 import {
+  EdgeMark,
   GraphState,
   GraphTracer,
   INF_DISTANCE,
   NodeMark,
+  cloneGraphState,
   graphStateOps,
   initialGraphState,
 } from '../core/graph-state';
 import { ALL_MAZES, Grid, MazeKind, generateMaze, mazeName } from '../core/grid';
-import { Optimality, PATH_ALGORITHMS, PathAlgorithm, findPath } from '../core/paths';
+import { MazeInfo, MazeTracer, mazeInfo, mazeIsPerfect, mazeRun, prepareMaze } from '../core/mazes';
+import { GridGraph } from '../core/grid-graph';
+import {
+  ALL_HEURISTICS,
+  GRID_ALGORITHMS,
+  Optimality,
+  PATH_ALGORITHMS,
+  PathAlgorithm,
+  anyAnglePathCost,
+  estimate,
+  findGridAlgorithm,
+  findPath,
+  heuristicFromId,
+  heuristicId,
+  heuristicName,
+} from '../core/paths';
+import { groupColour } from '../graph/graph-renderer';
 import { Rng } from '../core/random';
-import { CellChange, CostChange, SearchProblem } from '../core/search-space';
+import { CellChange, CostChange, Heuristic, SearchProblem } from '../core/search-space';
 import { ExportPanel } from '../shared/export-panel';
 import { PlaybackBar } from '../shared/playback-bar';
 import { Caption, RunController, follow } from '../shared/run-controller';
@@ -30,7 +48,7 @@ import { THEME } from '../shared/theme';
 import { RaceBar } from '../shared/race-bar';
 import { Settings, shareLink, startSettings, urlOptions } from '../shared/settings';
 import { GridRaceModel, MAX_RACERS } from './grid-race-model';
-import { GridRenderer, cellAt, gridLayout } from './grid-renderer';
+import { GridRenderer, cellAt, gridLayout, setColour } from './grid-renderer';
 
 type Tool = 'wall' | 'erase' | 'weight' | 'start' | 'goal';
 type Drag = 'none' | 'paint' | 'erase' | 'weight' | 'start' | 'goal';
@@ -59,8 +77,14 @@ const MAX_UNDO = 100;
 })
 export class GridPage implements OnInit, OnDestroy {
   protected readonly ctrl = new RunController<GraphState>(graphStateOps);
-  protected readonly algorithms = PATH_ALGORITHMS;
-  protected readonly families = [...new Set(PATH_ALGORITHMS.map((a) => a.family))];
+  /** The grid tab's algorithms; only the complete searches race */
+  protected readonly algorithms = GRID_ALGORITHMS;
+  protected readonly racers = PATH_ALGORITHMS;
+  protected readonly families = [...new Set(GRID_ALGORITHMS.map((a) => a.family))];
+  protected readonly heuristics = ALL_HEURISTICS.map((h) => ({
+    id: heuristicId(h),
+    name: heuristicName(h),
+  }));
   protected readonly mazes = ALL_MAZES.map((k) => ({ kind: k, name: mazeName(k) }));
   protected readonly tools: { id: Tool; label: string; key: string }[] = [
     { id: 'wall', label: 'Wall', key: 'W' },
@@ -71,6 +95,10 @@ export class GridPage implements OnInit, OnDestroy {
   ];
 
   protected readonly algorithm = signal<PathAlgorithm>(findPath('astar')!);
+  /** The estimate of the informed searches, and weighted A*'s w in tenths (settings grid.heuristic, grid.weight) */
+  protected readonly heuristic = signal(Heuristic.Default);
+  protected readonly weightTenths = signal(20);
+  protected readonly heuristicId = computed(() => heuristicId(this.heuristic()));
   protected readonly columns = signal(41);
   protected readonly rows = signal(27);
   protected readonly diagonal = signal(true);
@@ -100,6 +128,8 @@ export class GridPage implements OnInit, OnDestroy {
   private dynamicGrid: Grid | null = null;
   private runAlgorithm: PathAlgorithm | null = null;
   private tracer = new GraphTracer(this.grid.nodeCount());
+  /** The run's cell graph (spanning trees, components), else null */
+  private cellGraph: GridGraph | null = null;
   private readonly renderer = new GridRenderer();
   protected readonly stage = viewChild<StageCanvas>('stage');
   private drag: Drag = 'none';
@@ -109,8 +139,42 @@ export class GridPage implements OnInit, OnDestroy {
   private hoverCell = -1;
   private undoStack: Grid[] = [];
   private redoStack: Grid[] = [];
+  /**
+   * Watching a maze being built: with watchBuild on, Generate makes the grid the finished maze at
+   * once, sets up the search on it as always, and then plays the maze generator's run in the player
+   * instead: playback, speed, step back, captions and pseudocode as for a search. The drawing shows
+   * the run's own cells. When the run ends, or a search is picked, the grid edited, resized or
+   * cleared, restartRun() goes back to the search on the finished maze.
+   */
+  protected readonly watchBuild = signal(false);
+  /** The maze being built, null = the player plays the search */
+  protected readonly building = signal<MazeInfo | null>(null);
+  /** The build run's grid, changed by the generator as it runs ahead */
+  private buildGrid: Grid | null = null;
 
-  protected readonly unit = computed(() => this.algorithm().stepUnit ?? '');
+  protected readonly unit = computed(
+    () => this.building()?.stepUnit ?? this.algorithm().stepUnit ?? '',
+  );
+  /** The info panel's heading, text, pseudocode and export name: the search, or the maze being built */
+  protected readonly shown = computed(() => {
+    const maze = this.building();
+    const a = this.algorithm();
+    return maze
+      ? {
+          id: maze.id,
+          name: mazeName(maze.kind),
+          family: 'Maze generation',
+          description: maze.description,
+          pseudocode: maze.pseudocode,
+        }
+      : {
+          id: a.id,
+          name: a.name,
+          family: a.family,
+          description: a.description,
+          pseudocode: a.pseudocode,
+        };
+  });
   protected readonly caption = follow(this.ctrl, () => this.captionFor(this.ctrl.player.current()));
   protected readonly currentLine = follow(this.ctrl, () => this.ctrl.player.current()?.line ?? -1);
   protected readonly callRows = follow(this.ctrl, () =>
@@ -118,17 +182,30 @@ export class GridPage implements OnInit, OnDestroy {
   );
   protected readonly counters = follow(this.ctrl, (): [string, string][] => {
     const s = this.ctrl.player.state;
-    const items: [string, string][] = [
-      ['visited', String(s.visited)],
-      ['reached', String(s.reached)],
-    ];
+    if (this.building()) {
+      const walls = s.cells.filter((w) => w === Grid.WALL).length;
+      return [
+        ['open cells', String(s.cells.length - walls)],
+        ['walls', String(walls)],
+      ];
+    }
+    const graph = this.cellGraph;
+    const items: [string, string][] = graph
+      ? [
+          ['tree edges', String(s.accepted)],
+          ['cell graph', `${graph.openCells} cells, ${graph.edgeCount()} edges`],
+        ]
+      : [
+          ['visited', String(s.visited)],
+          ['reached', String(s.reached)],
+        ];
     if (this.algorithm().dynamic) {
       const at = this.ctrl.player.cursor;
       items.push(['cost changes', String(this.changes.filter((c) => c.at <= at).length)]);
     }
     if (this.ctrl.player.atEnd() && this.tracer.path.length > 0) {
       items.push([
-        this.algorithm().walks ? 'moves' : 'path steps',
+        this.algorithm().walks && this.algorithm().dynamic ? 'moves' : 'path steps',
         String(this.tracer.path.length - 1),
       ]);
       items.push(['path cost', (this.pathCost() / 10).toFixed(1)]);
@@ -136,13 +213,27 @@ export class GridPage implements OnInit, OnDestroy {
     return items;
   });
   protected readonly properties = computed((): [string, string][] => {
+    const maze = this.building();
+    if (maze) {
+      return [
+        ['time', maze.time],
+        ['memory', maze.space],
+        ['perfect', mazeIsPerfect(maze.kind) ? 'yes: one path between two cells' : 'no'],
+        ['then', this.algorithm().name],
+      ];
+    }
     const a = this.algorithm();
-    const finds =
-      a.optimality === Optimality.Cost
-        ? 'cheapest'
-        : a.optimality === Optimality.Hops
-          ? 'fewest steps'
-          : 'any path';
+    const finds = a.cellGraph
+      ? a.id === 'grid_components'
+        ? 'connected regions'
+        : 'minimum spanning tree'
+      : a.anyAngle
+        ? "straight segments, never costlier than A*'s"
+        : a.optimality === Optimality.Cost
+          ? 'cheapest'
+          : a.optimality === Optimality.Hops
+            ? 'fewest steps'
+            : 'any path';
     return [
       ['time', a.time],
       ['memory', a.space],
@@ -155,11 +246,12 @@ export class GridPage implements OnInit, OnDestroy {
   protected readonly drawFn: DrawFn = (ctx, w, h) => {
     const player = this.ctrl.player;
     const a = this.algorithm();
+    const building = !!this.building();
     this.renderer.draw(ctx, w, h, {
       grid: this.shownGrid(),
       state: player.state,
       current: player.current(),
-      path: this.tracer.path,
+      path: building ? [] : this.tracer.path,
       atEnd: player.atEnd(),
       runId: this.ctrl.runId(),
       showNumbers: this.showNumbers(),
@@ -168,17 +260,21 @@ export class GridPage implements OnInit, OnDestroy {
       hoverCell: this.hoverCell,
       callCells: player.state.frames.map((f) => f.args[0]),
       hoveredCall: this.hoveredFrame(),
-      dynamic: !!a.dynamic,
-      agent: !!a.walks,
+      dynamic: !!a.dynamic && !building,
+      agent: !!a.walks && !building,
+      building,
+      cellGraph: building ? null : this.cellGraph,
     });
     if (this.pendingRestart && performance.now() - this.lastRestart > RESTART_INTERVAL)
       this.gridChanged();
+    // The maze is built: the search starts on it
+    else if (building && player.atEnd()) this.restartRun();
   };
 
   constructor() {
     this.ctrl.describe = (e) => this.describe(e);
-    this.ctrl.pseudocode = () => this.algorithm().pseudocode;
-    this.ctrl.callSignatures = () => this.algorithm().calls ?? [];
+    this.ctrl.pseudocode = () => this.shown().pseudocode;
+    this.ctrl.callSignatures = () => (this.building() ? [] : (this.algorithm().calls ?? []));
     this.ctrl.nodeName = (c) => this.cellName(c);
     this.ctrl.setSpeed(20);
     effect(() => this.saveSettings());
@@ -211,9 +307,16 @@ export class GridPage implements OnInit, OnDestroy {
       diagonal: 'grid.diagonal',
       view: 'grid.view',
       speed: 'grid.speed',
+      heuristic: 'grid.heuristic',
+      weight: 'grid.weight',
     });
-    const algorithm = findPath(s.getString('grid.algorithm', 'astar'));
+    const algorithm = findGridAlgorithm(s.getString('grid.algorithm', 'astar'));
     if (algorithm) this.algorithm.set(algorithm);
+    this.heuristic.set(
+      heuristicFromId(s.getString('grid.heuristic', 'default')) ?? Heuristic.Default,
+    );
+    // w from 1 to 5 in steps of 0.5
+    this.weightTenths.set(5 * Math.round(2 * s.getDouble('grid.weight', 2, 1, 5)));
     this.columns.set(s.getInt('grid.columns', 41, 5, 200));
     this.rows.set(s.getInt('grid.rows', 27, 5, 150));
     this.grid = new Grid(this.columns(), this.rows());
@@ -222,6 +325,7 @@ export class GridPage implements OnInit, OnDestroy {
     this.brushWeight.set(s.getInt('grid.brush_weight', 5, 1, 9));
     this.showNumbers.set(s.getBool('grid.show_numbers', true));
     this.showTree.set(s.getBool('grid.show_parents', true));
+    this.watchBuild.set(s.getBool('grid.watch_build', false));
     this.ctrl.setSpeed(s.getDouble('grid.speed', 20, 0.5, 20_000));
     if (s.get('grid.maze') !== undefined) {
       this.maze.set(ALL_MAZES[s.getInt('grid.maze', 0, 0, ALL_MAZES.length - 1)]);
@@ -246,6 +350,8 @@ export class GridPage implements OnInit, OnDestroy {
     const s = Settings.shared;
     s.set('app.tab', 1);
     s.set('grid.algorithm', this.algorithm().id);
+    s.set('grid.heuristic', heuristicId(this.heuristic()));
+    s.set('grid.weight', this.weightTenths() / 10);
     s.set('grid.columns', this.columns());
     s.set('grid.rows', this.rows());
     s.set('grid.diagonal', this.diagonal());
@@ -254,6 +360,7 @@ export class GridPage implements OnInit, OnDestroy {
     s.set('grid.brush_weight', this.brushWeight());
     s.set('grid.show_numbers', this.showNumbers());
     s.set('grid.show_parents', this.showTree());
+    s.set('grid.watch_build', this.watchBuild());
     s.set('grid.speed', Math.round(this.ctrl.speed() * 100) / 100);
     s.set('grid.view', this.view());
     s.set('grid_race.algorithms', this.raceModel.chosen().join(','));
@@ -271,6 +378,9 @@ export class GridPage implements OnInit, OnDestroy {
       maze: ALL_MAZES.indexOf(this.maze()),
       seed: this.seed(),
     };
+    if (this.algorithm().usesHeuristic && this.heuristic() !== Heuristic.Default)
+      options['heuristic'] = heuristicId(this.heuristic());
+    if (this.algorithm().usesWeight) options['weight'] = this.weightTenths() / 10;
     if (this.view() === 'race') {
       options['grid_race.algorithms'] = this.raceModel.chosen().join(',');
       if (this.raceModel.race.tick > 0) options['step'] = this.raceModel.race.tick;
@@ -305,9 +415,24 @@ export class GridPage implements OnInit, OnDestroy {
   // Settings --------------------------------------------------------------------------------------
 
   protected selectAlgorithm(id: string): void {
-    const a = findPath(id);
+    const a = findGridAlgorithm(id);
     if (!a) return;
     this.algorithm.set(a);
+    this.restartRun();
+  }
+
+  protected setHeuristic(id: string): void {
+    const h = heuristicFromId(id);
+    if (h === undefined) return;
+    this.heuristic.set(h);
+    this.restartRun();
+  }
+
+  /** w from 1 to 5, rounded to 0.5 */
+  protected setWeight(w: number): void {
+    const tenths = 5 * Math.round(2 * Math.min(5, Math.max(1, w)));
+    if (tenths === this.weightTenths()) return;
+    this.weightTenths.set(tenths);
     this.restartRun();
   }
 
@@ -329,7 +454,35 @@ export class GridPage implements OnInit, OnDestroy {
   protected generate(newSeed: boolean): void {
     if (newSeed) this.seed.set(new Rng(BigInt(this.seed()) * 7919n + 1n).uniform(1, 999_999));
     this.remember();
+    const before = this.grid.clone();
     generateMaze(this.grid, this.maze(), this.seed());
+    if (this.watchBuild() && this.view() === 'animation') this.startBuild(before);
+    else this.restartRun();
+  }
+
+  /** before = the grid before generateMaze made it the finished maze */
+  private startBuild(before: Grid): void {
+    // The search on the finished maze is set up as always; then the player gets the build run
+    this.restartRun();
+    const kind = this.maze();
+    prepareMaze(before, kind);
+    const tracer = new MazeTracer(before);
+    this.buildGrid = before;
+    this.building.set(mazeInfo(kind));
+    this.ctrl.load(cloneGraphState(tracer.state), mazeRun(tracer, before, kind, this.seed()));
+  }
+
+  /** The build run's grid at the step shown */
+  private builtGrid(): Grid {
+    const grid = this.buildGrid!.clone();
+    const cells = this.ctrl.player.state.cells;
+    for (let cell = 0; cell < grid.nodeCount() && cell < cells.length; cell++)
+      grid.setWeight(cell, cells[cell]);
+    return grid;
+  }
+
+  /** Finish the maze being built at once: the search starts on it */
+  protected finishBuild(): void {
     this.restartRun();
   }
 
@@ -433,7 +586,8 @@ export class GridPage implements OnInit, OnDestroy {
     switch (this.drag) {
       case 'paint':
         // Never wall in D* Lite's agent
-        if (this.algorithm().walks && this.ctrl.player.state.group[cell] === 1) break;
+        if (this.algorithm().walks && !this.building() && this.ctrl.player.state.group[cell] === 1)
+          break;
         g.setWeight(cell, Grid.WALL);
         break;
       case 'erase':
@@ -507,6 +661,7 @@ export class GridPage implements OnInit, OnDestroy {
   // The run ---------------------------------------------------------------------------------------
 
   private restartRun(): void {
+    this.building.set(null); // a maze being built is finished at once (the grid is the finished maze)
     this.pendingRestart = false;
     this.lastRestart = performance.now();
     if (this.view() === 'race') {
@@ -527,7 +682,10 @@ export class GridPage implements OnInit, OnDestroy {
   private launchRun(): void {
     const a = this.algorithm();
     const n = this.runGrid.nodeCount();
-    this.tracer = new GraphTracer(n);
+    // Spanning trees and components mark the edges of the grid's cell graph
+    this.cellGraph = a.cellGraph ? new GridGraph(this.runGrid) : null;
+    const edges = this.cellGraph?.edgeCount() ?? 0;
+    this.tracer = new GraphTracer(n, edges);
     this.dynamicGrid = a.dynamic ? this.runGrid.clone() : null;
     const space = this.dynamicGrid ?? this.runGrid;
     const problem: SearchProblem = {
@@ -535,13 +693,15 @@ export class GridPage implements OnInit, OnDestroy {
       grid: space,
       start: this.runGrid.start,
       goal: this.runGrid.goal,
+      heuristic: this.heuristic(),
+      weightTenths: this.weightTenths(),
     };
     if (this.dynamicGrid) {
       problem.changes = this.changes;
       problem.editable = this.dynamicGrid;
     }
     this.runAlgorithm = a;
-    this.ctrl.load(initialGraphState(n), a.run(this.tracer, problem));
+    this.ctrl.load(initialGraphState(n, edges), a.run(this.tracer, problem));
   }
 
   /** An edit (painting, undo, clear): a repair when possible, else a restart */
@@ -555,6 +715,7 @@ export class GridPage implements OnInit, OnDestroy {
     const run = this.runGrid;
     return (
       !!this.algorithm().dynamic &&
+      !this.building() &&
       this.runAlgorithm === this.algorithm() &&
       this.ctrl.player.cursor > 0 &&
       g.width === run.width &&
@@ -621,6 +782,7 @@ export class GridPage implements OnInit, OnDestroy {
 
   /** What the drawing shows: the edited grid while an edit waits for the run, else the run's grid */
   private shownGrid(): Grid {
+    if (this.building()) return this.builtGrid();
     if (!this.algorithm().dynamic || this.pendingRestart || this.runAlgorithm !== this.algorithm())
       return this.grid;
     if (this.grid.width !== this.runGrid.width || this.grid.height !== this.runGrid.height)
@@ -629,13 +791,13 @@ export class GridPage implements OnInit, OnDestroy {
   }
 
   protected stepLog = (): string =>
-    this.ctrl.stepLog(
-      `${this.algorithm().name} on a ${this.grid.width}x${this.grid.height} grid`,
-      () => this.captionFor(this.ctrl.player.current()),
+    this.ctrl.stepLog(`${this.shown().name} on a ${this.grid.width}x${this.grid.height} grid`, () =>
+      this.captionFor(this.ctrl.player.current()),
     );
 
   private pathCost(): number {
     const path = this.tracer.path;
+    if (this.algorithm().anyAngle) return anyAnglePathCost(this.runGrid, path);
     const grid = this.algorithm().dynamic ? this.gridAt(this.ctrl.player.cursor) : this.runGrid;
     let cost = 0;
     for (let i = 1; i < path.length; i++) {
@@ -666,8 +828,25 @@ export class GridPage implements OnInit, OnDestroy {
       return `g = ${this.formatDistance(distance)}   rhs = ${this.formatDistance(rhs)}`;
     }
     if (a.ignoresWeights && !a.gridOnly) return `steps = ${distance}`;
-    if (!a.usesHeuristic) return `dist = ${this.formatDistance(distance)}`;
-    const h = this.runGrid.heuristic(cell, this.runGrid.goal);
+    if (!a.usesHeuristic)
+      return `${a.cellGraph ? 'key' : 'dist'} = ${this.formatDistance(distance)}`;
+    // The goal side of bidirectional A* estimates the way back to the start
+    const problem: SearchProblem = {
+      space: this.runGrid,
+      grid: this.runGrid,
+      start: this.runGrid.start,
+      goal: this.runGrid.goal,
+      heuristic: this.heuristic(),
+    };
+    const mark = this.ctrl.player.state.marks[cell] as NodeMark;
+    const backward = mark === NodeMark.FrontierB || mark === NodeMark.VisitedB;
+    const h = backward
+      ? estimate(problem, this.runGrid.start, cell)
+      : estimate(problem, cell, this.runGrid.goal);
+    if (a.usesWeight) {
+      const w = this.weightTenths();
+      return `g = ${this.formatDistance(distance)}   h = ${this.formatDistance(h)}   f = g + ${(w / 10).toFixed(1)} h = ${((10 * distance + w * h) / 100).toFixed(1)}`;
+    }
     return `g = ${this.formatDistance(distance)}   h = ${this.formatDistance(h)}   f = ${this.formatDistance(distance + h)}`;
   }
 
@@ -688,6 +867,8 @@ export class GridPage implements OnInit, OnDestroy {
 
   private captionFor(e: Event | null): Caption {
     const muted = THEME.muted;
+    const maze = this.building();
+    if (maze) return this.buildCaption(maze, e);
     if (!e) {
       return [
         { text: 'Press ' },
@@ -708,10 +889,23 @@ export class GridPage implements OnInit, OnDestroy {
           { text: '   ·   the step limit; try a smaller or unweighted grid', colour: muted },
         ];
       }
-      if (path.length === 0)
-        return [{ text: 'No path: the goal cannot be reached', colour: THEME.goal }];
+      const messages = this.tracer.messages;
+      if (this.algorithm().cellGraph && messages.length > 0)
+        return [{ text: messages[messages.length - 1], colour: THEME.path }];
+      if (path.length === 0) {
+        // Why: no path at all, or the beam lost it, or the wall follower went in circles
+        return [
+          {
+            text:
+              messages.length === 0
+                ? 'No path: the goal cannot be reached'
+                : messages[messages.length - 1],
+            colour: THEME.goal,
+          },
+        ];
+      }
       const s = this.ctrl.player.state;
-      if (this.algorithm().walks) {
+      if (this.algorithm().walks && this.algorithm().dynamic) {
         return [
           { text: 'Arrived at the goal: ', colour: THEME.path },
           { text: `${path.length - 1} moves, cost ${(this.pathCost() / 10).toFixed(1)}` },
@@ -726,6 +920,7 @@ export class GridPage implements OnInit, OnDestroy {
       ];
     }
     if (this.algorithm().dynamic) return this.dynamicCaption(e);
+    if (this.algorithm().cellGraph) return this.cellGraphCaption(e);
     switch (e.type) {
       case EventType.Reach: {
         const mark = (e.flags >> 4) as NodeMark;
@@ -739,8 +934,27 @@ export class GridPage implements OnInit, OnDestroy {
             },
           ];
         }
+        const improved = e.old < INF_DISTANCE;
+        if (this.algorithm().walks) {
+          return [
+            { text: 'The agent walks into ' },
+            { text: this.cellName(e.a), colour },
+            { text: ' for the first time' },
+            { text: '     ' + this.numbersFor(e.a, e.value), colour: muted },
+          ];
+        }
+        if (this.algorithm().anyAngle && e.line === 5) {
+          return [
+            { text: improved ? 'Cheaper straight line to ' : 'Straight line to ' },
+            { text: this.cellName(e.a), colour },
+            { text: ' from ' },
+            { text: this.cellName(e.b) },
+            { text: ' (it sees the parent)' },
+            { text: '     ' + this.numbersFor(e.a, e.value), colour: muted },
+          ];
+        }
         return [
-          { text: e.old < INF_DISTANCE ? 'Cheaper way to ' : 'Reach ' },
+          { text: improved ? 'Cheaper way to ' : 'Reach ' },
           { text: this.cellName(e.a), colour },
           { text: ' from ' },
           { text: this.cellName(e.b) },
@@ -752,6 +966,11 @@ export class GridPage implements OnInit, OnDestroy {
         switch (e.value as NodeMark) {
           case NodeMark.Visited:
           case NodeMark.VisitedB:
+            if (this.algorithm().id === 'dead_end_filling')
+              return [
+                { text: 'Fill the dead end ' },
+                { text: this.cellName(cell), colour: THEME.visited },
+              ];
             return [
               { text: 'Visit ' },
               {
@@ -769,6 +988,12 @@ export class GridPage implements OnInit, OnDestroy {
               { text: this.cellName(cell), colour: THEME.path },
             ];
           case NodeMark.Scanned:
+            if (this.algorithm().id === 'beam')
+              return [
+                { text: 'Drop ' },
+                { text: this.cellName(cell), colour: THEME.scanned },
+                { text: ' from the beam for good' },
+              ];
             return [
               { text: 'Jump scan passes ' },
               { text: this.cellName(cell), colour: THEME.scanned },
@@ -782,6 +1007,89 @@ export class GridPage implements OnInit, OnDestroy {
       case EventType.Call:
       case EventType.Return:
         return this.ctrl.callCaption(e, this.ctrl.player.state.frames.length);
+      case EventType.Message:
+        return [{ text: this.tracer.messages[e.a] ?? '' }];
+      case EventType.NodeGroup:
+        // The wall followers' agent
+        if (e.value === 1) {
+          return [
+            { text: e.line === 0 ? 'The agent starts at ' : 'The agent moves to ' },
+            { text: this.cellName(e.a), colour: THEME.pivot },
+            {
+              text: '     ' + this.numbersFor(e.a, this.ctrl.player.state.distance[e.a]),
+              colour: muted,
+            },
+          ];
+        }
+        return [{ text: 'The agent leaves ' }, { text: this.cellName(e.a) }];
+      default:
+        return [];
+    }
+  }
+
+  private edgeName(edge: number): string {
+    const e = this.cellGraph!.edge(edge);
+    return `${this.cellName(e.a)} - ${this.cellName(e.b)}`;
+  }
+
+  /** Spanning trees and components on the cell graph */
+  private cellGraphCaption(e: Event): Caption {
+    const muted = THEME.muted;
+    const components = this.algorithm().id === 'grid_components';
+    switch (e.type) {
+      case EventType.EdgeMark: {
+        const weight = `     weight ${this.formatDistance(this.cellGraph!.edge(e.a).weight)}`;
+        switch (e.value as EdgeMark) {
+          case EdgeMark.Candidate:
+            return [
+              { text: 'Candidate edge ' },
+              { text: this.edgeName(e.a), colour: THEME.frontier },
+              { text: weight, colour: muted },
+            ];
+          case EdgeMark.Tree:
+            return [
+              { text: 'Edge ' },
+              { text: this.edgeName(e.a), colour: THEME.path },
+              { text: components ? ' leads the fill to a new cell' : ' joins the tree' },
+              { text: weight, colour: muted },
+            ];
+          case EdgeMark.Rejected:
+            return [
+              { text: 'Drop edge ' },
+              { text: this.edgeName(e.a), colour: 'rgb(120, 62, 66)' },
+              { text: ': its ends are already connected (it would close a cycle)' },
+              { text: weight, colour: muted },
+            ];
+          default:
+            return [{ text: 'Edge ' }, { text: this.edgeName(e.a) }];
+        }
+      }
+      case EventType.Reach:
+        if (e.b < 0)
+          return [{ text: 'Start a tree at ' }, { text: this.cellName(e.a), colour: THEME.start }];
+        return [
+          { text: 'Add ' },
+          { text: this.cellName(e.a), colour: THEME.visited },
+          { text: ' to the tree, from ' },
+          { text: this.cellName(e.b) },
+          { text: '     key = ' + this.formatDistance(e.value), colour: muted },
+        ];
+      case EventType.NodeGroup:
+        if (components) {
+          return [
+            { text: this.cellName(e.a), colour: groupColour(e.value) },
+            { text: ` belongs to component ${e.value + 1}` },
+          ];
+        }
+        return [
+          { text: this.cellName(e.a), colour: groupColour(e.value) },
+          { text: ' joins the component of ' },
+          { text: this.cellName(e.value) },
+        ];
+      case EventType.Mark:
+        if (e.value === NodeMark.Frontier)
+          return [{ text: 'Queue ' }, { text: this.cellName(e.a), colour: THEME.frontier }];
+        return [{ text: 'Fill on from ' }, { text: this.cellName(e.a), colour: THEME.visited }];
       case EventType.Message:
         return [{ text: this.tracer.messages[e.a] ?? '' }];
       default:
@@ -894,11 +1202,73 @@ export class GridPage implements OnInit, OnDestroy {
     }
   }
 
+  /** A maze being built: what the generator's step does, from its pseudocode line's caption */
+  private buildCaption(maze: MazeInfo, e: Event | null): Caption {
+    const muted = THEME.muted;
+    if (!e) {
+      return [
+        { text: 'Watch ' },
+        { text: mazeName(maze.kind), colour: THEME.path },
+        { text: ' being built: press ' },
+        { text: 'Play', colour: THEME.path },
+        { text: ' (Space) or step with ' },
+        { text: '→', colour: THEME.path },
+      ];
+    }
+    if (this.ctrl.player.atEnd()) {
+      return [
+        { text: 'The maze is built', colour: THEME.path },
+        { text: `   ·   ${this.algorithm().name} searches it next`, colour: muted },
+      ];
+    }
+    const verb = (maze.captions[e.line] ?? '') + ' ';
+    const cell = this.cellName(e.a);
+    const markColours: Partial<Record<NodeMark, string>> = {
+      [NodeMark.Frontier]: THEME.frontier,
+      [NodeMark.Visited]: THEME.visited,
+      [NodeMark.Scanned]: THEME.scanned,
+    };
+    switch (e.type) {
+      case EventType.CellWeight:
+        if (e.value === Grid.WALL) return [{ text: verb }, { text: cell, colour: muted }];
+        if (e.value > 1) {
+          return [
+            { text: verb },
+            { text: cell, colour: THEME.cellHeavy },
+            { text: `   weight ${e.value}`, colour: muted },
+          ];
+        }
+        return [{ text: verb }, { text: cell, colour: THEME.visited }];
+      case EventType.Mark:
+        return [{ text: verb }, { text: cell, colour: markColours[e.value as NodeMark] ?? muted }];
+      case EventType.NodeGroup:
+        if (e.value < 0) return [{ text: verb }, { text: cell }];
+        return [
+          { text: verb },
+          { text: cell, colour: setColour(e.value) },
+          { text: `   set ${e.value}`, colour: muted },
+        ];
+      default:
+        return [];
+    }
+  }
+
   /** Quiz questions: which cell is expanded next (and where D* Lite's agent moves) */
   private describe(e: Event): string {
+    if (this.building()) return ''; // no quiz on a maze being built
     if (this.algorithm().dynamic) {
       if (e.type === EventType.Mark && e.value === NodeMark.Visited && e.line === 2)
         return 'expand ' + this.cellName(e.a);
+      if (e.type === EventType.NodeGroup && e.value === 1 && e.line > 0)
+        return 'the agent moves to ' + this.cellName(e.a);
+      return '';
+    }
+    if (this.algorithm().cellGraph) {
+      if (e.type === EventType.EdgeMark && e.value === EdgeMark.Tree)
+        return 'add the edge ' + this.edgeName(e.a);
+      return '';
+    }
+    if (this.algorithm().walks) {
       if (e.type === EventType.NodeGroup && e.value === 1 && e.line > 0)
         return 'the agent moves to ' + this.cellName(e.a);
       return '';
@@ -907,7 +1277,9 @@ export class GridPage implements OnInit, OnDestroy {
       e.type === EventType.Mark &&
       (e.value === NodeMark.Visited || e.value === NodeMark.VisitedB)
     ) {
-      return 'expand ' + this.cellName(e.a);
+      return (
+        (this.algorithm().id === 'dead_end_filling' ? 'fill ' : 'expand ') + this.cellName(e.a)
+      );
     }
     return '';
   }

@@ -9,7 +9,7 @@
   @if (view() === 'race') {
     <app-section title="Racers">
       <div class="picks">
-        @for (a of algorithms; track a.id) {
+        @for (a of racers; track a.id) {
           <label [title]="a.name"
             ><input
               type="checkbox"
@@ -39,7 +39,34 @@
           </optgroup>
         }
       </select>
-      @if (algorithm().gridOnly && !diagonal()) {
+      @if (algorithm().usesHeuristic) {
+        <label
+          class="field"
+          title="The estimate of the remaining cost. Default: octile with diagonal moves, Manhattan without. Manhattan overestimates with diagonal moves (A* may miss the cheapest path); Euclidean, Chebyshev and octile never do; zero turns A* into Dijkstra."
+        >
+          <span>Heuristic</span>
+          <select (change)="setHeuristic($any($event.target).value)" aria-label="Heuristic">
+            @for (h of heuristics; track h.id) {
+              <option [value]="h.id" [selected]="h.id === heuristicId()">{{ h.name }}</option>
+            }
+          </select>
+        </label>
+      }
+      @if (algorithm().usesWeight) {
+        <label class="field" title="f = g + w h: a larger w heads for the goal more greedily">
+          <span>Weight w</span>
+          <input
+            type="range"
+            min="1"
+            max="5"
+            step="0.5"
+            [value]="weightTenths() / 10"
+            (input)="setWeight($any($event.target).valueAsNumber)"
+          />
+          <output>{{ (weightTenths() / 10).toFixed(1) }}</output>
+        </label>
+      }
+      @if (algorithm().id === 'jps' && !diagonal()) {
         <p class="hint">Jump point search works with and without diagonal moves.</p>
       }
       @if (algorithm().walks) {
@@ -107,6 +134,21 @@
       <button (click)="generate(false)">Generate</button>
       <button (click)="generate(true)" title="M">New seed (M)</button>
     </div>
+    <label
+      class="check"
+      title="Generate plays the maze generator step by step, with the playback bar, captions and pseudocode; the search starts on the finished maze when it ends."
+      ><input
+        type="checkbox"
+        [checked]="watchBuild()"
+        (change)="watchBuild.set($any($event.target).checked)"
+      />
+      Watch it being built</label
+    >
+    @if (building()) {
+      <div class="segmented">
+        <button (click)="finishBuild()">Finish it, start the search</button>
+      </div>
+    }
   </app-section>
 
   <app-section title="Grid">
@@ -160,8 +202,25 @@
 
   <app-section title="Colours">
     <ul class="legend">
-      <li><i [style.background]="'#3cafb9'"></i>frontier</li>
-      <li><i [style.background]="'#4669c8'"></i>visited</li>
+      @if (building() && view() === 'animation') {
+        <li><i [style.background]="'#3cafb9'"></i>active, walk (maze)</li>
+        <li><i [style.background]="'#4669c8'"></i>done (maze)</li>
+        <li><i [style.background]="'#5abe78'"></i>sets (maze)</li>
+      }
+      @if (algorithm().id === 'dead_end_filling') {
+        <li><i [style.background]="'#4669c8'"></i>filled dead end</li>
+      } @else if (algorithm().cellGraph) {
+        <li><i [style.background]="'#fad750'"></i>tree edge</li>
+        <li><i [style.background]="'#3cafb9'"></i>candidate edge</li>
+        <li><i [style.background]="'#783e42'"></i>dropped edge</li>
+        <li><i [style.background]="'#5abe78'"></i>component colours</li>
+      } @else {
+        <li><i [style.background]="'#3cafb9'"></i>frontier</li>
+        <li><i [style.background]="'#4669c8'"></i>visited</li>
+      }
+      @if (algorithm().id === 'beam') {
+        <li><i [style.background]="'#7d87af'"></i>dropped from the beam</li>
+      }
       <li><i [style.background]="'#e69646'"></i>frontier (goal side)</li>
       <li><i [style.background]="'#af5f3c'"></i>visited (goal side)</li>
       <li><i [style.background]="'#7d87af'"></i>scanned (JPS)</li>
@@ -172,7 +231,9 @@
       @if (algorithm().walks && view() === 'animation') {
         <li><i [style.background]="'#be6eeb'"></i>agent, walked</li>
       }
-      <li><i [style.background]="'#fad750'"></i>path</li>
+      @if (!algorithm().cellGraph) {
+        <li><i [style.background]="'#fad750'"></i>path</li>
+      }
       <li><i [style.background]="'#966937'"></i>heavy cell</li>
       <li><i [style.background]="'#0e0f13'" style="outline: 1px solid #444"></i>wall</li>
     </ul>
@@ -294,9 +355,9 @@
   </aside>
 } @else {
   <aside class="info">
-    <h2>{{ algorithm().name }}</h2>
-    <span class="chip">{{ algorithm().family }}</span>
-    <p class="description">{{ algorithm().description }}</p>
+    <h2>{{ shown().name }}</h2>
+    <span class="chip">{{ shown().family }}</span>
+    <p class="description">{{ shown().description }}</p>
 
     <app-section title="Properties"><app-stats [items]="properties()" /></app-section>
     <app-section title="Counters"><app-stats [items]="counters()" /></app-section>
@@ -304,14 +365,14 @@
     <app-section title="Current step"
       ><div class="step-card"><app-caption [parts]="caption()" /></div
     ></app-section>
-    @if (algorithm().calls?.length) {
+    @if (algorithm().calls?.length && !building()) {
       <app-section title="Call stack"
         ><app-call-stack [rows]="callRows()" (hover)="hoveredFrame.set($event)"
       /></app-section>
     }
     <app-section title="Pseudocode">
       <app-pseudocode
-        [lines]="algorithm().pseudocode"
+        [lines]="shown().pseudocode"
         [current]="currentLine()"
         [breakpoints]="ctrl.breakpoints()"
         (toggle)="ctrl.toggleBreakpoint($event)"
@@ -319,12 +380,7 @@
       />
     </app-section>
     <app-section title="Export">
-      <app-export-panel
-        [stage]="stage()!"
-        [stepLog]="stepLog"
-        [name]="algorithm().id"
-        [link]="link"
-      />
+      <app-export-panel [stage]="stage()!" [stepLog]="stepLog" [name]="shown().id" [link]="link" />
     </app-section>
   </aside>
 }

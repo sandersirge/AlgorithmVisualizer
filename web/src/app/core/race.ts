@@ -1,7 +1,7 @@
 import { Event, EventType } from './event';
 import { GraphState, GraphTracer, NodeMark, graphStateOps, initialGraphState } from './graph-state';
 import { Grid } from './grid';
-import { PathAlgorithm } from './paths';
+import { PathAlgorithm, anyAnglePathCost } from './paths';
 import { Player, StateOps } from './player';
 import { SortState, SortTracer, initialSortState, sortStateOps } from './sort-state';
 import { SortAlgorithm } from './sorts';
@@ -242,6 +242,8 @@ export class PathRace extends Race<GraphState> {
   /** The cost of the racer's path on the grid (sum of its moves), 0 without a path */
   pathCost(lane: number): number {
     const cells = this.path(lane);
+    // Theta*'s segments cost their straight lines
+    if (this.algorithm(lane).anyAngle) return anyAnglePathCost(this.gridValue, cells);
     let cost = 0;
     for (let i = 1; i < cells.length; i++) {
       const arc = this.gridValue.neighbors(cells[i - 1]).find((a) => a.to === cells[i]);

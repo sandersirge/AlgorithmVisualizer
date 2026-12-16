@@ -55,13 +55,15 @@ void fuzzSort(Rng& rng, int round) {
 	int size = rng.chance(0.8) ? rng.uniform(0, std::min(12, algorithm.maxSize))
 	                           : rng.uniform(0, std::min(algorithm.maxSize, 400));
 	std::vector<int> keys = randomKeys(rng, size);
+	// Sorts that rebuild the values (bead sort) lose a tag, so they get the plain keys
+	int tag = algorithm.rebuildsValues ? 1 : TAG;
 	std::vector<int> input(keys.size());
 	for (size_t i = 0; i < keys.size(); i++) {
-		input[i] = keys[i] * TAG + static_cast<int>(i);
+		input[i] = tag == 1 ? keys[i] : keys[i] * TAG + static_cast<int>(i);
 	}
 	std::string name = std::format("round {}: {} n={}", round, algorithm.id, size);
 
-	SortTracer tracer(input, TAG);
+	SortTracer tracer(input, tag);
 	std::vector<Event> events;
 	for (const Event& event : algorithm.run(tracer)) {
 		events.push_back(event);
@@ -76,12 +78,12 @@ void fuzzSort(Rng& rng, int round) {
 		check(tracer.values() == expected, name + ": sorted and stable");
 	} else {
 		std::vector<int> result = tracer.values();
-		check(std::ranges::is_sorted(result, {}, [](int v) { return v / TAG; }), name + ": sorted");
+		check(std::ranges::is_sorted(result, {}, [tag](int v) { return v / tag; }), name + ": sorted");
 		std::ranges::sort(result);
 		check(result == expected, name + ": a permutation of the input");
 	}
 
-	SortState start = SortState::initial(input, TAG);
+	SortState start = SortState::initial(input, tag);
 	SortState state = start;
 	bool linesOk = true;
 	for (const Event& event : events) {
@@ -100,7 +102,7 @@ void fuzzSort(Rng& rng, int round) {
 
 	// The player: random seeks give the same states as stepping there one event at a time
 	if (events.size() > 1) {
-		SortTracer playerTracer(input, TAG);
+		SortTracer playerTracer(input, tag);
 		Player<SortState> player;
 		player.load(start, algorithm.run(playerTracer));
 		bool same = true;

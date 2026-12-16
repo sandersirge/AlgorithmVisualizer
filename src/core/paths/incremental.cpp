@@ -158,9 +158,7 @@ private:
 	long long g(int u) const { return t_.distanceOf(u); }
 	long long rhs(int u) const { return t_.labelOf(u); }
 	// LPA*: estimate from u to the goal. D* Lite: from the agent to u.
-	long long h(int u) const {
-		return backward_ ? p_.space.heuristic(target_, u) : p_.space.heuristic(u, target_);
-	}
+	long long h(int u) const { return backward_ ? estimate(p_, target_, u) : estimate(p_, u, target_); }
 	Key key(int u) const {
 		long long m = std::min(g(u), rhs(u));
 		if (m >= INF_DISTANCE) {
@@ -330,7 +328,7 @@ private:
 		                    lines_.change);
 		if (backward_) {
 			// The keys already queued were computed from where the agent was: km keeps them comparable
-			km_ += p_.space.heuristic(last_, target_);
+			km_ += estimate(p_, last_, target_);
 			last_ = target_;
 		}
 		for (const CellChange& c : cells) {

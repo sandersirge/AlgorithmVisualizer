@@ -2,7 +2,16 @@
 import { GraphTracer, NodeMark } from '../graph-state';
 import { Grid } from '../grid';
 import { SearchProblem } from '../search-space';
-import { MinHeap, Optimality, PathAlgorithm, Run, chainTo, markPath, noPath } from './common';
+import {
+  MinHeap,
+  Optimality,
+  PathAlgorithm,
+  Run,
+  chainTo,
+  estimate,
+  markPath,
+  noPath,
+} from './common';
 
 const sign = (v: number): number => (v > 0 ? 1 : 0) - (v < 0 ? 1 : 0);
 
@@ -151,7 +160,7 @@ function* jumpPointSearch(t: GraphTracer, p: SearchProblem): Run {
   const open = new MinHeap();
   let order = 0;
   yield t.reach(p.start, -1, 0, 0);
-  open.push(g.heuristic(p.start, p.goal), 0, order++, p.start);
+  open.push(estimate(p, p.start, p.goal), 0, order++, p.start);
   const scanned: number[] = [];
   const jumper = new Jumper(g, p.goal, scanned);
   while (!open.empty) {
@@ -174,7 +183,7 @@ function* jumpPointSearch(t: GraphTracer, p: SearchProblem): Run {
       const gCost = t.distanceOf(u) + g.lineCost(u, jumpPoint);
       if (gCost < t.distanceOf(jumpPoint)) {
         yield t.reach(jumpPoint, u, gCost, 6);
-        const h = g.heuristic(jumpPoint, p.goal);
+        const h = estimate(p, jumpPoint, p.goal);
         open.push(gCost + h, h, order++, jumpPoint);
       }
     }

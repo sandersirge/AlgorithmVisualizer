@@ -30,6 +30,8 @@ enum class EventType : std::uint8_t {
 	Message, // a = index into the tracer's message list (shown in the info panel)
 	// Graphs, appended later
 	EdgeLabel, // edge a shows the number value (the flow through it); old = previous
+	// Maze generation, appended later
+	CellWeight, // grid cell a gets weight value (0 = wall); old = previous weight (see core/mazes.hpp)
 };
 
 // Flags for Compare: which array each side refers to (sorting)

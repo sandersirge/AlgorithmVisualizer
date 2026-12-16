@@ -49,6 +49,35 @@ function* bogoSort(t: SortTracer): Run {
   yield* finish(t);
 }
 
+/**
+ * Sleep sort, simulated: every value is a thread that sleeps for `value` ticks and then appends
+ * itself to the output (aux). The simulated scheduler checks every sleeping thread at every tick.
+ * Threads that wake at the same tick leave in index order, so here it is even stable.
+ */
+function* sleepSort(t: SortTracer): Run {
+  const n = t.size();
+  const awake = new Uint8Array(n);
+  let out = 0;
+  yield t.message(`${n} threads sleep`, 0);
+  for (let tick = 0; out < n; tick++) {
+    t.beginStep();
+    yield t.message(`tick ${tick}`, 1);
+    for (let i = 0; i < n; i++) {
+      if (awake[i] !== 0) continue;
+      // The timer in the array's units (the tests store key * divisor + index)
+      yield t.compareValue(i, tick * t.keyDivisor, 2);
+      if (t.equal()) {
+        awake[i] = 1;
+        yield t.setAux(out, t.at(i), 3, i);
+        out++;
+      }
+    }
+  }
+  t.beginStep();
+  for (let i = 0; i < n; i++) yield t.set(i, t.auxAt(i), 4, i);
+  yield* finish(t);
+}
+
 export const noveltySorts: SortAlgorithm[] = [
   {
     id: 'stooge',
@@ -81,5 +110,26 @@ export const noveltySorts: SortAlgorithm[] = [
     maxSize: 7,
     stepUnit: 'attempt',
     run: bogoSort,
+  },
+  {
+    id: 'sleep',
+    name: 'Sleep sort',
+    family: 'Slow on purpose',
+    description:
+      "A joke: start one thread per value that sleeps for that many ticks and then writes its value out, so small values come first. Simulated here tick by tick. It looks O(n), but it takes max-value ticks however few values there are, and the real sorting is done by the operating system's timer queue. k = the largest value.",
+    pseudocode: [
+      'for each a[i]: start a thread: sleep(a[i]); aux[out++] = a[i]',
+      'for tick = 0, 1, 2, ... until every thread is awake:',
+      '  for each sleeping thread i: is its time a[i] == tick?',
+      '    wake up: aux[out++] = a[i]',
+      'copy aux back to a',
+    ],
+    complexity: complexity('O(n k)', 'O(n k)', 'O(n k)', 'O(n)'),
+    stable: true,
+    inPlace: false,
+    usesAux: true,
+    maxSize: 64,
+    stepUnit: 'tick',
+    run: sleepSort,
   },
 ];

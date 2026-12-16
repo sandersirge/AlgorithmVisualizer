@@ -12,9 +12,9 @@ Generator<Event> finish(SortTracer& t, int line = -1);
 std::vector<SortAlgorithm> exchangeSorts();     // bubble, cocktail, odd-even, gnome, comb
 std::vector<SortAlgorithm> selectionSorts();    // selection, cycle, pancake, heap
 std::vector<SortAlgorithm> insertionSorts();    // insertion, shell
-std::vector<SortAlgorithm> divideSorts();       // merge, Tim, quick, 3-way quick, bitonic
-std::vector<SortAlgorithm> distributionSorts(); // counting, radix LSD, radix MSD, bucket
-std::vector<SortAlgorithm> noveltySorts();      // stooge, bogo
+std::vector<SortAlgorithm> divideSorts();       // merge, Tim, in-place merge, quicks, intro, pdq, bitonic
+std::vector<SortAlgorithm> distributionSorts(); // counting, radix LSD, radix MSD, bucket, bead
+std::vector<SortAlgorithm> noveltySorts();      // stooge, bogo, sleep
 
 // Shared pieces
 // Sorts [lo, hi] by inserting each value into the sorted part on its left (stable)

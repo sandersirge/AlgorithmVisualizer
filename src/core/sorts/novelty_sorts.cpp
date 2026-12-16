@@ -4,6 +4,7 @@
 #include "core/random.hpp"
 
 #include <string>
+#include <vector>
 
 namespace sorts {
 namespace {
@@ -62,6 +63,37 @@ Generator<Event> bogoSort(SortTracer& t) {
 	YIELD_FROM(finish(t));
 }
 
+// Sleep sort, simulated: every value is a thread that sleeps for `value` ticks and then appends
+// itself to the output (aux). The simulated scheduler checks every sleeping thread at every tick.
+// Threads that wake at the same tick leave in index order, so here it is even stable.
+Generator<Event> sleepSort(SortTracer& t) {
+	int n = t.size();
+	std::vector<char> awake(static_cast<size_t>(n), 0);
+	int out = 0;
+	co_yield t.message(std::to_string(n) + " threads sleep", 0);
+	for (int tick = 0; out < n; tick++) {
+		t.beginStep();
+		co_yield t.message("tick " + std::to_string(tick), 1);
+		for (int i = 0; i < n; i++) {
+			if (awake[static_cast<size_t>(i)] != 0) {
+				continue;
+			}
+			// The timer in the array's units (the tests store key * divisor + index)
+			co_yield t.compareValue(i, tick * t.keyDivisor(), 2);
+			if (t.equal()) {
+				awake[static_cast<size_t>(i)] = 1;
+				co_yield t.setAux(out, t.at(i), 3, i);
+				out++;
+			}
+		}
+	}
+	t.beginStep();
+	for (int i = 0; i < n; i++) {
+		co_yield t.set(i, t.auxAt(i), 4, i);
+	}
+	YIELD_FROM(finish(t));
+}
+
 } // namespace
 
 std::vector<SortAlgorithm> noveltySorts() {
@@ -92,6 +124,27 @@ std::vector<SortAlgorithm> noveltySorts() {
 	        .maxSize = 7,
 	        .stepUnit = "attempt",
 	        .run = bogoSort,
+	    },
+	    {
+	        .id = "sleep",
+	        .name = "Sleep sort",
+	        .family = "Slow on purpose",
+	        .description =
+	            "A joke: start one thread per value that sleeps for that many ticks and then writes its "
+	            "value out, so small values come first. Simulated here tick by tick. It looks O(n), but it "
+	            "takes max-value ticks however few values there are, and the real sorting is done by the "
+	            "operating system's timer queue. k = the largest value.",
+	        .pseudocode = {"for each a[i]: start a thread: sleep(a[i]); aux[out++] = a[i]",
+	                       "for tick = 0, 1, 2, ... until every thread is awake:",
+	                       "  for each sleeping thread i: is its time a[i] == tick?",
+	                       "    wake up: aux[out++] = a[i]", "copy aux back to a"},
+	        .complexity = {"O(n k)", "O(n k)", "O(n k)", "O(n)"},
+	        .stable = true,
+	        .inPlace = false,
+	        .usesAux = true,
+	        .maxSize = 64,
+	        .stepUnit = "tick",
+	        .run = sleepSort,
 	    },
 	};
 }

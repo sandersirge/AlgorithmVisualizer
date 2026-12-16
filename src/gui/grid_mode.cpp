@@ -1,6 +1,7 @@
 #include "gui/grid_mode.hpp"
 
 #include "core/random.hpp"
+#include "graph_mode_shared.hpp"
 #include "gui/motion.hpp"
 #include "gui/playback.hpp"
 #include "gui/scale.hpp"
@@ -71,6 +72,14 @@ Layout layoutFor(const Grid& grid, sf::FloatRect area) {
 }
 
 std::string_view optimalityText(const PathAlgorithm& algorithm) {
+	if (algorithm.cellGraph) {
+		return algorithm.id == "grid_components" ? "the connected regions of open cells"
+		                                         : "a minimum spanning tree of the open cells (a forest when "
+		                                           "they are not connected)";
+	}
+	if (algorithm.anyAngle) {
+		return "a path of straight segments, never costlier than A*'s";
+	}
 	switch (algorithm.optimality) {
 	case Optimality::Cost:
 		return algorithm.ignoresWeights ? "the cheapest path when all weights are 1" : "the cheapest path";
@@ -85,7 +94,7 @@ std::string_view optimalityText(const PathAlgorithm& algorithm) {
 } // namespace
 
 GridMode::GridMode() : PlayerMode("grid", 25) {
-	algorithmIndex_ = static_cast<int>(findPath("astar") - pathAlgorithms().data());
+	algorithmIndex_ = static_cast<int>(findGridAlgorithm("astar") - gridAlgorithms().data());
 	mazeIndex_ =
 	    static_cast<int>(std::ranges::find(ALL_MAZES, MazeKind::RandomWalls) - std::begin(ALL_MAZES));
 	seed_ = 3;
@@ -94,11 +103,11 @@ GridMode::GridMode() : PlayerMode("grid", 25) {
 }
 
 bool GridMode::selectAlgorithm(std::string_view id) {
-	const PathAlgorithm* found = findPath(id);
+	const PathAlgorithm* found = findGridAlgorithm(id);
 	if (!found) {
 		return false;
 	}
-	algorithmIndex_ = static_cast<int>(found - pathAlgorithms().data());
+	algorithmIndex_ = static_cast<int>(found - gridAlgorithms().data());
 	restartRun();
 	return true;
 }
@@ -114,6 +123,8 @@ bool GridMode::selectPreset(int index) {
 
 void GridMode::saveSettings(Settings& settings) const {
 	settings.set("grid.algorithm", algorithm().id);
+	settings.set("grid.heuristic", heuristicId(heuristic_));
+	settings.setDouble("grid.weight", weightTenths_ / 10.0);
 	settings.setInt("grid.columns", columns_);
 	settings.setInt("grid.rows", rows_);
 	settings.setBool("grid.diagonal", grid_.diagonal());
@@ -124,14 +135,18 @@ void GridMode::saveSettings(Settings& settings) const {
 	settings.setBool("grid.show_numbers", showNumbers_);
 	settings.setBool("grid.show_parents", showTree_);
 	settings.setBool("grid.show_recent", showRecent_);
+	settings.setBool("grid.watch_build", watchBuild_);
 	settings.set("grid.view", view_ == View::Race ? "race" : "animation");
 	race_.saveSettings(settings);
 }
 
 void GridMode::loadSettings(const Settings& settings) {
-	if (const PathAlgorithm* found = findPath(settings.getString("grid.algorithm", ""))) {
-		algorithmIndex_ = static_cast<int>(found - pathAlgorithms().data());
+	if (const PathAlgorithm* found = findGridAlgorithm(settings.getString("grid.algorithm", ""))) {
+		algorithmIndex_ = static_cast<int>(found - gridAlgorithms().data());
 	}
+	heuristic_ = Heuristic::Default;
+	heuristicFromId(settings.getString("grid.heuristic", "default"), heuristic_);
+	weightTenths_ = 5 * static_cast<int>(std::lround(2.0 * settings.getDouble("grid.weight", 2.0, 1.0, 5.0)));
 	columns_ = static_cast<int>(settings.getInt("grid.columns", columns_, 5, 101));
 	rows_ = static_cast<int>(settings.getInt("grid.rows", rows_, 5, 61));
 	mazeIndex_ = static_cast<int>(
@@ -141,19 +156,23 @@ void GridMode::loadSettings(const Settings& settings) {
 	showNumbers_ = settings.getBool("grid.show_numbers", showNumbers_);
 	showTree_ = settings.getBool("grid.show_parents", showTree_);
 	showRecent_ = settings.getBool("grid.show_recent", showRecent_);
+	watchBuild_ = false; // the saved maze appears at once; Generate builds the next one
+	bool watch = settings.getBool("grid.watch_build", false);
 	bool diagonal = settings.getBool("grid.diagonal", grid_.diagonal());
 	grid_ = Grid(columns_, rows_);
 	grid_.setDiagonal(diagonal);
 	race_.loadSettings(settings);
 	view_ = settings.getString("grid.view", "animation") == "race" ? View::Race : View::Animation;
 	generate(false);
+	watchBuild_ = watch;
 	loadSpeed(settings);
 	history_.clear();
 	committed_ = grid_;
 }
 
 void GridMode::restartRun() {
-	stopRun(); // the old generator reads the old grid, problem and tracer: drop it first
+	stopRun();         // the old generator reads the old grid, problem and tracer: drop it first
+	building_ = false; // a maze being built is finished at once (grid_ is the finished maze)
 	changes_.clear();
 	runGrid_ = std::make_unique<Grid>(grid_);
 	launchRun();
@@ -172,13 +191,21 @@ void GridMode::launchRun() {
 		problem_ =
 		    std::make_unique<SearchProblem>(*runGrid_, runGrid_.get(), runGrid_->start(), runGrid_->goal());
 	}
-	tracer_ = std::make_unique<GraphTracer>(runGrid_->nodeCount());
-	startRun(GraphState::initial(runGrid_->nodeCount()), algorithm().run(*tracer_, *problem_));
+	problem_->heuristic = heuristic_;
+	problem_->weightTenths = weightTenths_;
+	int edges = 0;
+	cellGraph_.reset();
+	if (algorithm().cellGraph) {
+		cellGraph_ = std::make_unique<GridGraph>(*runGrid_);
+		edges = cellGraph_->edgeCount();
+	}
+	tracer_ = std::make_unique<GraphTracer>(runGrid_->nodeCount(), edges);
+	startRun(GraphState::initial(runGrid_->nodeCount(), edges), algorithm().run(*tracer_, *problem_));
 }
 
 bool GridMode::canRepair() const {
 	const Grid& run = *runGrid_;
-	return algorithm().dynamic && player_.cursor() > 0 && grid_.width() == run.width() &&
+	return algorithm().dynamic && !building_ && player_.cursor() > 0 && grid_.width() == run.width() &&
 	       grid_.height() == run.height() && grid_.start() == run.start() && grid_.goal() == run.goal() &&
 	       grid_.diagonal() == run.diagonal();
 }
@@ -250,6 +277,9 @@ Grid GridMode::gridAt(std::size_t step) const {
 }
 
 Grid GridMode::shownGrid() const {
+	if (building_) {
+		return buildGrid();
+	}
 	bool sameSize = grid_.width() == runGrid_->width() && grid_.height() == runGrid_->height();
 	if (!algorithm().dynamic || (runOutdated_ && sameSize)) {
 		// Walls, weights, start and goal from the edited grid (it may be ahead of the run while painting)
@@ -271,6 +301,9 @@ std::vector<std::pair<int, int>> GridMode::pathLinks() const {
 		       state.marks[static_cast<size_t>(cell)] == NodeMark::Path;
 	};
 	std::vector<std::pair<int, int>> links;
+	if (building_) {
+		return links;
+	}
 	if (algorithm().dynamic) {
 		// Repairs change the path: each path cell links to its parent (the cell before it, or for D* Lite
 		// the next one towards the goal)
@@ -305,6 +338,30 @@ bool GridMode::selectView(std::string_view view) {
 }
 
 bool GridMode::setOption(std::string_view name, std::string_view value) {
+	if (name == "build" && (value == "on" || value == "off")) {
+		// build=on: watch the selected maze being built (--preset), e.g. for screenshots with --step
+		watchBuild_ = value == "on";
+		generate(false);
+		return true;
+	}
+	if (name == "heuristic") {
+		if (!heuristicFromId(value, heuristic_)) {
+			return false;
+		}
+		restartRun();
+		return true;
+	}
+	if (name == "weight") {
+		std::string text(value);
+		char* end = nullptr;
+		double weight = std::strtod(text.c_str(), &end);
+		if (text.empty() || end != text.c_str() + text.size() || !(weight >= 1.0 && weight <= 5.0)) {
+			return false;
+		}
+		weightTenths_ = 5 * static_cast<int>(std::lround(2.0 * weight));
+		restartRun();
+		return true;
+	}
 	if (name != "edit") {
 		return PlayerMode::setOption(name, value);
 	}
@@ -366,8 +423,13 @@ void GridMode::generate(bool newSeed) {
 	if (newSeed) {
 		seed_ = Rng(static_cast<std::uint64_t>(seed_) * 7919 + 17).uniform(1, 999'999);
 	}
+	Grid before = grid_;
 	generateMaze(grid_, ALL_MAZES[mazeIndex_], static_cast<std::uint64_t>(seed_));
-	restartRun();
+	if (watchBuild_ && view_ == View::Animation) {
+		startBuild(before);
+	} else {
+		restartRun();
+	}
 }
 
 std::optional<int> GridMode::cellAt(sf::Vector2f point, sf::FloatRect area) const {
@@ -393,7 +455,7 @@ void GridMode::editCell(int cell, Drag drag) {
 		grid_.setWeight(cell, 1);
 		break;
 	case Drag::Paint:
-		if (tool_ == Tool::Wall && algorithm().walks && !player_.state().group.empty() &&
+		if (tool_ == Tool::Wall && algorithm().walks && !building_ && !player_.state().group.empty() &&
 		    player_.state().group[static_cast<size_t>(cell)] == 1) {
 			return; // never wall in the agent
 		}
@@ -514,7 +576,7 @@ void GridMode::controls() {
 		ImGui::SetNextItemWidth(-1.f);
 		if (ImGui::BeginCombo("##algorithm", std::string(algorithm().name).c_str(),
 		                      ImGuiComboFlags_HeightLarge)) {
-			auto all = pathAlgorithms();
+			auto all = gridAlgorithms();
 			for (int i = 0; i < static_cast<int>(all.size()); i++) {
 				const auto& entry = all[static_cast<size_t>(i)];
 				if (i == 0 || entry.family != all[static_cast<size_t>(i) - 1].family) {
@@ -532,6 +594,35 @@ void GridMode::controls() {
 			             ? "Paint walls in the agent's way while it walks: it replans from where it stands."
 			             : "Paint walls or weights while it runs: the path repairs itself.",
 			         ui::ACCENT);
+		}
+		if (algorithm().usesHeuristic) {
+			ImGui::SetNextItemWidth(-scale::px(90.f));
+			if (ImGui::BeginCombo("Heuristic", std::string(heuristicName(heuristic_)).c_str())) {
+				for (Heuristic heuristic : ALL_HEURISTICS) {
+					if (ImGui::Selectable(std::string(heuristicName(heuristic)).c_str(),
+					                      heuristic == heuristic_)) {
+						heuristic_ = heuristic;
+						restartRun();
+					}
+				}
+				ImGui::EndCombo();
+			}
+			ImGui::SetItemTooltip("The estimate h of the cost to the goal. Octile, Euclidean, Chebyshev and "
+			                      "zero never overestimate;\nManhattan does with diagonal moves (a diagonal "
+			                      "step costs 1.4, not 2), so A* may miss the cheapest path.");
+		}
+		if (algorithm().usesWeight) {
+			float weight = static_cast<float>(weightTenths_) / 10.f;
+			ImGui::SetNextItemWidth(-scale::px(90.f));
+			if (ImGui::SliderFloat("Weight w", &weight, 1.f, 5.f, "%.1f", ImGuiSliderFlags_AlwaysClamp)) {
+				int tenths = 5 * static_cast<int>(std::lround(2.f * weight));
+				if (tenths != weightTenths_) {
+					weightTenths_ = tenths;
+					restartRun();
+				}
+			}
+			ImGui::SetItemTooltip("f = g + w h: w = 1 is A*, larger w heads for the goal more greedily\n"
+			                      "(the path costs at most w times the cheapest)");
 		}
 	}
 
@@ -604,6 +695,7 @@ void GridMode::controls() {
 	if (ImGui::Button("Generate (R)", ImVec2{-1.f, 0.f})) {
 		generate(true);
 	}
+	buildControls();
 	if (ImGui::Button("Clear walls", ImVec2{scale::px(140.f), 0.f})) {
 		grid_.clearWalls();
 		gridEdited();
@@ -617,7 +709,19 @@ void GridMode::controls() {
 	ui::section("Colours");
 	std::vector<std::pair<sf::Color, const char*>> colours{{theme::FRONTIER, "frontier"},
 	                                                       {theme::VISITED, "visited"}};
-	if (algorithm().id == "bidirectional_bfs") {
+	std::string_view id = algorithm().id;
+	if (id == "dead_end_filling") {
+		colours = {{theme::VISITED, "filled dead end"}};
+	} else if (algorithm().cellGraph) {
+		colours = {{theme::PATH, "tree edge"},
+		           {theme::FRONTIER, "candidate edge"},
+		           {graph_view::REJECTED, "dropped edge"},
+		           {graph_view::groupColor(0), "component colours"}};
+	}
+	if (id == "beam") {
+		colours.push_back({theme::SCANNED, "dropped from the beam"});
+	}
+	if (id == "bidirectional_bfs" || id == "bidijkstra" || id == "bidirectional_astar") {
 		colours.push_back({theme::FRONTIER_B, "frontier (goal side)"});
 		colours.push_back({theme::VISITED_B, "visited (goal side)"});
 	}
@@ -631,10 +735,15 @@ void GridMode::controls() {
 	if (algorithm().walks) {
 		colours.push_back({theme::PIVOT, "agent, walked"});
 	}
-	colours.push_back({theme::PATH, "path"});
+	if (!algorithm().cellGraph) {
+		colours.push_back({theme::PATH, "path"});
+	}
 	colours.push_back({theme::CELL_HEAVY, "weight 9"});
 	colours.push_back({theme::START, "start"});
 	colours.push_back({theme::GOAL, "goal"});
+	if (building_) {
+		colours = buildLegend();
+	}
 	if (ImGui::BeginTable("legend", 2)) {
 		for (const auto& [color, label] : colours) {
 			ImGui::TableNextColumn();
@@ -681,15 +790,29 @@ std::string GridMode::numbersFor(int cell, long long distance) const {
 		return std::format("steps = {}", distance);
 	}
 	if (!algo.usesHeuristic) {
-		return std::format("dist = {}", formatDistance(distance));
+		return std::format("{} = {}", algo.cellGraph ? "key" : "dist", formatDistance(distance));
 	}
-	long long h = runGrid_->heuristic(cell, runGrid_->goal());
+	// The goal side of bidirectional A* estimates the way back to the start
+	NodeMark mark = player_.state().marks.size() > static_cast<size_t>(cell)
+	                    ? player_.state().marks[static_cast<size_t>(cell)]
+	                    : NodeMark::Unseen;
+	bool backward = mark == NodeMark::FrontierB || mark == NodeMark::VisitedB;
+	long long h =
+	    backward ? estimate(*problem_, runGrid_->start(), cell) : estimate(*problem_, cell, runGrid_->goal());
+	if (algo.usesWeight) {
+		return std::format("g = {}   h = {}   f = g + {:.1f} h = {:.1f}", formatDistance(distance),
+		                   formatDistance(h), weightTenths_ / 10.0,
+		                   static_cast<double>(10 * distance + weightTenths_ * h) / 100.0);
+	}
 	return std::format("g = {}   h = {}   f = {}", formatDistance(distance), formatDistance(h),
 	                   formatDistance(distance + h));
 }
 
 long long GridMode::pathCost() const {
 	const std::vector<int>& path = tracer_->path();
+	if (algorithm().anyAngle) {
+		return anyAnglePathCost(*runGrid_, path);
+	}
 	long long cost = 0;
 	std::vector<Arc> arcs;
 	const Grid grid = algorithm().dynamic ? gridAt(player_.cursor()) : *runGrid_;
@@ -703,6 +826,9 @@ long long GridMode::pathCost() const {
 
 Caption GridMode::captionFor(const Event* event) const {
 	const sf::Color muted{150, 158, 180};
+	if (building_) {
+		return buildCaption(event);
+	}
 	if (!event) {
 		return {{"Press "},
 		        {"Play", theme::PATH},
@@ -712,10 +838,16 @@ Caption GridMode::captionFor(const Event* event) const {
 	}
 	if (player_.atEnd()) {
 		const std::vector<int>& path = tracer_->path();
-		if (path.empty()) {
-			return {{"No path: the goal cannot be reached", theme::GOAL}};
+		const std::vector<std::string>& messages = tracer_->messages();
+		if (algorithm().cellGraph && !messages.empty()) {
+			return {{messages.back(), theme::PATH}};
 		}
-		if (algorithm().walks) {
+		if (path.empty()) {
+			// Why: no path at all, or the beam lost it, or the wall follower went in circles
+			return {
+			    {messages.empty() ? "No path: the goal cannot be reached" : messages.back(), theme::GOAL}};
+		}
+		if (algorithm().walks && algorithm().dynamic) {
 			return {{"Arrived at the goal: ", theme::PATH},
 			        {std::format("{} moves, cost {:.1f}", path.size() - 1,
 			                     static_cast<double>(pathCost()) / 10.0)},
@@ -729,6 +861,9 @@ Caption GridMode::captionFor(const Event* event) const {
 	if (algorithm().dynamic) {
 		return dynamicCaption(*event);
 	}
+	if (algorithm().cellGraph) {
+		return cellGraphCaption(*event);
+	}
 	switch (event->type) {
 	case EventType::Reach: {
 		auto mark = static_cast<NodeMark>(event->flags >> 4);
@@ -738,6 +873,20 @@ Caption GridMode::captionFor(const Event* event) const {
 			        {cellName(event->a), mark == NodeMark::FrontierB ? theme::GOAL : theme::START}};
 		}
 		bool improved = event->old < INF_DISTANCE;
+		if (algorithm().walks) {
+			return {{"The agent walks into "},
+			        {cellName(event->a), color},
+			        {" for the first time"},
+			        {"     " + numbersFor(event->a, event->value), muted}};
+		}
+		if (algorithm().anyAngle && event->line == 5) {
+			return {{improved ? "Cheaper straight line to " : "Straight line to "},
+			        {cellName(event->a), color},
+			        {" from "},
+			        {cellName(event->b)},
+			        {" (it sees the parent)"},
+			        {"     " + numbersFor(event->a, event->value), muted}};
+		}
 		return {{improved ? "Cheaper way to " : "Reach "},
 		        {cellName(event->a), color},
 		        {" from "},
@@ -750,6 +899,9 @@ Caption GridMode::captionFor(const Event* event) const {
 		switch (static_cast<NodeMark>(event->value)) {
 		case NodeMark::Visited:
 		case NodeMark::VisitedB:
+			if (algorithm().id == "dead_end_filling") {
+				return {{"Fill the dead end "}, {cellName(cell), theme::VISITED}};
+			}
 			return {{"Visit "},
 			        {cellName(cell), event->value == static_cast<long long>(NodeMark::Visited)
 			                             ? theme::VISITED
@@ -758,6 +910,9 @@ Caption GridMode::captionFor(const Event* event) const {
 		case NodeMark::Path:
 			return {{"Path goes through "}, {cellName(cell), theme::PATH}};
 		case NodeMark::Scanned:
+			if (algorithm().id == "beam") {
+				return {{"Drop "}, {cellName(cell), theme::SCANNED}, {" from the beam for good"}};
+			}
 			return {{"Jump scan passes "}, {cellName(cell), theme::SCANNED}};
 		case NodeMark::Unseen:
 			return {{"New iteration: forget "}, {cellName(cell)}};
@@ -770,6 +925,72 @@ Caption GridMode::captionFor(const Event* event) const {
 		return callCaption(*event);
 	case EventType::Message:
 		return {{tracer_->messages()[static_cast<size_t>(event->a)]}};
+	case EventType::NodeGroup:
+		// The wall followers' agent
+		if (event->value == 1) {
+			return {{event->line == 0 ? "The agent starts at " : "The agent moves to "},
+			        {cellName(event->a), theme::PIVOT},
+			        {"     " + numbersFor(event->a, player_.state().distance[static_cast<size_t>(event->a)]),
+			         sf::Color{150, 158, 180}}};
+		}
+		return {{"The agent leaves "}, {cellName(event->a)}};
+	default:
+		return {};
+	}
+}
+
+std::string GridMode::edgeName(int edge) const {
+	const GridEdge& e = cellGraph_->edge(edge);
+	return std::format("{} - {}", cellName(e.a), cellName(e.b));
+}
+
+Caption GridMode::cellGraphCaption(const Event& event) const {
+	const sf::Color muted{150, 158, 180};
+	bool components = algorithm().id == "grid_components";
+	switch (event.type) {
+	case EventType::EdgeMark: {
+		std::string weight = std::format("     weight {}", formatDistance(cellGraph_->edge(event.a).weight));
+		switch (static_cast<EdgeMark>(event.value)) {
+		case EdgeMark::Candidate:
+			return {{"Candidate edge "}, {edgeName(event.a), theme::FRONTIER}, {weight, muted}};
+		case EdgeMark::Tree:
+			return {{"Edge "},
+			        {edgeName(event.a), theme::PATH},
+			        {components ? " leads the fill to a new cell" : " joins the tree"},
+			        {weight, muted}};
+		case EdgeMark::Rejected:
+			return {{"Drop edge "},
+			        {edgeName(event.a), graph_view::REJECTED},
+			        {": its ends are already connected (it would close a cycle)"},
+			        {weight, muted}};
+		default:
+			return {{"Edge "}, {edgeName(event.a)}};
+		}
+	}
+	case EventType::Reach:
+		if (event.b < 0) {
+			return {{"Start a tree at "}, {cellName(event.a), theme::START}};
+		}
+		return {{"Add "},
+		        {cellName(event.a), theme::VISITED},
+		        {" to the tree, from "},
+		        {cellName(event.b)},
+		        {"     key = " + formatDistance(event.value), muted}};
+	case EventType::NodeGroup:
+		if (components) {
+			return {{cellName(event.a), graph_view::groupColor(static_cast<int>(event.value))},
+			        {std::format(" belongs to component {}", event.value + 1)}};
+		}
+		return {{cellName(event.a), graph_view::groupColor(static_cast<int>(event.value))},
+		        {" joins the component of "},
+		        {cellName(static_cast<int>(event.value))}};
+	case EventType::Mark:
+		if (event.value == static_cast<long long>(NodeMark::Frontier)) {
+			return {{"Queue "}, {cellName(event.a), theme::FRONTIER}};
+		}
+		return {{"Fill on from "}, {cellName(event.a), theme::VISITED}};
+	case EventType::Message:
+		return {{tracer_->messages()[static_cast<size_t>(event.a)]}};
 	default:
 		return {};
 	}
@@ -853,6 +1074,9 @@ Caption GridMode::dynamicCaption(const Event& event) const {
 
 // Quiz questions: which cell is expanded next (and where D* Lite's agent moves)
 std::string GridMode::describe(const Event& event) const {
+	if (building_) {
+		return {}; // no quiz on a maze being built
+	}
 	if (algorithm().dynamic) {
 		if (event.type == EventType::Mark && event.value == static_cast<long long>(NodeMark::Visited) &&
 		    event.line == 2) {
@@ -863,9 +1087,21 @@ std::string GridMode::describe(const Event& event) const {
 		}
 		return {};
 	}
+	if (algorithm().cellGraph) {
+		if (event.type == EventType::EdgeMark && event.value == static_cast<long long>(EdgeMark::Tree)) {
+			return "add the edge " + edgeName(event.a);
+		}
+		return {};
+	}
+	if (algorithm().walks) {
+		if (event.type == EventType::NodeGroup && event.value == 1 && event.line > 0) {
+			return "the agent moves to " + cellName(event.a);
+		}
+		return {};
+	}
 	if (event.type == EventType::Mark && (event.value == static_cast<long long>(NodeMark::Visited) ||
 	                                      event.value == static_cast<long long>(NodeMark::VisitedB))) {
-		return "expand " + cellName(event.a);
+		return (algorithm().id == "dead_end_filling" ? "fill " : "expand ") + cellName(event.a);
 	}
 	return {};
 }
@@ -873,6 +1109,10 @@ std::string GridMode::describe(const Event& event) const {
 void GridMode::info() {
 	if (view_ == View::Race) {
 		race_.info();
+		return;
+	}
+	if (building_) {
+		buildInfo();
 		return;
 	}
 	const PathAlgorithm& algo = algorithm();
@@ -890,6 +1130,11 @@ void GridMode::info() {
 	    {"cells visited", std::to_string(state.visited)},
 	    {"cells reached", std::to_string(state.reached)},
 	};
+	if (algo.cellGraph) {
+		counters = {{"tree edges", std::to_string(state.accepted)},
+		            {"cell graph",
+		             std::format("{} cells, {} edges", cellGraph_->openCells(), cellGraph_->edgeCount())}};
+	}
 	if (algo.dynamic) {
 		auto made =
 		    std::ranges::count_if(changes_, [&](const CostChange& c) { return c.at <= player_.cursor(); });
@@ -897,7 +1142,8 @@ void GridMode::info() {
 	}
 	const std::vector<int>& path = tracer_->path();
 	if (player_.atEnd() && !path.empty()) {
-		counters.push_back({algo.walks ? "moves" : "path steps", std::to_string(path.size() - 1)});
+		counters.push_back(
+		    {algo.walks && algo.dynamic ? "moves" : "path steps", std::to_string(path.size() - 1)});
 		counters.push_back({"path cost", std::format("{:.1f}", static_cast<double>(pathCost()) / 10.0)});
 	}
 	progressSections(std::move(counters));
@@ -918,6 +1164,9 @@ void GridMode::update(double seconds) {
 	}
 	commitEdits();
 	updatePlayer(seconds);
+	if (building_ && player_.atEnd()) {
+		restartRun(); // the maze is built: the search starts on it
+	}
 }
 
 bool GridMode::keyPressed(const sf::Event::KeyPressed& key) {
@@ -964,7 +1213,9 @@ void GridMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 		sf::FloatRect rect = rectOf(cell, 0.f);
 		return rect.position + rect.size / 2.f;
 	};
-	auto colorOf = [&](int cell, NodeMark mark) { return cellColor(grid, cell, mark); };
+	auto colorOf = [&](int cell, NodeMark mark) {
+		return building_ ? buildCellColor(grid, cell, mark) : cellColor(grid, cell, mark);
+	};
 
 	// Cells whose mark changed by a step fade from the colour they had; a jump puts all at rest
 	auto n = static_cast<std::size_t>(grid.nodeCount());
@@ -1032,6 +1283,11 @@ void GridMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 				        std::sin(std::numbers::pi_v<float> * std::min(1.f, tf * 1.2f));
 			}
 		}
+		// Spanning trees and components on the cell graph: the component colours
+		if (algorithm().cellGraph && !building_ && !grid.isWall(cell) &&
+		    static_cast<size_t>(cell) < state.group.size() && state.group[static_cast<size_t>(cell)] >= 0) {
+			color = mix(color, graph_view::groupColor(state.group[static_cast<size_t>(cell)]), 0.5f);
+		}
 		motion::addRect(cells, rectOf(cell, inset), color);
 	}
 
@@ -1043,7 +1299,9 @@ void GridMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 		std::size_t cursor = player_.cursor();
 		for (std::size_t age = 0; age < RECENT && age < cursor; age++) {
 			const Event& event = history[cursor - 1 - age];
-			if ((event.type == EventType::Reach || event.type == EventType::Mark) && event.a >= 0) {
+			if ((event.type == EventType::Reach || event.type == EventType::Mark ||
+			     event.type == EventType::CellWeight) &&
+			    event.a >= 0) {
 				auto alpha = static_cast<std::uint8_t>(160 * (RECENT - age) / RECENT);
 				auto& g = glow[static_cast<size_t>(event.a)];
 				g = std::max(g, alpha);
@@ -1080,7 +1338,7 @@ void GridMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 
 	// Parent lines: from each reached cell towards the cell it was reached from (part of the way for
 	// neighbours, the whole way for jump points far apart)
-	if (showTree_ && layout.cell >= 8.f) {
+	if (showTree_ && layout.cell >= 8.f && !algorithm().cellGraph) {
 		sf::VertexArray lines(sf::PrimitiveType::Lines);
 		const sf::Color treeColor{235, 240, 255, 110};
 		for (int cell = 0; cell < grid.nodeCount(); cell++) {
@@ -1099,9 +1357,27 @@ void GridMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 		}
 		target.draw(lines);
 	}
+	// The cell graph's marked edges between cell centres: tree edges bold, candidates thin, dropped faint
+	if (cellGraph_ && state.edgeMarks.size() == static_cast<size_t>(cellGraph_->edgeCount())) {
+		sf::VertexArray edges(sf::PrimitiveType::Triangles);
+		for (int e = 0; e < cellGraph_->edgeCount(); e++) {
+			auto mark = state.edgeMarks[static_cast<size_t>(e)];
+			if (mark == EdgeMark::None) {
+				continue;
+			}
+			const GridEdge& edge = cellGraph_->edge(e);
+			sf::Color color = mark == EdgeMark::Tree        ? theme::PATH
+			                  : mark == EdgeMark::Candidate ? theme::FRONTIER
+			                                                : graph_view::REJECTED;
+			float width = layout.cell * (mark == EdgeMark::Tree ? 0.2f : 0.08f);
+			motion::addLine(edges, centerOf(edge.a), centerOf(edge.b), std::max(1.f, width), color);
+		}
+		target.draw(edges);
+	}
+
 	// Dynamic runs: inconsistent cells (g != rhs, waiting in the queue) get a frame, green where a cheaper
 	// way was found (g > rhs), red where the way got more expensive (g < rhs)
-	if (algorithm().dynamic && layout.cell >= 4.f) {
+	if (algorithm().dynamic && !building_ && layout.cell >= 4.f) {
 		sf::VertexArray frames(sf::PrimitiveType::Triangles);
 		float width = std::max(1.f, layout.cell * 0.12f);
 		for (int cell = 0; cell < grid.nodeCount(); cell++) {
@@ -1156,7 +1432,7 @@ void GridMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 	}
 
 	// D* Lite: the cells the agent walked (dots) and the agent
-	if (algorithm().walks) {
+	if (algorithm().walks && !building_) {
 		sf::VertexArray agent(sf::PrimitiveType::Triangles);
 		for (int cell = 0; cell < grid.nodeCount(); cell++) {
 			int group = state.group[static_cast<size_t>(cell)];

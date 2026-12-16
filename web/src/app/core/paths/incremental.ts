@@ -16,7 +16,7 @@
 import { GraphTracer, INF_DISTANCE, NodeMark } from '../graph-state';
 import { Grid } from '../grid';
 import { Arc, CellChange, CostChange, SearchProblem } from '../search-space';
-import { MinHeap, Optimality, PathAlgorithm, Run } from './common';
+import { MinHeap, Optimality, PathAlgorithm, Run, estimate } from './common';
 
 /** Where each part of the two algorithms is in its pseudocode */
 interface Lines {
@@ -197,9 +197,7 @@ class Incremental {
   }
   /** LPA*: estimate from u to the goal. D* Lite: from the agent to u. */
   private h(u: number): number {
-    return this.backward
-      ? this.p.space.heuristic(this.target, u)
-      : this.p.space.heuristic(u, this.target);
+    return this.backward ? estimate(this.p, this.target, u) : estimate(this.p, u, this.target);
   }
   private key(u: number): Key {
     const m = Math.min(this.g(u), this.rhs(u));
@@ -353,7 +351,7 @@ class Incremental {
     );
     if (this.backward) {
       // The keys already queued were computed from where the agent was: km keeps them comparable
-      this.km += p.space.heuristic(this.last, this.target);
+      this.km += estimate(p, this.last, this.target);
       this.last = this.target;
     }
     for (const c of cells) grid.setWeight(c.cell, c.weight);

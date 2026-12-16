@@ -158,7 +158,7 @@ export class SortTracer {
   readonly sorted: Uint8Array;
   readonly messages: string[] = [];
   private readonly frames: Frame[] = [];
-  private readonly keyDivisor: number;
+  readonly keyDivisor: number;
   readonly maxKey: number;
   private result = 0;
   private pivotIndex = -1;

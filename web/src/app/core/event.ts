@@ -26,6 +26,8 @@ export enum EventType {
   Message, // a = index into the tracer's message list
   // Graphs, appended later
   EdgeLabel, // edge a shows the number value (the flow through it); old = previous
+  // Maze generation, appended later
+  CellWeight, // grid cell a gets weight value (0 = wall); old = previous weight (see mazes.ts)
 }
 
 /** Flags for Compare: which array each side refers to (sorting) */

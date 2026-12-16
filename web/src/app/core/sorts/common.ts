@@ -32,6 +32,11 @@ export interface SortAlgorithm {
   inPlace?: boolean; // default true
   usesAux?: boolean;
   usesCounts?: boolean;
+  /**
+   * Writes back numbers it worked out instead of moving the values (bead sort): anything stored
+   * beside the key (as the tests' key * 1000 + index) is lost, so such a sort is only run on plain keys
+   */
+  rebuildsValues?: boolean;
   maxSize?: number; // default 300
   stepUnit?: string;
   calls?: CallSignature[];

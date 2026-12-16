@@ -85,17 +85,19 @@ enum class MazeKind {
 	BinaryTree,
 	RandomWalls,
 	RandomWeights,
+	Eller, // appended: the indexes above are saved in settings and used by the parity fixture
 };
 
 inline constexpr MazeKind ALL_MAZES[] = {
     MazeKind::RecursiveBacktracker, MazeKind::RandomizedPrim, MazeKind::RandomizedKruskal,
     MazeKind::RecursiveDivision,    MazeKind::Wilson,         MazeKind::AldousBroder,
     MazeKind::GrowingTree,          MazeKind::Sidewinder,     MazeKind::BinaryTree,
-    MazeKind::RandomWalls,          MazeKind::RandomWeights};
+    MazeKind::RandomWalls,          MazeKind::RandomWeights,  MazeKind::Eller};
 
 std::string_view mazeName(MazeKind kind);
 // True for the perfect mazes (every two open cells are connected by exactly one path)
 bool mazeIsPerfect(MazeKind kind);
 // Replaces the walls (and for RandomWeights the weights). Mazes put the start in the top left and
-// the goal in the bottom right corner; RandomWalls and RandomWeights keep them.
+// the goal in the bottom right corner; RandomWalls and RandomWeights keep them. Runs the generator of
+// core/mazes.hpp to its end (src/core/mazes.cpp has the mazes).
 void generateMaze(Grid& grid, MazeKind kind, std::uint64_t seed);

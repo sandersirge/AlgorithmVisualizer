@@ -67,6 +67,19 @@ graph bidijkstra preset6 directed: 20 6723ccda
 graph bidijkstra preset7 undirected: 16 7c81fc8c
 graph bidijkstra preset8 directed: 22 b5c7a29a
 graph bidijkstra preset8 undirected: 22 e23078cb
+graph bidirectional_astar preset0 directed: 18 dd1e7dc1
+graph bidirectional_astar preset0 undirected: 19 b1ed7aac
+graph bidirectional_astar preset1 directed: 22 989b90ad
+graph bidirectional_astar preset1 undirected: 21 5a0a8840
+graph bidirectional_astar preset2 directed: 9 865cee82
+graph bidirectional_astar preset3 directed: 18 f42802a6
+graph bidirectional_astar preset4 directed: 18 8bcd3af3
+graph bidirectional_astar preset5 directed: 11 c995dafe
+graph bidirectional_astar preset5 undirected: 18 c895ef59
+graph bidirectional_astar preset6 directed: 19 e456b6e5
+graph bidirectional_astar preset7 undirected: 16 7c81fc8c
+graph bidirectional_astar preset8 directed: 21 71ee9754
+graph bidirectional_astar preset8 undirected: 21 060c7456
 graph bidirectional_bfs preset0 directed: 16 413b5b9e
 graph bidirectional_bfs preset0 undirected: 17 f0a2264d
 graph bidirectional_bfs preset1 directed: 20 9d3dbfb7
@@ -392,12 +405,50 @@ graph weighted_astar preset6 directed: 15 8a337b36
 graph weighted_astar preset7 undirected: 14 ad0fceb5
 graph weighted_astar preset8 directed: 21 a80eadbf
 graph weighted_astar preset8 undirected: 18 9d7b717a
+grid astar h=chebyshev backtracker diagonal: 174 e490fd76
+grid astar h=chebyshev backtracker straight: 174 e490fd76
+grid astar h=chebyshev walls diagonal: 95 354bb9db
+grid astar h=chebyshev walls straight: 133 822ec52c
+grid astar h=chebyshev weights diagonal: 281 4987af0d
+grid astar h=chebyshev weights straight: 246 019acbed
+grid astar h=default backtracker diagonal: 172 f1630bcd
+grid astar h=default backtracker straight: 159 e3a4e63b
+grid astar h=default walls diagonal: 71 e93d1e2f
+grid astar h=default walls straight: 77 c1c862b0
+grid astar h=default weights diagonal: 273 a597a5dd
+grid astar h=default weights straight: 237 1d6449fa
+grid astar h=euclidean backtracker diagonal: 172 3d592ee9
+grid astar h=euclidean backtracker straight: 172 3d592ee9
+grid astar h=euclidean walls diagonal: 85 2627c20c
+grid astar h=euclidean walls straight: 137 b3bdee5a
+grid astar h=euclidean weights diagonal: 274 d02166db
+grid astar h=euclidean weights straight: 235 b5365c92
+grid astar h=manhattan backtracker diagonal: 159 e3a4e63b
+grid astar h=manhattan backtracker straight: 159 e3a4e63b
+grid astar h=manhattan walls diagonal: 75 9a0bd688
+grid astar h=manhattan walls straight: 77 c1c862b0
+grid astar h=manhattan weights diagonal: 271 c800cf95
+grid astar h=manhattan weights straight: 237 1d6449fa
+grid astar h=octile backtracker diagonal: 172 f1630bcd
+grid astar h=octile backtracker straight: 172 f1630bcd
+grid astar h=octile walls diagonal: 71 e93d1e2f
+grid astar h=octile walls straight: 121 98422049
+grid astar h=octile weights diagonal: 273 a597a5dd
+grid astar h=octile weights straight: 234 e6b3ccdf
+grid astar h=zero backtracker diagonal: 179 ed069361
+grid astar h=zero backtracker straight: 179 ed069361
+grid astar h=zero walls diagonal: 197 f12fc18b
+grid astar h=zero walls straight: 215 8afb31db
+grid astar h=zero weights diagonal: 277 ac6847aa
+grid astar h=zero weights straight: 235 284d9f72
 grid astar maze0 diagonal: 172 f1630bcd
 grid astar maze0 straight: 159 e3a4e63b
 grid astar maze1 diagonal: 91 2ad37d75
 grid astar maze1 straight: 79 ec0334ca
 grid astar maze10 diagonal: 273 a597a5dd
 grid astar maze10 straight: 237 1d6449fa
+grid astar maze11 diagonal: 161 f413f6b6
+grid astar maze11 straight: 161 610427c1
 grid astar maze2 diagonal: 102 09aa7ce9
 grid astar maze2 straight: 87 243ee5fa
 grid astar maze3 diagonal: 90 268e0188
@@ -414,12 +465,20 @@ grid astar maze8 diagonal: 139 86d1e1fc
 grid astar maze8 straight: 135 167436d5
 grid astar maze9 diagonal: 71 e93d1e2f
 grid astar maze9 straight: 77 c1c862b0
+grid beam backtracker diagonal: 224 73d7affc
+grid beam backtracker straight: 224 73d7affc
+grid beam walls diagonal: 112 73a84b2d
+grid beam walls straight: 158 27799d81
+grid beam weights diagonal: 130 3d1f3507
+grid beam weights straight: 116 2edfaf38
 grid bellman_ford maze0 diagonal: 133 0264d5e7
 grid bellman_ford maze0 straight: 133 0264d5e7
 grid bellman_ford maze1 diagonal: 98 d7607c40
 grid bellman_ford maze1 straight: 98 d7607c40
 grid bellman_ford maze10 diagonal: 271 5e11f52c
 grid bellman_ford maze10 straight: 280 f12987d6
+grid bellman_ford maze11 diagonal: 116 4dd709e8
+grid bellman_ford maze11 straight: 116 4dd709e8
 grid bellman_ford maze2 diagonal: 109 409864a2
 grid bellman_ford maze2 straight: 109 409864a2
 grid bellman_ford maze3 diagonal: 113 5b8d958a
@@ -442,6 +501,8 @@ grid bfs maze1 diagonal: 159 24bf394c
 grid bfs maze1 straight: 159 24bf394c
 grid bfs maze10 diagonal: 264 f48929da
 grid bfs maze10 straight: 213 4ac4dae7
+grid bfs maze11 diagonal: 172 45db0b83
+grid bfs maze11 straight: 172 45db0b83
 grid bfs maze2 diagonal: 147 ee932518
 grid bfs maze2 straight: 147 ee932518
 grid bfs maze3 diagonal: 119 5d07b822
@@ -464,6 +525,8 @@ grid bidijkstra maze1 diagonal: 96 39e5cebd
 grid bidijkstra maze1 straight: 96 39e5cebd
 grid bidijkstra maze10 diagonal: 260 a53e3542
 grid bidijkstra maze10 straight: 198 7d9524f4
+grid bidijkstra maze11 diagonal: 161 a75fb76e
+grid bidijkstra maze11 straight: 161 a75fb76e
 grid bidijkstra maze2 diagonal: 123 cb180e2c
 grid bidijkstra maze2 straight: 123 cb180e2c
 grid bidijkstra maze3 diagonal: 118 5458e661
@@ -480,12 +543,74 @@ grid bidijkstra maze8 diagonal: 120 dfd7cbfd
 grid bidijkstra maze8 straight: 120 dfd7cbfd
 grid bidijkstra maze9 diagonal: 182 02c06a02
 grid bidijkstra maze9 straight: 193 1118b009
+grid bidirectional_astar h=chebyshev backtracker diagonal: 168 5365344f
+grid bidirectional_astar h=chebyshev backtracker straight: 168 5365344f
+grid bidirectional_astar h=chebyshev walls diagonal: 116 89a047fc
+grid bidirectional_astar h=chebyshev walls straight: 141 cefb99b5
+grid bidirectional_astar h=chebyshev weights diagonal: 230 535bf5fb
+grid bidirectional_astar h=chebyshev weights straight: 181 fc67e798
+grid bidirectional_astar h=default backtracker diagonal: 168 d7f8dd0b
+grid bidirectional_astar h=default backtracker straight: 168 876c78d9
+grid bidirectional_astar h=default walls diagonal: 109 d7595fd5
+grid bidirectional_astar h=default walls straight: 115 d0d11ec8
+grid bidirectional_astar h=default weights diagonal: 229 1800d42b
+grid bidirectional_astar h=default weights straight: 175 d0cf967c
+grid bidirectional_astar h=euclidean backtracker diagonal: 170 e74204a3
+grid bidirectional_astar h=euclidean backtracker straight: 170 e74204a3
+grid bidirectional_astar h=euclidean walls diagonal: 109 c3d4994b
+grid bidirectional_astar h=euclidean walls straight: 150 8d2e3602
+grid bidirectional_astar h=euclidean weights diagonal: 229 276c4b37
+grid bidirectional_astar h=euclidean weights straight: 174 9f14efb8
+grid bidirectional_astar h=manhattan backtracker diagonal: 168 876c78d9
+grid bidirectional_astar h=manhattan backtracker straight: 168 876c78d9
+grid bidirectional_astar h=manhattan walls diagonal: 91 ced85dfe
+grid bidirectional_astar h=manhattan walls straight: 115 d0d11ec8
+grid bidirectional_astar h=manhattan weights diagonal: 223 4e342324
+grid bidirectional_astar h=manhattan weights straight: 175 d0cf967c
+grid bidirectional_astar h=octile backtracker diagonal: 168 d7f8dd0b
+grid bidirectional_astar h=octile backtracker straight: 168 d7f8dd0b
+grid bidirectional_astar h=octile walls diagonal: 109 d7595fd5
+grid bidirectional_astar h=octile walls straight: 137 00ce4ac5
+grid bidirectional_astar h=octile weights diagonal: 229 1800d42b
+grid bidirectional_astar h=octile weights straight: 175 f4f0a366
+grid bidirectional_astar h=zero backtracker diagonal: 171 36258817
+grid bidirectional_astar h=zero backtracker straight: 171 36258817
+grid bidirectional_astar h=zero walls diagonal: 182 02c06a02
+grid bidirectional_astar h=zero walls straight: 193 1118b009
+grid bidirectional_astar h=zero weights diagonal: 260 a53e3542
+grid bidirectional_astar h=zero weights straight: 198 7d9524f4
+grid bidirectional_astar maze0 diagonal: 168 d7f8dd0b
+grid bidirectional_astar maze0 straight: 168 876c78d9
+grid bidirectional_astar maze1 diagonal: 77 2f10a30e
+grid bidirectional_astar maze1 straight: 90 b05d7a63
+grid bidirectional_astar maze10 diagonal: 229 1800d42b
+grid bidirectional_astar maze10 straight: 175 d0cf967c
+grid bidirectional_astar maze11 diagonal: 172 40bb1e82
+grid bidirectional_astar maze11 straight: 170 332e58ac
+grid bidirectional_astar maze2 diagonal: 119 9d4253a4
+grid bidirectional_astar maze2 straight: 123 995e121f
+grid bidirectional_astar maze3 diagonal: 108 4b2dd84f
+grid bidirectional_astar maze3 straight: 108 931ce894
+grid bidirectional_astar maze4 diagonal: 81 df8cfc49
+grid bidirectional_astar maze4 straight: 91 f83610c9
+grid bidirectional_astar maze5 diagonal: 149 b50b3be7
+grid bidirectional_astar maze5 straight: 149 46b0b65d
+grid bidirectional_astar maze6 diagonal: 125 ed09f3e9
+grid bidirectional_astar maze6 straight: 116 7d95ccd4
+grid bidirectional_astar maze7 diagonal: 109 e9fd2198
+grid bidirectional_astar maze7 straight: 137 7884c30c
+grid bidirectional_astar maze8 diagonal: 122 3fd771d9
+grid bidirectional_astar maze8 straight: 161 be5d09f7
+grid bidirectional_astar maze9 diagonal: 109 d7595fd5
+grid bidirectional_astar maze9 straight: 115 d0d11ec8
 grid bidirectional_bfs maze0 diagonal: 177 d39e84b0
 grid bidirectional_bfs maze0 straight: 177 d39e84b0
 grid bidirectional_bfs maze1 diagonal: 95 63fa072b
 grid bidirectional_bfs maze1 straight: 95 63fa072b
 grid bidirectional_bfs maze10 diagonal: 249 1bfa9580
 grid bidirectional_bfs maze10 straight: 140 f22c90f6
+grid bidirectional_bfs maze11 diagonal: 141 0f7840c3
+grid bidirectional_bfs maze11 straight: 141 0f7840c3
 grid bidirectional_bfs maze2 diagonal: 109 6c70a6ea
 grid bidirectional_bfs maze2 straight: 109 6c70a6ea
 grid bidirectional_bfs maze3 diagonal: 107 2f6b5094
@@ -502,12 +627,38 @@ grid bidirectional_bfs maze8 diagonal: 91 3ffee25b
 grid bidirectional_bfs maze8 straight: 91 3ffee25b
 grid bidirectional_bfs maze9 diagonal: 140 b966aaba
 grid bidirectional_bfs maze9 straight: 199 e5f667f8
+grid dead_end_filling maze0 diagonal: 84 a4b5e52a
+grid dead_end_filling maze0 straight: 84 a4b5e52a
+grid dead_end_filling maze1 diagonal: 80 c034d1b8
+grid dead_end_filling maze1 straight: 80 c034d1b8
+grid dead_end_filling maze10 diagonal: 12 83800148
+grid dead_end_filling maze10 straight: 12 83800148
+grid dead_end_filling maze11 diagonal: 78 a536f0db
+grid dead_end_filling maze11 straight: 78 a536f0db
+grid dead_end_filling maze2 diagonal: 84 2b525514
+grid dead_end_filling maze2 straight: 84 2b525514
+grid dead_end_filling maze3 diagonal: 92 184f7a06
+grid dead_end_filling maze3 straight: 92 184f7a06
+grid dead_end_filling maze4 diagonal: 88 4b26c6d6
+grid dead_end_filling maze4 straight: 88 4b26c6d6
+grid dead_end_filling maze5 diagonal: 86 2b81756d
+grid dead_end_filling maze5 straight: 86 2b81756d
+grid dead_end_filling maze6 diagonal: 94 1c05f93b
+grid dead_end_filling maze6 straight: 94 1c05f93b
+grid dead_end_filling maze7 diagonal: 86 b7ba0763
+grid dead_end_filling maze7 straight: 86 b7ba0763
+grid dead_end_filling maze8 diagonal: 90 96c94629
+grid dead_end_filling maze8 straight: 90 96c94629
+grid dead_end_filling maze9 diagonal: 37 a96347e9
+grid dead_end_filling maze9 straight: 42 3369c3c3
 grid dfs maze0 diagonal: 139 deea6f26
 grid dfs maze0 straight: 139 deea6f26
 grid dfs maze1 diagonal: 108 5c38254e
 grid dfs maze1 straight: 108 5c38254e
 grid dfs maze10 diagonal: 319 b81ba8d3
 grid dfs maze10 straight: 214 860cded4
+grid dfs maze11 diagonal: 121 c1e48e8a
+grid dfs maze11 straight: 121 c1e48e8a
 grid dfs maze2 diagonal: 112 57f31cc6
 grid dfs maze2 straight: 112 57f31cc6
 grid dfs maze3 diagonal: 151 d1607ecc
@@ -530,6 +681,8 @@ grid dijkstra maze1 diagonal: 160 aaa2cb0f
 grid dijkstra maze1 straight: 160 aaa2cb0f
 grid dijkstra maze10 diagonal: 277 6fe3447e
 grid dijkstra maze10 straight: 237 9ac76330
+grid dijkstra maze11 diagonal: 172 3da9e112
+grid dijkstra maze11 straight: 172 3da9e112
 grid dijkstra maze2 diagonal: 150 361d08b5
 grid dijkstra maze2 straight: 150 361d08b5
 grid dijkstra maze3 diagonal: 119 dbb447a0
@@ -552,6 +705,8 @@ grid dstar_lite maze1 diagonal: 236 1062bc08
 grid dstar_lite maze1 straight: 220 662f18ea
 grid dstar_lite maze10 diagonal: 436 672f8c30
 grid dstar_lite maze10 straight: 305 f4aaab24
+grid dstar_lite maze11 diagonal: 312 1db7bac2
+grid dstar_lite maze11 straight: 304 33384834
 grid dstar_lite maze2 diagonal: 302 31d8b7a8
 grid dstar_lite maze2 straight: 294 397f67e8
 grid dstar_lite maze3 diagonal: 272 f516c7fe
@@ -574,6 +729,8 @@ grid greedy maze1 diagonal: 75 be63ce30
 grid greedy maze1 straight: 79 8e3b64a7
 grid greedy maze10 diagonal: 49 1f6a5f73
 grid greedy maze10 straight: 45 7eab352e
+grid greedy maze11 diagonal: 136 d6ac7262
+grid greedy maze11 straight: 149 a13f80be
 grid greedy maze2 diagonal: 82 75a544ee
 grid greedy maze2 straight: 85 efe0ee60
 grid greedy maze3 diagonal: 88 b38b5618
@@ -590,12 +747,38 @@ grid greedy maze8 diagonal: 135 38fcb6fc
 grid greedy maze8 straight: 135 1551a214
 grid greedy maze9 diagonal: 62 45f9ca8b
 grid greedy maze9 straight: 69 59974883
+grid grid_boruvka backtracker diagonal: 286 56c2d127
+grid grid_boruvka backtracker straight: 286 56c2d127
+grid grid_boruvka walls diagonal: 423 59179527
+grid grid_boruvka walls straight: 423 7f1dafa7
+grid grid_boruvka weights diagonal: 639 c2bdce6d
+grid grid_boruvka weights straight: 639 7eaf6831
+grid grid_components backtracker diagonal: 278 72a58f1b
+grid grid_components backtracker straight: 278 72a58f1b
+grid grid_components walls diagonal: 476 f3639414
+grid grid_components walls straight: 476 26f3a410
+grid grid_components weights diagonal: 662 ebe037f2
+grid grid_components weights straight: 662 465d93c7
+grid grid_kruskal backtracker diagonal: 268 4f3d3269
+grid grid_kruskal backtracker straight: 268 4f3d3269
+grid grid_kruskal walls diagonal: 605 ae42455a
+grid grid_kruskal walls straight: 457 3d4a64da
+grid grid_kruskal weights diagonal: 1234 e3a2cf3e
+grid grid_kruskal weights straight: 818 6154045a
+grid grid_prim backtracker diagonal: 206 56b74087
+grid grid_prim backtracker straight: 206 56b74087
+grid grid_prim walls diagonal: 583 b17f06aa
+grid grid_prim walls straight: 435 1bf7d23f
+grid grid_prim weights diagonal: 1334 771d6450
+grid grid_prim weights straight: 774 41aacbe0
 grid idastar maze0 diagonal: 9246 b18c84db
 grid idastar maze0 straight: 1849 0c0637e9
 grid idastar maze1 diagonal: 1143 4505cedf
 grid idastar maze1 straight: 81 a0751125
 grid idastar maze10 diagonal: 200000 29006e00
 grid idastar maze10 straight: 22728 58295c09
+grid idastar maze11 diagonal: 6041 07579c5e
+grid idastar maze11 straight: 1304 a57635d0
 grid idastar maze2 diagonal: 1729 e5307010
 grid idastar maze2 straight: 199 0794750b
 grid idastar maze3 diagonal: 1020 03f668de
@@ -618,6 +801,8 @@ grid jps maze1 diagonal: 73 667df65a
 grid jps maze1 straight: 73 ea2b2496
 grid jps maze10 diagonal: 174 d033f388
 grid jps maze10 straight: 174 740aa9c8
+grid jps maze11 diagonal: 119 60771002
+grid jps maze11 straight: 119 3be9fcce
 grid jps maze2 diagonal: 86 a1cc61fe
 grid jps maze2 straight: 76 be3de3e4
 grid jps maze3 diagonal: 73 1af77dae
@@ -640,6 +825,8 @@ grid lpastar maze1 diagonal: 164 db6d0fa8
 grid lpastar maze1 straight: 156 251a804a
 grid lpastar maze10 diagonal: 513 78eaa9f3
 grid lpastar maze10 straight: 434 8a3937f1
+grid lpastar maze11 diagonal: 292 f6698e99
+grid lpastar maze11 straight: 288 368fee66
 grid lpastar maze2 diagonal: 192 cab1ef5e
 grid lpastar maze2 straight: 188 fd11048d
 grid lpastar maze3 diagonal: 154 0ed829b3
@@ -656,12 +843,50 @@ grid lpastar maze8 diagonal: 298 b59c036c
 grid lpastar maze8 straight: 298 0142f5c8
 grid lpastar maze9 diagonal: 146 4aa408ee
 grid lpastar maze9 straight: 228 41b4287d
+grid theta_star maze0 diagonal: 143 3da9eb82
+grid theta_star maze0 straight: 130 1dfb09fd
+grid theta_star maze1 diagonal: 76 d1553ecf
+grid theta_star maze1 straight: 64 da8863bd
+grid theta_star maze10 diagonal: 267 ed2288a6
+grid theta_star maze10 straight: 246 2cbb6520
+grid theta_star maze11 diagonal: 139 505dfb51
+grid theta_star maze11 straight: 139 4a7e5dd1
+grid theta_star maze2 diagonal: 86 1655da0d
+grid theta_star maze2 straight: 71 46317720
+grid theta_star maze3 diagonal: 71 c37f0ffe
+grid theta_star maze3 straight: 69 599fc95a
+grid theta_star maze4 diagonal: 79 33ba6a27
+grid theta_star maze4 straight: 54 d54f6f1b
+grid theta_star maze5 diagonal: 149 48db73a4
+grid theta_star maze5 straight: 145 594c0358
+grid theta_star maze6 diagonal: 93 5cfc6967
+grid theta_star maze6 straight: 84 5193b943
+grid theta_star maze7 diagonal: 104 d169b48b
+grid theta_star maze7 straight: 69 676e98ad
+grid theta_star maze8 diagonal: 125 af815a76
+grid theta_star maze8 straight: 121 355fecbf
+grid theta_star maze9 diagonal: 61 38c0bdd7
+grid theta_star maze9 straight: 65 10abf668
+grid wall_follower_left backtracker diagonal: 274 4c53b681
+grid wall_follower_left backtracker straight: 274 4c53b681
+grid wall_follower_left walls diagonal: 338 5a3d92fc
+grid wall_follower_left walls straight: 338 5a3d92fc
+grid wall_follower_left weights diagonal: 18 ce90e07b
+grid wall_follower_left weights straight: 18 ce90e07b
+grid wall_follower_right backtracker diagonal: 322 7677382e
+grid wall_follower_right backtracker straight: 322 7677382e
+grid wall_follower_right walls diagonal: 18 cc5d2227
+grid wall_follower_right walls straight: 18 cc5d2227
+grid wall_follower_right weights diagonal: 18 59abd4df
+grid wall_follower_right weights straight: 18 59abd4df
 grid weighted_astar maze0 diagonal: 151 ca9d95f2
 grid weighted_astar maze0 straight: 149 9b0ddf28
 grid weighted_astar maze1 diagonal: 77 058b6aa4
 grid weighted_astar maze1 straight: 79 ec0334ca
 grid weighted_astar maze10 diagonal: 260 25cb061c
 grid weighted_astar maze10 straight: 182 dcd1ccf5
+grid weighted_astar maze11 diagonal: 155 d1760d2a
+grid weighted_astar maze11 straight: 161 819211d5
 grid weighted_astar maze2 diagonal: 85 35e7e251
 grid weighted_astar maze2 straight: 87 243ee5fa
 grid weighted_astar maze3 diagonal: 90 c1913b54
@@ -678,6 +903,59 @@ grid weighted_astar maze8 diagonal: 135 33382cad
 grid weighted_astar maze8 straight: 135 167436d5
 grid weighted_astar maze9 diagonal: 61 9a42b34e
 grid weighted_astar maze9 straight: 74 1ec7484f
+grid weighted_astar w=10 backtracker diagonal: 172 f1630bcd
+grid weighted_astar w=10 backtracker straight: 159 e3a4e63b
+grid weighted_astar w=10 walls diagonal: 71 e93d1e2f
+grid weighted_astar w=10 walls straight: 77 c1c862b0
+grid weighted_astar w=10 weights diagonal: 273 a597a5dd
+grid weighted_astar w=10 weights straight: 237 1d6449fa
+grid weighted_astar w=15 backtracker diagonal: 157 87cd8dfd
+grid weighted_astar w=15 backtracker straight: 153 f73883a5
+grid weighted_astar w=15 walls diagonal: 63 34f43c76
+grid weighted_astar w=15 walls straight: 77 c1c862b0
+grid weighted_astar w=15 weights diagonal: 268 c34f560a
+grid weighted_astar w=15 weights straight: 215 daccdbb4
+grid weighted_astar w=35 backtracker diagonal: 145 75168319
+grid weighted_astar w=35 backtracker straight: 147 6890ce05
+grid weighted_astar w=35 walls diagonal: 62 8434a6e8
+grid weighted_astar w=35 walls straight: 71 54499648
+grid weighted_astar w=35 weights diagonal: 149 6e66f512
+grid weighted_astar w=35 weights straight: 76 62ba6172
+grid weighted_astar w=50 backtracker diagonal: 143 c6c7ab62
+grid weighted_astar w=50 backtracker straight: 145 15aa19cd
+grid weighted_astar w=50 walls diagonal: 62 8434a6e8
+grid weighted_astar w=50 walls straight: 69 8dde18eb
+grid weighted_astar w=50 weights diagonal: 49 df146336
+grid weighted_astar w=50 weights straight: 45 6d052423
+maze maze_aldous_broder 15x11: 406 fe35eff1
+maze maze_aldous_broder 20x13: 694 dca49e02
+maze maze_backtracker 15x11: 137 e58728fa
+maze maze_backtracker 20x13: 213 03a8d687
+maze maze_binary_tree 15x11: 67 ae9e2fa3
+maze maze_binary_tree 20x13: 105 13187f34
+maze maze_division 15x11: 48 3b8824f4
+maze maze_division 20x13: 80 5205e89f
+maze maze_eller 15x11: 151 518ea426
+maze maze_eller 20x13: 244 e08128b8
+maze maze_growing_tree 15x11: 137 b86878df
+maze maze_growing_tree 20x13: 213 f05c9d36
+maze maze_kruskal 15x11: 164 5e99fb05
+maze maze_kruskal 20x13: 322 692d8d32
+maze maze_prim 15x11: 136 29c92286
+maze maze_prim 20x13: 212 46b4c061
+maze maze_random_walls 15x11: 47 ea448cb9
+maze maze_random_walls 20x13: 65 11247282
+maze maze_random_weights 15x11: 245 ef4a06ac
+maze maze_random_weights 20x13: 317 35fd8dea
+maze maze_sidewinder 15x11: 130 c03826a8
+maze maze_sidewinder 20x13: 204 035a52c2
+maze maze_wilson 15x11: 262 aa879ef5
+maze maze_wilson 20x13: 498 b7d09dc5
+sort bead few: 360 9762ad05
+sort bead nearly: 304 61301d44
+sort bead random: 304 a5df98c1
+sort bead reversed: 304 344cb165
+sort bead sorted: 304 006aa0a5
 sort binary_insertion few: 173 334ca786
 sort binary_insertion nearly: 111 e631add2
 sort binary_insertion random: 186 41694134
@@ -738,6 +1016,11 @@ sort heap nearly: 185 40ba839a
 sort heap random: 175 3e27207c
 sort heap reversed: 155 8200110d
 sort heap sorted: 184 7d57455f
+sort inplace_merge few: 140 5d19afe8
+sort inplace_merge nearly: 58 92d9e73b
+sort inplace_merge random: 165 0e9dc9b3
+sort inplace_merge reversed: 185 7dc713ca
+sort inplace_merge sorted: 56 90e5f3f0
 sort insertion few: 149 4854857f
 sort insertion nearly: 49 a44d93a9
 sort insertion random: 159 45c561e3
@@ -763,6 +1046,11 @@ sort pancake nearly: 274 2b518936
 sort pancake random: 283 8246c202
 sort pancake reversed: 282 45f95c4c
 sort pancake sorted: 288 6caefaf9
+sort pdq few: 121 0ff3d62a
+sort pdq nearly: 74 103382cd
+sort pdq random: 164 090b2785
+sort pdq reversed: 84 00f16cbf
+sort pdq sorted: 72 93fbdbe6
 sort quick few: 148 abb69124
 sort quick nearly: 199 3d2e969f
 sort quick random: 130 db0ea017
@@ -788,6 +1076,11 @@ sort radix_lsd_2 nearly: 355 f52f95ee
 sort radix_lsd_2 random: 355 b3456a7e
 sort radix_lsd_2 reversed: 355 e3bf898e
 sort radix_lsd_2 sorted: 355 cc311aae
+sort radix_lsd_256 few: 98 36031867
+sort radix_lsd_256 nearly: 98 c1f80f73
+sort radix_lsd_256 random: 98 6e441fb3
+sort radix_lsd_256 reversed: 98 1bbecbb3
+sort radix_lsd_256 sorted: 98 699c88f3
 sort radix_msd few: 198 af587abf
 sort radix_msd nearly: 201 887cab27
 sort radix_msd random: 201 8da33a77
@@ -803,6 +1096,11 @@ sort shell nearly: 88 6e629d28
 sort shell random: 150 fc03ae26
 sort shell reversed: 140 94e87545
 sort shell sorted: 86 cdb65072
+sort sleep few: 246 05355f05
+sort sleep nearly: 218 05b90e84
+sort sleep random: 218 e655d101
+sort sleep reversed: 218 c96a5c05
+sort sleep sorted: 218 954bb3c5
 sort stooge few: 4412 19de8010
 sort stooge nearly: 4389 1d4c78cd
 sort stooge random: 4430 598f1b91

@@ -8,10 +8,20 @@ import { Event, EventType } from './event';
 import { ALL_PRESETS, makeGraph } from './graph';
 import { GRAPH_ALGORITHMS } from './graph-algorithms';
 import { GraphTracer } from './graph-state';
-import { ALL_MAZES, Grid, generateMaze } from './grid';
+import { ALL_MAZES, Grid, MazeKind, generateMaze } from './grid';
+import { GridGraph } from './grid-graph';
+import { MazeTracer, mazeInfo, mazeRun, prepareMaze } from './mazes';
 import { PARITY_FIXTURE } from './parity-fixture';
-import { PATH_ALGORITHMS } from './paths';
+import {
+  ALL_HEURISTICS,
+  GRID_ALGORITHMS,
+  PATH_ALGORITHMS,
+  PathAlgorithm,
+  findPath,
+  heuristicId,
+} from './paths';
 import { ALL_DISTRIBUTIONS, makeData } from './random';
+import { Heuristic } from './search-space';
 import { SortTracer } from './sort-state';
 import { SORT_ALGORITHMS } from './sorts';
 
@@ -106,6 +116,71 @@ function runAll(): Map<string, string> {
       }
     }
   });
+  // Maze generation runs (watched in the grid tab)
+  for (const kind of ALL_MAZES) {
+    for (const [width, height] of [
+      [15, 11],
+      [20, 13],
+    ]) {
+      const grid = new Grid(width, height);
+      prepareMaze(grid, kind);
+      const tracer = new MazeTracer(grid);
+      result.set(
+        `maze ${mazeInfo(kind).id} ${width}x${height}`,
+        summary(mazeRun(tracer, grid, kind, 5)),
+      );
+    }
+  }
+  // The grid tab's options and extras: every heuristic for A* and bidirectional A*, more weights for
+  // weighted A*, and what only the grid tab offers (beam search, wall followers, graph algorithms on
+  // the cells)
+  for (const [kind, label] of [
+    [MazeKind.RecursiveBacktracker, 'backtracker'],
+    [MazeKind.RandomWalls, 'walls'],
+    [MazeKind.RandomWeights, 'weights'],
+  ] as const) {
+    for (const diagonal of [true, false]) {
+      const grid = new Grid(15, 11);
+      grid.diagonal = diagonal;
+      generateMaze(grid, kind, 5);
+      const where = `${label} ${diagonal ? 'diagonal' : 'straight'}`;
+      const run = (
+        algorithm: PathAlgorithm,
+        heuristic: Heuristic,
+        weightTenths: number,
+      ): string => {
+        const edges = algorithm.cellGraph ? new GridGraph(grid).edgeCount() : 0;
+        const tracer = new GraphTracer(grid.nodeCount(), edges);
+        const problem = {
+          space: grid,
+          grid,
+          start: grid.start,
+          goal: grid.goal,
+          heuristic,
+          weightTenths,
+        };
+        return summary(algorithm.run(tracer, problem));
+      };
+      for (const heuristic of ALL_HEURISTICS) {
+        for (const id of ['astar', 'bidirectional_astar']) {
+          result.set(
+            `grid ${id} h=${heuristicId(heuristic)} ${where}`,
+            run(findPath(id)!, heuristic, 20),
+          );
+        }
+      }
+      for (const tenths of [10, 15, 35, 50]) {
+        result.set(
+          `grid weighted_astar w=${tenths} ${where}`,
+          run(findPath('weighted_astar')!, Heuristic.Default, tenths),
+        );
+      }
+      for (const algorithm of GRID_ALGORITHMS) {
+        if (!findPath(algorithm.id))
+          result.set(`grid ${algorithm.id} ${where}`, run(algorithm, Heuristic.Default, 20));
+      }
+    }
+  }
   return result;
 }
 

@@ -65,17 +65,21 @@ int digitOf(int key, int exp) {
 	return key / exp % 10;
 }
 
-// LSD radix sort in any base: one stable counting pass per digit, the least significant first
-Generator<Event> radixLsd(SortTracer& t, int base) {
+// LSD radix sort in any base: one stable counting pass per digit, the least significant first.
+// phases: count / prefix sums / place / copy back are coarse steps too (base 256 often has one pass).
+Generator<Event> radixLsd(SortTracer& t, int base, bool phases = false) {
+	// The counts array has max(16, largest key + 1, n) entries. No digit is larger than the largest
+	// key, so base 256 uses only the buckets that fit (the rest would stay empty).
+	int buckets = std::min(base, static_cast<int>(t.counts().size()));
 	for (long long exp = 1; t.maxKey() / exp > 0; exp *= base) {
 		t.beginStep();
 		co_yield t.message("sorting by the digit worth " + std::to_string(exp) +
 		                       (base == 10 ? "" : " (base " + std::to_string(base) + ")"),
 		                   0);
 		YIELD_FROM(distribute(
-		    t, 0, t.size() - 1, base,
+		    t, 0, t.size() - 1, buckets,
 		    [&t, exp, base](int value) { return static_cast<int>(t.key(value) / exp % base); },
-		    {1, 2, 3, 4, 5}, false));
+		    {1, 2, 3, 4, 5}, phases));
 	}
 }
 
@@ -91,6 +95,11 @@ Generator<Event> radixLsdSort2(SortTracer& t) {
 
 Generator<Event> radixLsdSort16(SortTracer& t) {
 	YIELD_FROM(radixLsd(t, 16));
+	YIELD_FROM(finish(t));
+}
+
+Generator<Event> radixLsdSort256(SortTracer& t) {
+	YIELD_FROM(radixLsd(t, 256, true));
 	YIELD_FROM(finish(t));
 }
 
@@ -146,6 +155,33 @@ Generator<Event> bucketSort(SortTracer& t) {
 			co_yield t.range(start, end, 5);
 			YIELD_FROM(insertionRange(t, start, end, 5, 5, 5));
 		}
+	}
+	YIELD_FROM(finish(t));
+}
+
+// Bead sort (gravity sort): every value is a row of beads on vertical rods, one bead on each of the
+// first `value` rods. The beads fall, so rod r holds as many beads as there are values > r
+// (counts[r]); the rows read from the bottom are then the values in order. Only for non-negative
+// integers, and it writes back the widths it reads, not the original values (rebuildsValues).
+Generator<Event> beadSort(SortTracer& t) {
+	int n = t.size();
+	for (int i = 0; i < n; i++) {
+		t.beginStep();
+		for (int rod = 0; rod < t.keyAt(i); rod++) {
+			co_yield t.setCount(rod, t.countAt(rod) + 1, 0, i);
+		}
+	}
+	// Take the rows off from the bottom. Rods are never taller than the ones on their left, so a row
+	// is the run of rods that still hold beads; counts[maxKey] is 0, which ends the run.
+	for (int row = 0; row < n; row++) {
+		t.beginStep();
+		int width = 0;
+		while (t.countAt(width) > 0) {
+			co_yield t.setCount(width, t.countAt(width) - 1, 1);
+			width++;
+		}
+		co_yield t.set(n - 1 - row, width, 2);
+		co_yield t.markSorted(n - 1 - row, 2);
 	}
 	YIELD_FROM(finish(t));
 }
@@ -230,6 +266,26 @@ std::vector<SortAlgorithm> distributionSorts() {
 	        .run = radixLsdSort16,
 	    },
 	    {
+	        .id = "radix_lsd_256",
+	        .name = "Radix sort (LSD, base 256)",
+	        .family = "Distribution",
+	        .description =
+	            "LSD radix sort on bytes, as real implementations do: 256 buckets per pass, so keys below "
+	            "256 need one pass (a counting sort) and keys up to 65535 two. The counts strip shows "
+	            "only the buckets up to the largest key; the others stay empty.",
+	        .pseudocode = {"for exp = 1, 256, 65536, ... (while max / exp > 0):", "  counts[0..255] = 0",
+	                       "  for each a[i]: counts[byte(a[i], exp)]++", "  prefix sums over counts",
+	                       "  for i = n-1 down to 0: aux[--counts[byte]] = a[i]", "  copy aux back to a"},
+	        .complexity = {"O(d n)", "O(d n)", "O(d n)", "O(n + 256)"},
+	        .stable = true,
+	        .inPlace = false,
+	        .usesAux = true,
+	        .usesCounts = true,
+	        .maxSize = 2000,
+	        .stepUnit = "phase",
+	        .run = radixLsdSort256,
+	    },
+	    {
 	        .id = "radix_msd",
 	        .name = "Radix sort (MSD)",
 	        .family = "Distribution",
@@ -271,6 +327,27 @@ std::vector<SortAlgorithm> distributionSorts() {
 	        .maxSize = 2000,
 	        .stepUnit = "phase",
 	        .run = bucketSort,
+	    },
+	    {
+	        .id = "bead",
+	        .name = "Bead sort",
+	        .family = "Distribution",
+	        .description =
+	            "Gravity sort: each value is a row of beads on vertical rods (an abacus). The beads fall "
+	            "(counts strip: beads per rod), then the rows are read off from the bottom: each row's "
+	            "width is a value, smallest on top. Non-negative integers only, and it writes back numbers, "
+	            "not the original values. S = sum of the values; in hardware the beads fall at once.",
+	        .pseudocode =
+	            {"for each a[i]: one bead on each rod 0..a[i]-1 (it falls: counts[rod]++)",
+	             "for row = 0 (bottom) to n-1: take the row off: counts[rod]-- while counts[rod] > 0",
+	             "  a[n-1-row] = number of beads in the row"},
+	        .complexity = {"O(n + S)", "O(n + S)", "O(n + S)", "O(max)"},
+	        .inPlace = false,
+	        .usesCounts = true,
+	        .rebuildsValues = true,
+	        .maxSize = 100,
+	        .stepUnit = "row",
+	        .run = beadSort,
 	    },
 	};
 }

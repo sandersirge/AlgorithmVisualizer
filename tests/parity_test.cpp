@@ -12,6 +12,8 @@
 #include "core/graph_state.hpp"
 #include "core/graph_tracer.hpp"
 #include "core/grid.hpp"
+#include "core/grid_graph.hpp"
+#include "core/mazes.hpp"
 #include "core/paths.hpp"
 #include "core/random.hpp"
 #include "core/sort_tracer.hpp"
@@ -24,6 +26,7 @@
 #include <map>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 using test::check;
@@ -122,6 +125,53 @@ std::map<std::string, std::string> runAll() {
 				GraphTracer tracer(graph.nodeCount(), graph.edgeCount(), algorithm.usesMatrix);
 				result[std::format("graph {} {}", algorithm.id, where)] =
 				    summary(algorithm.run(tracer, graph));
+			}
+		}
+	}
+	// Maze generation runs (watched in the grid tab)
+	for (MazeKind kind : ALL_MAZES) {
+		for (auto [width, height] : {std::pair{15, 11}, std::pair{20, 13}}) {
+			Grid grid(width, height);
+			prepareMaze(grid, kind);
+			MazeTracer tracer(grid);
+			result[std::format("maze {} {}x{}", mazeInfo(kind).id, width, height)] =
+			    summary(mazeRun(tracer, grid, kind, 5));
+		}
+	}
+	// The grid tab's options and extras: every heuristic for A* and bidirectional A*, more weights for
+	// weighted A*, and what only the grid tab offers (beam search, wall followers, graph algorithms on
+	// the cells)
+	for (auto [kind, label] :
+	     {std::pair{MazeKind::RecursiveBacktracker, "backtracker"}, std::pair{MazeKind::RandomWalls, "walls"},
+	      std::pair{MazeKind::RandomWeights, "weights"}}) {
+		for (bool diagonal : {true, false}) {
+			Grid grid(15, 11);
+			grid.setDiagonal(diagonal);
+			generateMaze(grid, kind, 5);
+			std::string where = std::format("{} {}", label, diagonal ? "diagonal" : "straight");
+			auto run = [&](const PathAlgorithm& algorithm, Heuristic heuristic, int tenths) {
+				GridGraph cells(grid);
+				GraphTracer tracer(grid.nodeCount(), algorithm.cellGraph ? cells.edgeCount() : 0);
+				SearchProblem problem{grid, &grid, grid.start(), grid.goal()};
+				problem.heuristic = heuristic;
+				problem.weightTenths = tenths;
+				return summary(algorithm.run(tracer, problem));
+			};
+			for (Heuristic heuristic : ALL_HEURISTICS) {
+				for (const char* id : {"astar", "bidirectional_astar"}) {
+					result[std::format("grid {} h={} {}", id, heuristicId(heuristic), where)] =
+					    run(*findPath(id), heuristic, 20);
+				}
+			}
+			for (int tenths : {10, 15, 35, 50}) {
+				result[std::format("grid weighted_astar w={} {}", tenths, where)] =
+				    run(*findPath("weighted_astar"), Heuristic::Default, tenths);
+			}
+			for (const PathAlgorithm& algorithm : gridAlgorithms()) {
+				if (!findPath(algorithm.id)) {
+					result[std::format("grid {} {}", algorithm.id, where)] =
+					    run(algorithm, Heuristic::Default, 20);
+				}
 			}
 		}
 	}

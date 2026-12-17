@@ -6,8 +6,8 @@ item says what to do, why, roughly how big it is (**S** = an evening, **M** = a 
 
 ## Progress
 
-Items marked **done** below are released: phase 1 in v1.1.0, 2.1, 2.2, 2.4 and 2.5 in v1.2.0 (2.9 after it).
-2.3, 2.6, 2.7, 2.10 and all of phase 3 are done and not released yet. Notes:
+Items marked **done** below are released: phase 1 in v1.1.0, 2.1, 2.2, 2.4 and 2.5 in v1.2.0, and
+2.3, 2.6, 2.7, 2.9, 2.10, all of phase 3 and the web version (4.4) in v1.3.0. Notes:
 
 - 1.2: `cppcoreguidelines-avoid-reference-coroutine-parameters` is *not* enabled. Every algorithm
   takes its long-lived tracer (and graph or problem) by reference, so the check would flag ~60
@@ -149,7 +149,7 @@ Features that help a learner follow what happens, not just watch it.
 | 4.1 | **Data structures tab**: binary heap, BST / AVL / red-black tree insert and delete with rotations, hash table with chaining and probing, union-find | L | a tree layout view; the event/player core is reused unchanged |
 | 4.2 | **Save and load** inputs: arrays, grids and graphs as JSON; share a scenario as a file or a short code | M | a tiny JSON writer/reader; also used for presets and tests |
 | 4.3 | **Larger graphs** than 26 nodes: names beyond A–Z, zoom and pan, force-directed layout, import of edge lists | M | `Graph::nodeName`, a view transform in `GraphMode` |
-| 4.4 | **done** (not released) **Web version** so it runs in a browser without installing | L | done as a TypeScript port of the core with an Angular UI in `web/` instead of WebAssembly; see the note above |
+| 4.4 | **done** **Web version** so it runs in a browser without installing | L | done as a TypeScript port of the core with an Angular UI in `web/` instead of WebAssembly; see the note above |
 | 4.5 | **Estonian translation** (and a language switch) | M | all UI strings and descriptions through one table; the algorithm texts are the bulk |
 | 4.6 | **Accessibility**: a colour-blind-safe palette, a light theme, larger-text option, patterns as well as colours for marks | M | `theme.hpp`, `ui::applyTheme` |
 

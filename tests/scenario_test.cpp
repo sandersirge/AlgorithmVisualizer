@@ -158,7 +158,7 @@ void testJsonErrors() {
 	for (auto [text, expected] : JSON_ERRORS) {
 		JsonParse parsed = parseJson(text);
 		std::string got = parsed.error ? parsed.error->text() : "no error";
-		check(got == expected, std::format("parseJson({:?}): {}", text, got));
+		check(got == expected, std::format("parseJson(\"{}\"): {}", text, got));
 	}
 	std::string deep(101, '[');
 	JsonParse parsed = parseJson(deep);

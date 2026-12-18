@@ -642,7 +642,8 @@ Graph makeGraph(GraphPreset preset, int nodes, bool directed, std::uint64_t seed
 		int rows = (nodes + columns - 1) / columns;
 		for (int i = 0; i < nodes; i++) {
 			double c = i % columns;
-			double r = i / columns;
+			int row = i / columns;
+			double r = row;
 			double x = 0.05 + 0.9 * c / (columns - 1);
 			double y = rows > 1 ? 0.05 + 0.9 * r / (rows - 1) : 0.5;
 			g.addNode(static_cast<float>(x), static_cast<float>(y));

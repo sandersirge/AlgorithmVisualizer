@@ -395,6 +395,7 @@ void testLayouts() {
 	StructureState s = stateAfter("bst", "insert 4 2 6 1 3");
 	std::vector<TreeSpot> spots = binaryTreeLayout(s);
 	std::vector<long long> keys;
+	keys.reserve(spots.size());
 	for (const TreeSpot& spot : spots) {
 		keys.push_back(s.node(spot.id).key);
 	}

@@ -157,6 +157,7 @@ void testParsing() {
 	check(s.lines[4].pseudocode.empty() && s.lines[4].text == "    return len(a)  # done", "no marker");
 	auto parts = [](const CodeLine& line) {
 		std::vector<std::pair<std::string, CodeToken>> out;
+		out.reserve(line.spans.size());
 		for (const CodeSpan& span : line.spans) {
 			out.emplace_back(line.text.substr(static_cast<std::size_t>(span.begin),
 			                                  static_cast<std::size_t>(span.end - span.begin)),

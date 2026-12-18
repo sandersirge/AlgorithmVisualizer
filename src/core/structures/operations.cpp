@@ -59,6 +59,7 @@ std::vector<Operation> randomOperations(StructureKind kind, int size, std::uint6
 		return ops;
 	}
 	std::vector<int> keys;
+	keys.reserve(static_cast<size_t>(std::max(size, 0)));
 	for (int i = 0; i < size; i++) {
 		keys.push_back(rng.uniform(1, MAX_RANDOM_KEY));
 	}

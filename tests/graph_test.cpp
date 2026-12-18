@@ -597,6 +597,7 @@ void testEdgeLists() {
 	      "edge list: names and numbers (1 = A), default weight 1");
 	check(g.start() == 1 && g.goal() == 5, "edge list: start as given, goal the last node");
 	std::vector<int> lines;
+	lines.reserve(list.errors.size());
 	for (const EdgeListError& e : list.errors) {
 		lines.push_back(e.line);
 	}
@@ -653,7 +654,7 @@ void testLayout() {
 			closest = std::min(closest, d);
 		}
 	}
-	pairs /= static_cast<double>(a.size() * (a.size() - 1) / 2);
+	pairs /= static_cast<double>(a.size() * (a.size() - 1)) / 2.0;
 	double edges = 0;
 	for (const GraphEdge& e : g.edges()) {
 		edges += std::hypot(a[static_cast<size_t>(e.from)].x - a[static_cast<size_t>(e.to)].x,

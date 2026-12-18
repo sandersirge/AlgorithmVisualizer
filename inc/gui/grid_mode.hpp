@@ -42,6 +42,10 @@ public:
 	bool setOption(std::string_view name, std::string_view value) override;
 	void saveSettings(Settings& settings) const override;
 	void loadSettings(const Settings& settings) override;
+	// The edited grid, search, heuristic and w (the step: of the search shown, not of a maze build or race)
+	std::optional<Scenario> scenario() const override;
+	// The grid replaces the edited one (an undo step); the animation view opens
+	std::string loadScenario(const Scenario& scenario, std::vector<std::string>& notes) override;
 
 private:
 	enum class Tool { Wall, Erase, Weight, Start, Goal };

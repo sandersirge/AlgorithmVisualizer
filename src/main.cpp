@@ -7,7 +7,9 @@
 // algoviz --record out.gif [same options] [--to N] [--frames F] [--delay D] [--motion K]
 //                                                 saves an animated GIF of the run
 // algoviz --step-log out.txt [same options]       saves every step of the run in words
+// algoviz --scenario FILE_OR_CODE [same options]  opens (or pictures) a saved scenario
 // algoviz --version | --help | --no-settings
+#include "core/scenario.hpp"
 #include "core/settings.hpp"
 #include "core/version.hpp"
 #include "gui/app.hpp"
@@ -51,6 +53,8 @@ constexpr std::string_view USAGE = R"(Usage: algoviz [options]
   --no-settings           start from the defaults and do not save settings on exit
   --version               print the version and exit
   --help                  print this text and exit
+  --scenario S            open a scenario: a saved .json file, a code or a web app link; its tab
+                          opens at its step (also for screenshots; --step N overrides the step)
 
 Screenshots (the window opens, renders a few frames, saves the picture and closes):
   --screenshot FILE       save a PNG of the window to FILE
@@ -83,6 +87,7 @@ int main(int argc, char* argv[]) {
 	bool takeScreenshot = false;
 	App::Screenshot options;
 	bool keepSettings = true;
+	std::string scenario;
 	for (int i = 1; i < argc; i++) {
 		std::string_view option = argv[i];
 		if (option == "--version") {
@@ -142,6 +147,14 @@ int main(int argc, char* argv[]) {
 				std::cerr << "algoviz: --scale needs a number such as 1.5\n";
 				return 2;
 			}
+		} else if (option == "--scenario") {
+			// Checked here, where errors can be printed
+			if (ScenarioRead read = loadScenario(value); !read.scenario) {
+				useParentConsole();
+				std::cerr << "algoviz: --scenario: " << read.error << '\n';
+				return 2;
+			}
+			scenario = value;
 		} else if (option == "--step") {
 			options.step = static_cast<std::size_t>(std::atoll(value.c_str()));
 		} else {
@@ -158,5 +171,5 @@ int main(int argc, char* argv[]) {
 		settingsFile = defaultSettingsFile();
 	}
 	App app;
-	return app.run(screenshot, settingsFile);
+	return app.run(screenshot, settingsFile, scenario);
 }

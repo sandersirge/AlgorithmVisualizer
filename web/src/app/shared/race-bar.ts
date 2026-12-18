@@ -13,18 +13,43 @@ const LOG_MAX = Math.log(RaceController.MAX_SPEED);
     @let c = ctrl();
     <div class="row">
       <div class="buttons">
-        <button title="Back to the start (Home)" (click)="c.restart()">⏮</button>
-        <button title="One operation back (←; Shift: 10)" (click)="c.step(-1)">◀</button>
+        <button
+          title="Back to the start (Home)"
+          aria-label="Back to the start"
+          (click)="c.restart()"
+        >
+          ⏮
+        </button>
+        <button
+          title="One operation back (←; Shift: 10)"
+          aria-label="One operation back"
+          (click)="c.step(-1)"
+        >
+          ◀
+        </button>
         <button
           class="play"
           [class.playing]="playing()"
           title="Play / pause (Space)"
+          [attr.aria-label]="playing() ? 'Pause' : 'Play'"
           (click)="c.togglePlay()"
         >
-          {{ playing() ? '❚❚ Pause' : '▶ Play' }}
+          <span aria-hidden="true">{{ playing() ? '❚❚ Pause' : '▶ Play' }}</span>
         </button>
-        <button title="One operation forward (→; Shift: 10)" (click)="c.step(1)">▶</button>
-        <button title="Jump to the finish (End)" (click)="c.toEnd()">⏭</button>
+        <button
+          title="One operation forward (→; Shift: 10)"
+          aria-label="One operation forward"
+          (click)="c.step(1)"
+        >
+          ▶
+        </button>
+        <button
+          title="Jump to the finish (End)"
+          aria-label="Jump to the finish"
+          (click)="c.toEnd()"
+        >
+          ⏭
+        </button>
       </div>
       <label class="speed" title="Operations per second, for every racer (+ / -)">
         <input
@@ -32,6 +57,8 @@ const LOG_MAX = Math.log(RaceController.MAX_SPEED);
           min="0"
           max="1000"
           [value]="speedPosition()"
+          aria-label="Speed"
+          [attr.aria-valuetext]="speedWords()"
           (input)="setSpeed($any($event.target).valueAsNumber)"
         />
         <span>{{ speedText() }}</span>
@@ -45,6 +72,9 @@ const LOG_MAX = Math.log(RaceController.MAX_SPEED);
         [value]="tick()"
         (input)="c.seek($any($event.target).valueAsNumber)"
         aria-label="Operation"
+        [attr.aria-valuetext]="
+          'operation ' + tick() + ' of ' + length() + (known() ? '' : ' so far')
+        "
       />
       <span class="step">operation {{ tick() }} / {{ length() }}{{ known() ? '' : '+' }}</span>
     </div>
@@ -72,6 +102,11 @@ export class RaceBar {
     const s = this.ctrl().speed();
     return `${s < 10 ? s.toFixed(1) : Math.round(s)} ops/s`;
   });
+
+  /** The speed for screen readers: "2.5 operations per second" */
+  protected readonly speedWords = computed(() =>
+    this.speedText().replace('ops/s', 'operations per second'),
+  );
 
   protected setSpeed(position: number): void {
     this.ctrl().setSpeed(Math.exp(LOG_MIN + (position / 1000) * (LOG_MAX - LOG_MIN)));

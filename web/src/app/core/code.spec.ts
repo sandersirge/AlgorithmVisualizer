@@ -1,6 +1,6 @@
-// The code view (code.ts), as tests/code_test.cpp: every algorithm has a Python snippet, its markers
-// point at existing pseudocode lines, and every pseudocode line a run uses is carried out by some code
-// line. (code_test.cpp also checks that code-snippets.ts equals code/*.py.)
+// The code view (code.ts), as tests/code_test.cpp: every algorithm and data structure has a Python
+// snippet, its markers point at existing pseudocode lines, and every pseudocode line a run uses is
+// carried out by some code line. (code_test.cpp also checks that code-snippets.ts equals code/*.py.)
 import { describe, expect, it } from 'vitest';
 import { Event } from './event';
 import { ALL_PRESETS, makeGraph } from './graph';
@@ -13,6 +13,8 @@ import { GRID_ALGORITHMS, findPath } from './paths';
 import { ALL_DISTRIBUTIONS, makeData } from './random';
 import { SortTracer } from './sort-state';
 import { SORT_ALGORITHMS } from './sorts';
+import { StructureTracer } from './structure-state';
+import { DATA_STRUCTURES, parseOperations, randomOperations } from './structures';
 import { CodeSpan, codeLinesFor, codeSnippets, findCode, parseCodeSnippet } from './code';
 
 interface Entry {
@@ -29,7 +31,10 @@ function addLines(used: Set<number>, run: Iterator<Event>): void {
   }
 }
 
-/** The same inputs as the parity test: every distribution, maze and graph preset */
+/**
+ * The same inputs as the parity test: every distribution, maze and graph preset; the data structures
+ * run random operation lists of several sizes and seeds, and a few typed ones for the rarer cases
+ */
 function allEntries(): Entry[] {
   const entries: Entry[] = [];
   for (const a of SORT_ALGORITHMS) {
@@ -92,6 +97,22 @@ function allEntries(): Entry[] {
     }
     entries.push(entry);
   }
+  for (const s of DATA_STRUCTURES) {
+    const entry: Entry = { id: s.id, pseudocode: s.pseudocode, used: new Set() };
+    for (const size of [2, 6, 16, 24]) {
+      for (let seed = 1; seed <= 8; seed++) {
+        addLines(entry.used, s.run(new StructureTracer(), randomOperations(s.kind, size, seed)));
+      }
+    }
+    for (const text of [
+      'extract, insert 5, extract, extract',
+      '1 2 3 4 5 6 7, delete 4, find 9',
+      'union 0 1, union 1 0, find 1',
+    ]) {
+      addLines(entry.used, s.run(new StructureTracer(), parseOperations(text, s.kind).operations));
+    }
+    entries.push(entry);
+  }
   return entries;
 }
 
@@ -135,7 +156,7 @@ describe('code view', () => {
     expect(findCode('no such algorithm')).toBeUndefined();
   });
 
-  it('has a snippet for every algorithm, with markers on the lines its runs use', () => {
+  it('has a snippet for every algorithm and data structure, with markers on the lines its runs use', () => {
     const entries = allEntries();
     const problems: string[] = [];
     for (const entry of entries) {
@@ -164,6 +185,6 @@ describe('code view', () => {
       }
     }
     expect(problems).toEqual([]);
-    expect(entries.length).toBeGreaterThanOrEqual(85);
+    expect(entries.length).toBeGreaterThanOrEqual(92);
   }, 60_000); // runs every algorithm on many inputs
 });

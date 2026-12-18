@@ -9,7 +9,6 @@ import { drawBars } from './bars-renderer';
 
 export const MAX_RACERS = 4;
 export const DEFAULT_RACERS = ['bubble', 'insertion', 'merge', 'quick'];
-const GOLD = '#f6c850';
 
 export interface Standing {
   place: string;
@@ -61,7 +60,7 @@ export class SortRaceModel {
     if (done.length === race.laneCount) {
       return [
         { text: 'Winner: ' },
-        { text: race.lane(done[0]).name, colour: GOLD },
+        { text: race.lane(done[0]).name, colour: THEME.gold },
         { text: ` with ${race.total(done[0])} operations` },
         { text: `   ·   the last one needed ${race.length()}`, colour: THEME.muted },
       ];
@@ -70,7 +69,7 @@ export class SortRaceModel {
     if (!done.length) caption.push({ text: '   ·   nobody has finished yet', colour: THEME.muted });
     else {
       caption.push({ text: '   ·   first: ' });
-      caption.push({ text: race.lane(done[0]).name, colour: GOLD });
+      caption.push({ text: race.lane(done[0]).name, colour: THEME.gold });
       caption.push({ text: ` (${race.total(done[0])} operations)`, colour: THEME.muted });
     }
     return caption;

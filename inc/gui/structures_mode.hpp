@@ -30,6 +30,9 @@ public:
 	bool setOption(std::string_view name, std::string_view value) override;
 	void saveSettings(Settings& settings) const override;
 	void loadSettings(const Settings& settings) override;
+	std::optional<Scenario> scenario() const override;
+	// The operations run as typed operations (the text box shows them)
+	std::string loadScenario(const Scenario& scenario, std::vector<std::string>& notes) override;
 
 	// The operations of the current run (for the tests)
 	const std::vector<Operation>& operations() const { return ops_; }

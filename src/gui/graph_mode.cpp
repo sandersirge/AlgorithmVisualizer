@@ -123,6 +123,46 @@ bool GraphMode::selectPreset(int index) {
 	return true;
 }
 
+std::optional<Scenario> GraphMode::scenario() const {
+	return Scenario{std::string(entry().id()), player_.cursor(), GraphInput{graph_}};
+}
+
+std::string GraphMode::loadScenario(const Scenario& scenario, std::vector<std::string>& notes) {
+	const auto* input = std::get_if<GraphInput>(&scenario.input);
+	if (!input) {
+		return "Not a graph scenario.";
+	}
+	auto found = std::ranges::find(entries_, std::string_view{scenario.algorithm}, &Entry::id);
+	if (found != entries_.end()) {
+		entryIndex_ = static_cast<int>(found - entries_.begin());
+	} else if (!scenario.algorithm.empty()) {
+		notes.push_back(
+		    std::format("Unknown algorithm \"{}\": kept {}.", scenario.algorithm, entry().name()));
+	}
+	// The edits before it and the loaded graph are separate undo steps
+	dragNode_ = edgeFrom_ = -1;
+	commitEdits(true);
+	graph_ = input->graph;
+	nodeCount_ =
+	    std::clamp(graph_.nodeCount(), 2, Graph::MAX_NODES); // the Nodes slider shows the loaded size
+	if (const GraphAlgorithm* algorithm = entry().graph; algorithm && algorithm->kind != GraphKind::Any) {
+		bool directed = algorithm->kind == GraphKind::Directed;
+		if (graph_.directed() != directed) {
+			graph_.setDirected(directed);
+			notes.push_back(std::format("{} needs {} graph: Directed was switched {}.", algorithm->name,
+			                            directed ? "a directed" : "an undirected", directed ? "on" : "off"));
+		}
+	}
+	commitEdits(true);
+	forgetPointers();
+	queryFrom_ = queryTo_ = -1;
+	zoom_ = 1.f;
+	pan_ = {};
+	restartRun();
+	seek(scenario.step);
+	return {};
+}
+
 void GraphMode::layoutGraph() {
 	if (dragNode_ != -1 || edgeFrom_ != -1 || graph_.nodeCount() == 0) {
 		return;

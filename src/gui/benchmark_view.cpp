@@ -1,6 +1,7 @@
 #include "gui/benchmark_view.hpp"
 
 #include "gui/scale.hpp"
+#include "gui/theme.hpp"
 #include "gui/ui.hpp"
 
 #include <imgui.h>
@@ -21,17 +22,26 @@ constexpr std::string_view DEFAULT_SELECTION[] = {"bubble", "selection", "insert
                                                   "merge",  "quick",     "heap"};
 
 // Series colours, in the order the algorithms are listed
-constexpr ImU32 COLOURS[] = {IM_COL32(235, 110, 90, 255),  IM_COL32(240, 200, 70, 255),
-                             IM_COL32(90, 190, 120, 255),  IM_COL32(70, 185, 195, 255),
-                             IM_COL32(120, 140, 235, 255), IM_COL32(200, 120, 230, 255),
-                             IM_COL32(230, 150, 70, 255),  IM_COL32(150, 200, 90, 255),
-                             IM_COL32(220, 90, 140, 255),  IM_COL32(110, 170, 170, 255)};
-const ImU32 GRID = IM_COL32(255, 255, 255, 22);
-const ImU32 AXIS_TEXT = IM_COL32(150, 158, 180, 255);
-const ImU32 REFERENCE = IM_COL32(200, 205, 220, 110);
+ImU32 u32(sf::Color color, std::uint8_t alpha = 255) {
+	return IM_COL32(color.r, color.g, color.b, alpha);
+}
 
+// Colours of the active theme: the curves, the grid lines, axis labels and the reference curves
+sf::Color seriesColour(std::size_t index) {
+	const auto& series = theme::colors().series;
+	return series[index % series.size()];
+}
 ImU32 colourOf(std::size_t index) {
-	return COLOURS[index % std::size(COLOURS)];
+	return u32(seriesColour(index));
+}
+ImU32 gridColour() {
+	return u32(theme::colors().ink, 22);
+}
+ImU32 axisText() {
+	return u32(theme::MUTED);
+}
+ImU32 referenceColour() {
+	return u32(theme::colors().muted, 150);
 }
 
 ImU32 faded(ImU32 colour, float alpha) {
@@ -327,7 +337,7 @@ void BenchmarkView::draw(sf::FloatRect area, const SortAlgorithm& highlighted) {
 	title[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(title[0])));
 	ImFont* titleFont = fonts.heading ? fonts.heading : font;
 	draw->AddText(titleFont, titleFont->FontSize, {area.position.x + px(12.f), area.position.y + px(6.f)},
-	              IM_COL32(225, 228, 238, 255), title.c_str());
+	              u32(theme::TEXT), title.c_str());
 
 	const auto& allSeries = benchmark_.series();
 	// Legend width: the longest name
@@ -375,25 +385,25 @@ void BenchmarkView::draw(sf::FloatRect area, const SortAlgorithm& highlighted) {
 	float small = fontSize * 0.85f;
 	for (double decade = yLo; decade <= yHi + 1e-9; decade++) {
 		float y = toScreen(8, std::pow(10.0, decade)).y;
-		draw->AddLine({plotMin.x, y}, {plotMax.x, y}, GRID);
+		draw->AddLine({plotMin.x, y}, {plotMax.x, y}, gridColour());
 		std::string label = shortCount(std::pow(10.0, decade));
 		ImVec2 size = font->CalcTextSizeA(small, 1e9f, 0.f, label.c_str());
-		draw->AddText(font, small, {plotMin.x - size.x - px(8.f), y - size.y / 2.f}, AXIS_TEXT,
+		draw->AddText(font, small, {plotMin.x - size.x - px(8.f), y - size.y / 2.f}, axisText(),
 		              label.c_str());
 	}
 	for (double power = xLo; power <= xHi + 1e-9; power++) {
 		double n = std::pow(2.0, power);
 		float x = toScreen(n, 10).x;
-		draw->AddLine({x, plotMin.y}, {x, plotMax.y}, GRID);
+		draw->AddLine({x, plotMin.y}, {x, plotMax.y}, gridColour());
 		std::string label = std::format("{:.0f}", n);
 		ImVec2 size = font->CalcTextSizeA(small, 1e9f, 0.f, label.c_str());
-		draw->AddText(font, small, {x - size.x / 2.f, plotMax.y + px(6.f)}, AXIS_TEXT, label.c_str());
+		draw->AddText(font, small, {x - size.x / 2.f, plotMax.y + px(6.f)}, axisText(), label.c_str());
 	}
-	draw->AddRect(plotMin, plotMax, IM_COL32(255, 255, 255, 40));
+	draw->AddRect(plotMin, plotMax, u32(theme::colors().ink, 40));
 	std::string xTitle = "n (input size)";
 	ImVec2 xTitleSize = font->CalcTextSizeA(small, 1e9f, 0.f, xTitle.c_str());
 	draw->AddText(font, small, {(plotMin.x + plotMax.x - xTitleSize.x) / 2.f, plotMax.y + px(24.f)},
-	              AXIS_TEXT, xTitle.c_str());
+	              axisText(), xTitle.c_str());
 
 	draw->PushClipRect(plotMin, plotMax, true);
 	// Reference curves, labelled where they leave the plot
@@ -403,7 +413,7 @@ void BenchmarkView::draw(sf::FloatRect area, const SortAlgorithm& highlighted) {
 			double n = std::pow(2.0, xLo + (xHi - xLo) * i / 40.0);
 			points.push_back(toScreen(n, reference.value(n)));
 		}
-		dashed(draw, points, REFERENCE, px(1.5f));
+		dashed(draw, points, referenceColour(), px(1.5f));
 		// The label at the last point inside the plot
 		ImVec2 at = points.front();
 		for (const ImVec2& p : points) {
@@ -414,7 +424,7 @@ void BenchmarkView::draw(sf::FloatRect area, const SortAlgorithm& highlighted) {
 		draw->AddText(font, small,
 		              {at.x - px(4.f) - font->CalcTextSizeA(small, 1e9f, 0.f, reference.label).x,
 		               at.y - small - px(2.f)},
-		              REFERENCE, reference.label);
+		              referenceColour(), reference.label);
 	}
 	// The series; the highlighted one last, on top
 	std::vector<std::size_t> order;
@@ -468,7 +478,7 @@ void BenchmarkView::draw(sf::FloatRect area, const SortAlgorithm& highlighted) {
 		std::string name(s.algorithm->name);
 		ImFont* nameFont = strong && fonts.heading ? fonts.heading : font;
 		draw->AddText(nameFont, fontSize, {x + px(24.f), y},
-		              strong ? IM_COL32(255, 255, 255, 255) : IM_COL32(210, 214, 226, 255), name.c_str());
+		              strong ? u32(theme::colors().ink) : u32(theme::TEXT), name.c_str());
 		y += fontSize + px(4.f);
 		std::string note;
 		if (s.stoppedAt > 0) {
@@ -477,13 +487,13 @@ void BenchmarkView::draw(sf::FloatRect area, const SortAlgorithm& highlighted) {
 			note = std::format("no {}", metricName(metric_));
 		}
 		if (!note.empty()) {
-			draw->AddText(font, small, {x + px(24.f), y}, AXIS_TEXT, note.c_str());
+			draw->AddText(font, small, {x + px(24.f), y}, axisText(), note.c_str());
 			y += small + px(4.f);
 		}
 		y += px(4.f);
 	}
 	if (allSeries.empty()) {
-		draw->AddText(font, fontSize, {plotMin.x + px(20.f), plotMin.y + px(20.f)}, AXIS_TEXT,
+		draw->AddText(font, fontSize, {plotMin.x + px(20.f), plotMin.y + px(20.f)}, axisText(),
 		              "Tick some algorithms under Compare (left).");
 	}
 
@@ -497,7 +507,7 @@ void BenchmarkView::draw(sf::FloatRect area, const SortAlgorithm& highlighted) {
 			}
 		}
 		float lineX = toScreen(nearest, 10).x;
-		draw->AddLine({lineX, plotMin.y}, {lineX, plotMax.y}, IM_COL32(255, 255, 255, 70), px(1.f));
+		draw->AddLine({lineX, plotMin.y}, {lineX, plotMax.y}, u32(theme::colors().ink, 70), px(1.f));
 		struct Row {
 			std::size_t series;
 			long long value;
@@ -515,7 +525,7 @@ void BenchmarkView::draw(sf::FloatRect area, const SortAlgorithm& highlighted) {
 		ImGui::Text("n = %d   (%s)", nearest, std::string(metricName(metric_)).c_str());
 		ImGui::Separator();
 		for (const Row& row : rows) {
-			ImVec4 c = ImGui::ColorConvertU32ToFloat4(colourOf(row.series));
+			ImVec4 c = ui::markText(seriesColour(row.series)); // readable on the tooltip
 			ImGui::TextColored(c, "%-22s %12s", std::string(allSeries[row.series].algorithm->name).c_str(),
 			                   withSeparators(row.value).c_str());
 		}

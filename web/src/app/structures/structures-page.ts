@@ -28,18 +28,22 @@ import {
   StructureKind,
   findDataStructure,
   operationText,
+  operationsText,
   parseOperations,
   randomOperations,
 } from '../core/structures';
+import { Scenario, checkOperations, scenarioCode } from '../core/scenario';
 import { ExportPanel } from '../shared/export-panel';
 import { PlaybackBar } from '../shared/playback-bar';
 import { Caption, RunController, follow } from '../shared/run-controller';
 import { CaptionView, Pseudocode, Quiz, Section, Stats } from '../shared/run-panels';
 import { Settings, shareLink, startSettings, urlOptions } from '../shared/settings';
 import { DrawFn, StageCanvas } from '../shared/stage-canvas';
+import { ScenarioLoader, ScenarioPanel, scenarioFromAddress } from '../shared/scenario-panel';
 import { THEME, easeInOut } from '../shared/theme';
 import { currentOperation, structureCaption, structureDescribe } from './structure-captions';
 import { StructuresRenderer } from './structures-renderer';
+import { Swatch } from '../shared/swatch';
 
 const MAX_SEED = 999_999;
 
@@ -67,7 +71,18 @@ function hint(kind: StructureKind): string {
 @Component({
   selector: 'app-structures-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [PlaybackBar, CaptionView, Section, Stats, Pseudocode, Quiz, StageCanvas, ExportPanel],
+  imports: [
+    Swatch,
+    PlaybackBar,
+    CaptionView,
+    Section,
+    Stats,
+    Pseudocode,
+    Quiz,
+    StageCanvas,
+    ExportPanel,
+    ScenarioPanel,
+  ],
   templateUrl: './structures-page.html',
   styles: `
     .op-list {
@@ -123,6 +138,8 @@ export class StructuresPage implements OnInit, OnDestroy {
   protected readonly typedMessage = signal('');
   protected readonly typedError = signal(false);
   protected readonly operations = signal<readonly Operation[]>([]);
+  /** What loading ?scenario= said */
+  protected readonly scenarioNotice = signal('');
 
   protected readonly stage = viewChild<StageCanvas>('canvas');
   private readonly renderer = new StructuresRenderer();
@@ -217,6 +234,8 @@ export class StructuresPage implements OnInit, OnDestroy {
     // ?step=N: open at that step
     const step = Number(urlOptions().get('step'));
     if (step > 0) this.ctrl.seek(step);
+    // ?scenario=CODE: its structure, operations and step
+    this.scenarioNotice.set(scenarioFromAddress('structures', this.loadScenario));
   }
 
   ngOnDestroy(): void {
@@ -270,7 +289,37 @@ export class StructuresPage implements OnInit, OnDestroy {
       options['seed'] = this.seed();
     }
     if (this.ctrl.player.cursor > 0) options['step'] = this.ctrl.player.cursor;
+    options['scenario'] = scenarioCode(this.scenario()!);
     return shareLink('structures', options);
+  };
+
+  protected scenario = (): Scenario | null => ({
+    algorithm: this.structure().id,
+    step: this.ctrl.player.cursor,
+    input: { tab: 'structures', operations: [...this.operations()] },
+  });
+
+  /** The operations run as typed operations (the text box shows them) */
+  protected loadScenario: ScenarioLoader = (scenario, notes) => {
+    const input = scenario.input;
+    if (input.tab !== 'structures') return 'Not a data structures scenario.';
+    const found = findDataStructure(scenario.algorithm);
+    const structure = found ?? this.structure();
+    const operations = input.operations.map((op) => ({ ...op, keys: [...op.keys] }));
+    const error = checkOperations(operations, structure.kind);
+    if (error) return error;
+    if (!found && scenario.algorithm)
+      notes.push(`Unknown structure "${scenario.algorithm}": kept ${structure.name}.`);
+    this.structure.set(structure);
+    this.appliedText = operationsText(operations, structure.kind);
+    this.typedText.set(this.appliedText);
+    this.typed.set(true);
+    this.typedError.set(false);
+    this.typedMessage.set('');
+    this.operations.set(operations);
+    this.restartRun();
+    this.ctrl.seek(scenario.step);
+    return '';
   };
 
   protected stepLog = (): string =>

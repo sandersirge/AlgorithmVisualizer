@@ -34,6 +34,10 @@ public:
 	void seek(std::size_t step) override;
 	void saveSettings(Settings& settings) const override;
 	void loadSettings(const Settings& settings) override;
+	// The animation's input (the step: in the animation view only)
+	std::optional<Scenario> scenario() const override;
+	// The values become typed numbers; the animation view opens
+	std::string loadScenario(const Scenario& scenario, std::vector<std::string>& notes) override;
 
 private:
 	const SortAlgorithm& algorithm() const { return sortAlgorithms()[static_cast<size_t>(algorithmIndex_)]; }

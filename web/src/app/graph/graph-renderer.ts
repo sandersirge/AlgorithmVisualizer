@@ -1,7 +1,18 @@
 import { Event, EventType } from '../core/event';
 import { Graph } from '../core/graph';
 import { EdgeMark, GraphState, NO_LABEL, NodeMark } from '../core/graph-state';
-import { THEME, easeInOut } from '../shared/theme';
+import {
+  GROUP_COLOURS,
+  THEME,
+  easeInOut,
+  fillPatternCircle,
+  font,
+  hexOf,
+  readable,
+  setStroke,
+  textOn,
+  withAlpha,
+} from '../shared/theme';
 
 type Rgb = [number, number, number];
 const hex = (c: string): Rgb => {
@@ -16,30 +27,27 @@ const mix = (a: Rgb, b: Rgb, t: number): Rgb => [
 const css = (c: Rgb, alpha = 1): string =>
   `rgba(${Math.round(c[0])}, ${Math.round(c[1])}, ${Math.round(c[2])}, ${alpha})`;
 
-export const GROUP_RGB: Rgb[] = [
-  [90, 190, 120],
-  [230, 150, 70],
-  [120, 140, 235],
-  [220, 90, 140],
-  [70, 185, 195],
-  [200, 190, 80],
-  [170, 110, 220],
-  [150, 200, 90],
-  [235, 110, 90],
-  [110, 170, 170],
-];
-export const groupColour = (g: number): string => css(GROUP_RGB[g % GROUP_RGB.length]);
+/** Group colours (components, sets) of the active theme */
+export const groupColour = (g: number): string => GROUP_COLOURS[g % GROUP_COLOURS.length];
 
-const NODE: Rgb = [70, 76, 95];
-const EDGE: Rgb = [105, 113, 135];
-const REJECTED: Rgb = [120, 62, 66];
-const NODE_COLOURS: Partial<Record<NodeMark, Rgb>> = {
-  [NodeMark.Frontier]: hex(THEME.frontier),
-  [NodeMark.Visited]: hex(THEME.visited),
-  [NodeMark.Path]: hex(THEME.path),
-  [NodeMark.FrontierB]: hex(THEME.frontierB),
-  [NodeMark.VisitedB]: hex(THEME.visitedB),
-  [NodeMark.Scanned]: hex(THEME.scanned),
+// Colours of the active theme (read on every frame: the theme can change)
+const nodeColourOf = (mark: NodeMark): string | null => {
+  switch (mark) {
+    case NodeMark.Frontier:
+      return THEME.frontier;
+    case NodeMark.Visited:
+      return THEME.visited;
+    case NodeMark.Path:
+      return THEME.path;
+    case NodeMark.FrontierB:
+      return THEME.frontierB;
+    case NodeMark.VisitedB:
+      return THEME.visitedB;
+    case NodeMark.Scanned:
+      return THEME.scanned;
+    default:
+      return null;
+  }
 };
 
 const FADE = 300; // ms
@@ -263,7 +271,7 @@ export class GraphRenderer {
     ctx.clearRect(0, 0, w, h);
     if (n === 0) {
       ctx.fillStyle = THEME.muted;
-      ctx.font = '15px system-ui';
+      ctx.font = font(15);
       ctx.textAlign = 'center';
       ctx.fillText('Empty graph: click to add nodes, or pick a preset and Generate', w / 2, h / 2);
       return;
@@ -274,7 +282,7 @@ export class GraphRenderer {
     if (view.zoom !== 1 || view.panX !== 0 || view.panY !== 0) {
       const bw = (w - 2 * MARGIN) * view.zoom;
       const bh = (h - 2 * MARGIN) * view.zoom;
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.11)';
+      ctx.strokeStyle = withAlpha(THEME.ink, 0.11);
       ctx.lineWidth = 1;
       ctx.strokeRect(w / 2 - bw / 2 + view.panX, h / 2 - bh / 2 + view.panY, bw, bh);
     }
@@ -284,21 +292,24 @@ export class GraphRenderer {
     if (restart) {
       this.runId = s.runId;
       this.nodeShown = new Array(n).fill('');
-      this.nodeFrom = new Array(n).fill(NODE);
+      this.nodeFrom = new Array(n).fill(hex(THEME.node));
       this.nodeChanged = new Array(n).fill(-1e9);
       this.edgeShown = new Array(m).fill('');
-      this.edgeFrom = new Array(m).fill(EDGE);
+      this.edgeFrom = new Array(m).fill(hex(THEME.edge));
       this.edgeChanged = new Array(m).fill(-1e9);
     }
 
     // Target edge colours and widths
-    const edgeColour: Rgb[] = new Array(m).fill(EDGE);
+    const edgeColour: Rgb[] = new Array(m).fill(hex(THEME.edge));
+    // The mark colour of each edge (its dash style with patterns on)
+    const edgeMark: string[] = new Array(m).fill(THEME.edge);
     const edgeWidth: number[] = new Array(m).fill(2);
     if (stateOk) {
       for (let e = 0; e < m; e++) {
         switch (s.state.edgeMarks[e] as EdgeMark) {
           case EdgeMark.Candidate:
             edgeColour[e] = hex(THEME.frontier);
+            edgeMark[e] = THEME.frontier;
             edgeWidth[e] = 3.5;
             break;
           case EdgeMark.Tree:
@@ -306,7 +317,8 @@ export class GraphRenderer {
             edgeWidth[e] = 5;
             break;
           case EdgeMark.Rejected:
-            edgeColour[e] = REJECTED;
+            edgeColour[e] = hex(THEME.rejected);
+            edgeMark[e] = THEME.rejected;
             edgeWidth[e] = 1.5;
             break;
           case EdgeMark.Cut:
@@ -378,12 +390,13 @@ export class GraphRenderer {
       ctx.strokeStyle = css(colour);
       ctx.lineWidth = width;
       ctx.lineCap = 'round';
+      if (!highlightEdges.has(e)) setStroke(ctx, edgeMark[e], width);
       this.edgePath(ctx, a, b, c);
       ctx.stroke();
       ctx.restore();
       if (highlightEdges.has(e) && s.atEnd) {
         ctx.save();
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
+        ctx.strokeStyle = withAlpha(THEME.ink, 0.8);
         ctx.lineWidth = 2;
         ctx.setLineDash([8, 12]);
         // Dashes march from the path's start to its end
@@ -402,13 +415,17 @@ export class GraphRenderer {
         const [mx, my] = along(a, b, c, 0.5);
         const text = flow !== NO_LABEL ? `${flow}/${edge.weight}` : String(edge.weight);
         const full = flow !== NO_LABEL && flow > 0 && flow >= edge.weight;
-        ctx.font = '12px system-ui';
+        ctx.font = font(12);
         const tw = ctx.measureText(text).width + 8;
-        ctx.fillStyle = e === s.selectedEdge ? '#34406a' : 'rgba(24, 26, 32, 0.9)';
+        const box = e === s.selectedEdge ? THEME.accentDim : THEME.captionBg;
+        ctx.fillStyle = e === s.selectedEdge ? box : withAlpha(box, 0.9);
         ctx.beginPath();
         ctx.roundRect(mx - tw / 2, my - 9, tw, 18, 9);
         ctx.fill();
-        ctx.fillStyle = full ? THEME.write : edge.weight < 0 ? THEME.goal : '#c9cdd8';
+        ctx.fillStyle = readable(
+          full ? THEME.write : edge.weight < 0 ? THEME.goal : THEME.edgeText,
+          box,
+        );
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(text, mx, my + 0.5);
@@ -420,7 +437,7 @@ export class GraphRenderer {
     if (s.edgeFrom >= 0 && s.edgeFrom < n) {
       const [x0, y0] = pos(s.edgeFrom);
       ctx.save();
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.7)';
+      ctx.strokeStyle = withAlpha(THEME.ink, 0.7);
       ctx.setLineDash([6, 6]);
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -461,7 +478,7 @@ export class GraphRenderer {
         const [px, py] = along(a, b, c, t);
         const colour =
           ev.type === EventType.EdgeMark && ev.value === EdgeMark.Rejected
-            ? css(REJECTED)
+            ? THEME.rejected
             : ev.type === EventType.EdgeMark && ev.value === EdgeMark.Tree
               ? THEME.sorted
               : ev.type === EventType.EdgeLabel
@@ -470,7 +487,7 @@ export class GraphRenderer {
         ctx.save();
         ctx.shadowColor = colour;
         ctx.shadowBlur = 16;
-        ctx.fillStyle = '#ffffff';
+        ctx.fillStyle = THEME.current;
         ctx.beginPath();
         ctx.arc(px, py, 5, 0, Math.PI * 2);
         ctx.fill();
@@ -485,7 +502,7 @@ export class GraphRenderer {
     // IDA*: the open calls, linked
     if (s.callNodes.length > 1) {
       ctx.save();
-      ctx.strokeStyle = 'rgba(190, 110, 235, 0.8)';
+      ctx.strokeStyle = withAlpha(THEME.pivot, 0.8);
       ctx.lineWidth = 8;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
@@ -510,18 +527,22 @@ export class GraphRenderer {
         : -1;
     for (let v = 0; v < n; v++) {
       const [x, y] = pos(v);
-      let target = NODE;
+      // The fill's colour by name: its pattern with patterns on
+      let targetName = THEME.node;
+      // Group colours are no marks: no pattern for them (as the desktop app)
+      let patternName: string | null = null;
       if (stateOk) {
         const group = s.state.group[v];
         const mark = s.state.marks[v] as NodeMark;
         // A node on the path keeps its group colour and gets a ring in the path colour
-        if (group >= 0) target = GROUP_RGB[group % GROUP_RGB.length];
-        if (
-          NODE_COLOURS[mark] &&
-          !(group >= 0 && (mark === NodeMark.Visited || mark === NodeMark.Path))
-        )
-          target = NODE_COLOURS[mark]!;
+        if (group >= 0) targetName = groupColour(group);
+        const markColour = nodeColourOf(mark);
+        if (markColour && !(group >= 0 && (mark === NodeMark.Visited || mark === NodeMark.Path))) {
+          targetName = markColour;
+          patternName = markColour;
+        }
       }
+      const target = hex(targetName);
       const key = target.join(',');
       if (key !== this.nodeShown[v]) {
         if (!restart && this.nodeShown[v] !== '') {
@@ -546,6 +567,7 @@ export class GraphRenderer {
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fill();
+      if (t >= 1 && patternName) fillPatternCircle(ctx, x, y, r, patternName);
       // A node with a group on the path (a bipartite check's odd cycle, D* Lite's walk): the fill
       // shows the group, this ring the path
       if (stateOk && s.state.group[v] >= 0 && s.state.marks[v] === NodeMark.Path) {
@@ -559,7 +581,7 @@ export class GraphRenderer {
       const rings: [string, number][] = [];
       if ((s.pathSearch || s.flow) && v === g.start()) rings.push([THEME.start, 3]);
       if ((s.pathSearch || s.flow) && v === g.goal()) rings.push([THEME.goal, 3]);
-      if (v === s.hoverNode) rings.push(['#ffffff', 1.5]);
+      if (v === s.hoverNode) rings.push([THEME.ink, 1.5]);
       rings.forEach(([c, lw], i) => {
         ctx.strokeStyle = c;
         ctx.lineWidth = lw;
@@ -569,22 +591,22 @@ export class GraphRenderer {
       });
       if (v === currentNode) {
         const pulse = 0.5 + 0.5 * Math.sin(now / 130);
-        ctx.strokeStyle = `rgba(255, 255, 255, ${0.5 + 0.5 * pulse})`;
+        ctx.strokeStyle = withAlpha(THEME.current, 0.5 + 0.5 * pulse);
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.arc(x, y, r + 7 + 3 * pulse, 0, Math.PI * 2);
         ctx.stroke();
       }
-      ctx.fillStyle = luminance(colour) > 150 ? '#14161b' : '#f0f2f8';
-      ctx.font = 'bold 14px system-ui';
+      ctx.fillStyle = textOn(hexOf(colour));
+      ctx.font = font(14, 'bold');
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(Graph.nodeName(v), x, y + 0.5);
       const values = s.values(v);
       if (values) {
-        ctx.font = '12px system-ui';
+        ctx.font = font(12);
         const tw = ctx.measureText(values).width + 10;
-        ctx.fillStyle = 'rgba(20, 22, 27, 0.85)';
+        ctx.fillStyle = withAlpha(THEME.captionBg, 0.85);
         ctx.beginPath();
         ctx.roundRect(x - tw / 2, y + NODE_RADIUS + 4, tw, 18, 6);
         ctx.fill();
@@ -605,7 +627,7 @@ export class GraphRenderer {
   }
 
   private shownNodeColour(v: number, now: number): Rgb {
-    const target = this.nodeTarget[v] ?? NODE;
+    const target = this.nodeTarget[v] ?? hex(THEME.node);
     const t = Math.min(1, (now - this.nodeChanged[v]) / FADE);
     return mix(this.nodeFrom[v], target, easeInOut(t));
   }
@@ -634,8 +656,8 @@ export class GraphRenderer {
       b[1] - uy * (NODE_RADIUS + 3) + oy,
     ];
     ctx.save();
-    ctx.strokeStyle = 'rgba(190, 200, 225, 0.4)';
-    ctx.fillStyle = 'rgba(190, 200, 225, 0.4)';
+    ctx.strokeStyle = withAlpha(THEME.residual, 0.4);
+    ctx.fillStyle = withAlpha(THEME.residual, 0.4);
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.moveTo(tail[0], tail[1]);
@@ -647,10 +669,10 @@ export class GraphRenderer {
     ctx.lineTo(tip[0] + ux * 9 + uy * 4.5, tip[1] + uy * 9 - ux * 4.5);
     ctx.closePath();
     ctx.fill();
-    ctx.font = '11px system-ui';
+    ctx.font = font(11);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = 'rgba(150, 160, 190, 0.95)';
+    ctx.fillStyle = THEME.muted;
     ctx.fillText(
       String(room),
       (tip[0] + tail[0]) / 2 + ox * 1.3,
@@ -698,8 +720,4 @@ export class GraphRenderer {
     ctx.closePath();
     ctx.fill();
   }
-}
-
-function luminance(c: Rgb): number {
-  return 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
 }

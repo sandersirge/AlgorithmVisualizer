@@ -140,7 +140,7 @@ protected:
 		std::string call = formatCall(signatures[static_cast<size_t>(frame.kind)], frame,
 		                              [this](int node) { return nodeName(node); });
 		auto depth = player_.state().frames.size();
-		const sf::Color MUTED{150, 158, 180};
+		const sf::Color& MUTED = theme::MUTED;
 		if (event.type == EventType::Call) {
 			return {{"Call "}, {call, theme::COMPARE}, {std::format("   depth {}", depth), MUTED}};
 		}
@@ -295,7 +295,7 @@ protected:
 		for (int i = 0; i < static_cast<int>(question_.options.size()); i++) {
 			bool wrong = question_.wrong[static_cast<size_t>(i)];
 			if (wrong) {
-				ImGui::PushStyleColor(ImGuiCol_Button, ImVec4{0.55f, 0.2f, 0.22f, 1.f});
+				ImGui::PushStyleColor(ImGuiCol_Button, ui::DANGER);
 			}
 			std::string label =
 			    std::format("{}  {}##quiz{}", i + 1, question_.options[static_cast<size_t>(i)], i);

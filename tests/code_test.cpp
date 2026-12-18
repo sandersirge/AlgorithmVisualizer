@@ -1,6 +1,6 @@
-// The code view (core/code.hpp): every algorithm has a Python snippet, its markers point at existing
-// pseudocode lines, every pseudocode line a run uses is carried out by some code line, and the web
-// version's copy of the snippets (web/src/app/core/code-snippets.ts) equals code/*.py.
+// The code view (core/code.hpp): every algorithm and data structure has a Python snippet, its markers
+// point at existing pseudocode lines, every pseudocode line a run uses is carried out by some code
+// line, and the web version's copy of the snippets (web/src/app/core/code-snippets.ts) equals code/*.py.
 // The snippets themselves are run by tests/code_snippets_test.py.
 #include "check.hpp"
 #include "core/code.hpp"
@@ -14,6 +14,8 @@
 #include "core/random.hpp"
 #include "core/sort_tracer.hpp"
 #include "core/sorts.hpp"
+#include "core/structure_state.hpp"
+#include "core/structures.hpp"
 
 #include <algorithm>
 #include <format>
@@ -48,7 +50,8 @@ void addLines(std::set<int>& used, Generator<Event> run) {
 	}
 }
 
-// The same inputs as the parity test: every distribution, maze and graph preset
+// The same inputs as the parity test: every distribution, maze and graph preset; the data structures
+// run random operation lists of several sizes and seeds, and a few typed ones for the rarer cases
 std::vector<Entry> allEntries() {
 	std::vector<Entry> entries;
 	for (const SortAlgorithm& a : sortAlgorithms()) {
@@ -106,6 +109,24 @@ std::vector<Entry> allEntries() {
 		}
 		entries.push_back(std::move(entry));
 	}
+	for (const DataStructure& s : dataStructures()) {
+		Entry entry{std::string(s.id), &s.pseudocode, {}};
+		for (int size : {2, 6, 16, 24}) {
+			for (std::uint64_t seed = 1; seed <= 8; seed++) {
+				StructureTracer tracer;
+				// The run keeps a reference to the operations
+				std::vector<Operation> ops = randomOperations(s.kind, size, seed);
+				addLines(entry.used, s.run(tracer, ops));
+			}
+		}
+		for (std::string_view text : {"extract, insert 5, extract, extract",
+		                              "1 2 3 4 5 6 7, delete 4, find 9", "union 0 1, union 1 0, find 1"}) {
+			StructureTracer tracer;
+			std::vector<Operation> ops = parseOperations(text, s.kind).operations;
+			addLines(entry.used, s.run(tracer, ops));
+		}
+		entries.push_back(std::move(entry));
+	}
 	return entries;
 }
 
@@ -139,7 +160,7 @@ void testRegistries() {
 			check(ids.contains(id), "code/" + snippet.name + ".py: " + id + " is a registry id");
 		}
 	}
-	check(entries.size() >= 85, std::format("{} algorithms", entries.size()));
+	check(entries.size() >= 92, std::format("{} algorithms", entries.size()));
 }
 
 void testParsing() {

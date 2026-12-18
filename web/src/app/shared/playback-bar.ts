@@ -13,28 +13,41 @@ const LOG_MAX = Math.log(Player.MAX_SPEED);
     @let c = ctrl();
     <div class="row">
       <div class="buttons">
-        <button title="Restart (Home)" (click)="c.restart()">⏮</button>
+        <button title="Restart (Home)" aria-label="Restart" (click)="c.restart()">⏮</button>
         @if (unit()) {
-          <button [title]="'Back one ' + unit() + ' (Shift+←)'" (click)="c.stepUnitBack()">
+          <button
+            [title]="'Back one ' + unit() + ' (Shift+←)'"
+            [attr.aria-label]="'Back one ' + unit()"
+            (click)="c.stepUnitBack()"
+          >
             ⏪
           </button>
         }
-        <button title="Step back (←)" (click)="c.stepBack()">◀</button>
+        <button title="Step back (←)" aria-label="Step back" (click)="c.stepBack()">◀</button>
         <button
           class="play"
           [class.playing]="playing()"
           title="Play / pause (Space)"
+          [attr.aria-label]="playing() ? 'Pause' : 'Play'"
           (click)="c.togglePlay()"
         >
-          {{ playing() ? '❚❚ Pause' : '▶ Play' }}
+          <span aria-hidden="true">{{ playing() ? '❚❚ Pause' : '▶ Play' }}</span>
         </button>
-        <button title="Step forward (→)" (click)="c.stepForward()">▶</button>
+        <button title="Step forward (→)" aria-label="Step forward" (click)="c.stepForward()">
+          ▶
+        </button>
         @if (unit()) {
-          <button [title]="'Forward one ' + unit() + ' (Shift+→)'" (click)="c.stepUnitForward()">
+          <button
+            [title]="'Forward one ' + unit() + ' (Shift+→)'"
+            [attr.aria-label]="'Forward one ' + unit()"
+            (click)="c.stepUnitForward()"
+          >
             ⏩
           </button>
         }
-        <button title="Jump to the end (End)" (click)="c.toEnd()">⏭</button>
+        <button title="Jump to the end (End)" aria-label="Jump to the end" (click)="c.toEnd()">
+          ⏭
+        </button>
       </div>
       <label class="speed" title="Steps per second (+ / -)">
         <input
@@ -42,6 +55,8 @@ const LOG_MAX = Math.log(Player.MAX_SPEED);
           min="0"
           max="1000"
           [value]="speedPosition()"
+          aria-label="Speed"
+          [attr.aria-valuetext]="speedWords()"
           (input)="setSpeed($any($event.target).valueAsNumber)"
         />
         <span>{{ speedText() }}</span>
@@ -55,6 +70,9 @@ const LOG_MAX = Math.log(Player.MAX_SPEED);
         [value]="cursor()"
         (input)="c.seek($any($event.target).valueAsNumber)"
         aria-label="Step"
+        [attr.aria-valuetext]="
+          'step ' + cursor() + ' of ' + total() + (finished() ? '' : ' so far')
+        "
       />
       <span class="step">step {{ cursor() }} / {{ total() }}{{ finished() ? '' : '+' }}</span>
     </div>
@@ -89,6 +107,11 @@ export class PlaybackBar {
     const s = this.ctrl().speed();
     return `${s < 10 ? s.toFixed(1) : Math.round(s)} steps/s`;
   });
+
+  /** The speed for screen readers: "2.5 steps per second" */
+  protected readonly speedWords = computed(() =>
+    this.speedText().replace('steps/s', 'steps per second'),
+  );
 
   protected setSpeed(position: number): void {
     this.ctrl().setSpeed(Math.exp(LOG_MIN + (position / 1000) * (LOG_MAX - LOG_MIN)));

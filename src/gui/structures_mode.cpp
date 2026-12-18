@@ -19,7 +19,7 @@ using scale::px;
 
 namespace {
 
-const sf::Color MUTED{150, 158, 180};
+const sf::Color& MUTED = theme::MUTED;
 
 int nextSeed(int seed) {
 	return Rng(static_cast<std::uint64_t>(seed) * 7919 + 1).uniform(1, 999'999);
@@ -130,6 +130,40 @@ bool StructuresMode::applyTyped(const std::string& text) {
 	return true;
 }
 
+std::optional<Scenario> StructuresMode::scenario() const {
+	return Scenario{std::string(structure_->id), player_.cursor(), StructuresInput{ops_}};
+}
+
+std::string StructuresMode::loadScenario(const Scenario& scenario, std::vector<std::string>& notes) {
+	const auto* input = std::get_if<StructuresInput>(&scenario.input);
+	if (!input) {
+		return "Not a data structures scenario.";
+	}
+	const DataStructure* found = findDataStructure(scenario.algorithm);
+	const DataStructure* structure = found ? found : structure_;
+	std::vector<Operation> operations = input->operations;
+	if (std::string error = checkOperations(operations, structure->kind); !error.empty()) {
+		return error;
+	}
+	if (!found && !scenario.algorithm.empty()) {
+		notes.push_back(
+		    std::format("Unknown structure \"{}\": kept {}.", scenario.algorithm, structure->name));
+	}
+	structure_ = structure;
+	appliedText_ = operationsText(operations, kind());
+	typedText_.fill('\0');
+	if (appliedText_.size() < typedText_.size()) {
+		std::ranges::copy(appliedText_, typedText_.begin());
+	}
+	typed_ = true;
+	typedError_ = false;
+	typedMessage_.clear();
+	ops_ = std::move(operations);
+	restartRun();
+	seek(scenario.step);
+	return {};
+}
+
 void StructuresMode::regenerate() {
 	if (typed_) {
 		restartRun();
@@ -207,7 +241,7 @@ void StructuresMode::controls() {
 
 	ui::section("Operations");
 	if (typed_) {
-		ImGui::TextColored(ImVec4{0.55f, 0.8f, 1.f, 1.f}, "Running your %zu operations",
+		ImGui::TextColored(ui::ACCENT, "Running your %zu operations",
 		                   static_cast<std::size_t>(std::ranges::count_if(
 		                       ops_, [](const Operation& op) { return op.kind != StructOpKind::Create; })));
 		if (ImGui::Button("Back to random operations", ImVec2{-1.f, 0.f})) {
@@ -241,8 +275,7 @@ void StructuresMode::controls() {
 	}
 	if (!typedMessage_.empty()) {
 		ImGui::PushTextWrapPos(0.f);
-		ImGui::TextColored(typedError_ ? ui::WARNING : ImVec4{0.95f, 0.7f, 0.35f, 1.f}, "%s",
-		                   typedMessage_.c_str());
+		ImGui::TextColored(ui::WARNING, "%s", typedMessage_.c_str());
 		ImGui::PopTextWrapPos();
 	}
 
@@ -277,8 +310,8 @@ void StructuresMode::controls() {
 
 	ui::section("Colours");
 	if (kind() == StructureKind::RedBlack) {
-		ui::legend(sf::Color{200, 62, 62}, "red node");
-		ui::legend(sf::Color{40, 42, 52}, "black node");
+		ui::legend(theme::colors().redNode, "red node");
+		ui::legend(theme::colors().blackNode, "black node");
 	}
 	ui::legend(theme::COMPARE, "compared / walked past");
 	ui::legend(theme::SORTED, "found");
@@ -444,7 +477,7 @@ Caption StructuresMode::captionFor(const Event* event) const {
 		}
 		return {{nodeKey(event->a)},
 		        {event->value == RED ? " turns red" : " turns black",
-		         event->value == RED ? sf::Color{235, 95, 95} : sf::Color{170, 175, 190}}};
+		         event->value == RED ? theme::colors().redNode : MUTED}};
 	case EventType::StructCell: {
 		std::string name = cellName(event->b, event->a);
 		if (event->flags == 1) {

@@ -15,10 +15,6 @@ import { Operation, StructureKind, operationText } from '../core/structures';
 import { Caption } from '../shared/run-controller';
 import { THEME } from '../shared/theme';
 
-const MUTED = THEME.muted;
-const RED_TEXT = '#eb5f5f';
-const BLACK_TEXT = '#aaafbe';
-
 /** What a caption needs besides the event: the state after it and the run */
 export interface CaptionContext {
   state: StructureState;
@@ -72,7 +68,7 @@ export function structureCaption(e: Event | null, c: CaptionContext): Caption {
       { text: 'Play', colour: THEME.compare },
       { text: ' (Space) or step with ' },
       { text: '→', colour: THEME.compare },
-      { text: '   ·   R: new operations', colour: MUTED },
+      { text: '   ·   R: new operations', colour: THEME.muted },
     ];
   }
   if (c.atEnd) {
@@ -80,7 +76,7 @@ export function structureCaption(e: Event | null, c: CaptionContext): Caption {
       { text: 'Done ✓', colour: THEME.sorted },
       {
         text: `  ${c.operations.length} operations, ${s.comparisons} comparisons, ${s.writes} writes`,
-        colour: MUTED,
+        colour: THEME.muted,
       },
     ];
   }
@@ -115,27 +111,27 @@ export function structureCaption(e: Event | null, c: CaptionContext): Caption {
         return [
           { text: 'root = ' },
           { text: nodeKey(s, e.c), colour: THEME.write },
-          { text: `  (was ${nodeKey(s, e.old)})`, colour: MUTED },
+          { text: `  (was ${nodeKey(s, e.old)})`, colour: THEME.muted },
         ];
       }
       return [
         { text: `${nodeKey(s, e.a)}.${links[e.b]} = ` },
         { text: nodeKey(s, e.c), colour: THEME.write },
-        { text: `  (was ${nodeKey(s, e.old)})`, colour: MUTED },
+        { text: `  (was ${nodeKey(s, e.old)})`, colour: THEME.muted },
       ];
     case EventType.StructInfo:
       if (e.b === HEIGHT_LABEL) {
         return [
           { text: `height(${nodeKey(s, e.a)}) = ` },
           { text: String(e.value), colour: THEME.write },
-          { text: `  (was ${e.old})`, colour: MUTED },
+          { text: `  (was ${e.old})`, colour: THEME.muted },
         ];
       }
       return [
         { text: nodeKey(s, e.a) },
         e.value === RED
-          ? { text: ' turns red', colour: RED_TEXT }
-          : { text: ' turns black', colour: BLACK_TEXT },
+          ? { text: ' turns red', colour: THEME.redNode }
+          : { text: ' turns black', colour: THEME.muted },
       ];
     case EventType.StructCell: {
       const name = cellName(kind, e.b, e.a);
@@ -151,7 +147,7 @@ export function structureCaption(e: Event | null, c: CaptionContext): Caption {
         return [
           { text: '… and ' },
           { text: `${name} = ${e.value}`, colour: THEME.swap },
-          { text: ': swapped', colour: MUTED },
+          { text: ': swapped', colour: THEME.muted },
         ];
       }
       const caption: Caption = [
@@ -159,11 +155,11 @@ export function structureCaption(e: Event | null, c: CaptionContext): Caption {
         { text: cellValue(s, kind, e.value), colour: THEME.write },
       ];
       if (e.c >= 0) {
-        caption.push({ text: `  (from ${cellName(kind, e.b, e.c)})`, colour: MUTED });
+        caption.push({ text: `  (from ${cellName(kind, e.b, e.c)})`, colour: THEME.muted });
       } else if (kind === StructureKind.UnionFind && e.line === 6) {
-        caption.push({ text: '  (path compression)', colour: MUTED });
+        caption.push({ text: '  (path compression)', colour: THEME.muted });
       } else if (e.old !== EMPTY_CELL || kind !== StructureKind.Heap) {
-        caption.push({ text: `  (was ${cellValue(s, kind, e.old)})`, colour: MUTED });
+        caption.push({ text: `  (was ${cellValue(s, kind, e.old)})`, colour: THEME.muted });
       }
       return caption;
     }
@@ -185,7 +181,7 @@ export function structureCaption(e: Event | null, c: CaptionContext): Caption {
       return [
         { text: `${array} has ` },
         { text: `${e.value} ${what}`, colour: THEME.write },
-        { text: `  (was ${e.old})`, colour: MUTED },
+        { text: `  (was ${e.old})`, colour: THEME.muted },
       ];
     }
     case EventType.StructCompare: {
@@ -229,21 +225,21 @@ export function structureCaption(e: Event | null, c: CaptionContext): Caption {
             return [
               { text: 'Walk up: ' },
               { text: item, colour: THEME.compare },
-              { text: ` = ${cell(s, 0, e.a)}`, colour: MUTED },
+              { text: ` = ${cell(s, 0, e.a)}`, colour: THEME.muted },
             ];
           }
           if (e.b >= 0 && cell(s, e.b, e.a) === TOMBSTONE) {
             return [
               { text: 'Probe ' },
               { text: item, colour: THEME.compare },
-              { text: ': a tombstone, go on', colour: MUTED },
+              { text: ': a tombstone, go on', colour: THEME.muted },
             ];
           }
           if (e.b >= 0) {
             return [
               { text: 'Probe ' },
               { text: item, colour: THEME.compare },
-              { text: ': taken, go on', colour: MUTED },
+              { text: ': taken, go on', colour: THEME.muted },
             ];
           }
           return [{ text: 'Walk to ' }, { text: item, colour: THEME.compare }];
@@ -266,20 +262,20 @@ export function structureCaption(e: Event | null, c: CaptionContext): Caption {
             return [
               { text: 'Check ' },
               { text: item, colour: THEME.frontier },
-              { text: ': update its height, check its balance', colour: MUTED },
+              { text: ': update its height, check its balance', colour: THEME.muted },
             ];
           }
           if (kind === StructureKind.RedBlack && e.line === 2) {
             return [
               { text: item, colour: THEME.frontier },
-              { text: ' has a red parent: fix it', colour: MUTED },
+              { text: ' has a red parent: fix it', colour: THEME.muted },
             ];
           }
           if (kind === StructureKind.RedBlack && e.line === 20) {
             return [
               { text: 'The paths through ' },
               { text: item, colour: THEME.frontier },
-              { text: ' are one black node short', colour: MUTED },
+              { text: ' are one black node short', colour: THEME.muted },
             ];
           }
           return [

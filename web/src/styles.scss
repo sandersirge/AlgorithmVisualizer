@@ -1,23 +1,76 @@
 :root {
+  // The dark theme's colours until theme.ts sets the active theme's (applyCss); the names are the
+  // ones cssVariables() writes
   --bg: #181a20;
-  --panel: #1f222a;
+  --panel: #1b1d25;
   --panel-2: #272b36;
   --canvas: #20232b;
-  --border: #323848;
-  --text: #e1e4ee;
-  --muted: #969eb4;
+  --border: #3d4252;
+  --text: #e6e8f2;
+  --muted: #99a3ba;
+  --paragraph: #c7ccde;
   --accent: #78a3ff;
-  --accent-dim: #34406a;
+  --accent-dim: #4461a3;
+  --tab-selected: #455c94;
+  --frame: #2a2e39;
+  --button: #333b4d;
+  --button-hover: #343949;
+  --popup: #21242e;
+  --shell: #14161b;
+  --warning: #f5b861;
+  --danger: #9e3338;
+  --success: #73cc80;
+  --code-text: #ccd1e0;
+  --line-number: #9198ad;
+  --strong: #ffffff;
+  --on-accent: #0c0d10;
+  --gold: #f6c850;
   --compare: #f0c846;
   --swap: #eb5a50;
   --write: #f5963c;
+  --pivot: #be6eeb;
   --sorted: #5abe78;
+  --frontier: #3cafb9;
+  --compare-text: #f0c846;
+  --write-text: #f5963c;
+  --sorted-text: #5abe78;
+  --pivot-text: #be6eeb;
+  --frontier-text: #3cafb9;
+  --swap-text: #eb5a50;
+  --text-scale: 1;
   --mono: ui-monospace, 'Cascadia Code', 'JetBrains Mono', Consolas, monospace;
   color-scheme: dark;
 }
 
 * {
   box-sizing: border-box;
+}
+
+// Keyboard focus: a clear ring on everything that can be focused (the mouse does not show it)
+button,
+a,
+input,
+select,
+textarea,
+summary,
+[tabindex] {
+  &:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+}
+
+// Text for screen readers only
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
 }
 
 html,
@@ -27,7 +80,7 @@ body {
   background: var(--bg);
   color: var(--text);
   font:
-    14px/1.45 system-ui,
+    calc(14px * var(--text-scale, 1)) / 1.45 system-ui,
     -apple-system,
     'Segoe UI',
     Roboto,
@@ -37,7 +90,7 @@ body {
 button {
   font: inherit;
   color: var(--text);
-  background: var(--panel-2);
+  background: var(--button);
   border: 1px solid var(--border);
   border-radius: 6px;
   padding: 5px 10px;
@@ -47,7 +100,7 @@ button {
     transform 0.1s;
 
   &:hover:not(:disabled) {
-    background: #333949;
+    background: var(--button-hover);
   }
 
   &:active:not(:disabled) {
@@ -120,7 +173,7 @@ input[type='radio'] {
 
   h2 {
     margin: 16px 0 4px;
-    font-size: 20px;
+    font-size: calc(20px * var(--text-scale, 1));
   }
 }
 
@@ -137,7 +190,7 @@ input[type='radio'] {
     background: var(--panel-2);
     border: 1px solid var(--border);
     border-radius: 10px;
-    font-size: 17px;
+    font-size: calc(17px * var(--text-scale, 1));
     min-height: 42px;
     max-width: calc(100% - 24px);
     text-align: center;
@@ -153,15 +206,15 @@ input[type='radio'] {
 
 .chip {
   display: inline-block;
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale, 1));
   padding: 2px 8px;
   border-radius: 10px;
   background: var(--accent-dim);
-  color: #c8d6ff;
+  color: var(--text);
 }
 
 .description {
-  color: #c9cdd8;
+  color: var(--paragraph);
 }
 
 .step-card {
@@ -209,17 +262,17 @@ input[type='radio'] {
 .hint,
 .note {
   color: var(--muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale, 1));
   margin: 8px 0 4px;
 }
 
 .note {
-  color: #8cc8ff;
+  color: var(--accent);
 }
 
 .warning {
-  color: var(--write);
-  font-size: 13px;
+  color: var(--warning);
+  font-size: calc(13px * var(--text-scale, 1));
 }
 
 .legend {
@@ -229,14 +282,23 @@ input[type='radio'] {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 4px 10px;
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale, 1));
 
+  // Swatches (app-swatch): squares, or a line for edges
   i {
     display: inline-block;
-    width: 10px;
-    height: 10px;
+    width: calc(12px * var(--text-scale, 1));
+    height: calc(12px * var(--text-scale, 1));
     border-radius: 3px;
     margin-right: 6px;
+    vertical-align: -1px;
+
+    &.edge {
+      height: 0;
+      width: calc(16px * var(--text-scale, 1));
+      border-radius: 0;
+      vertical-align: middle;
+    }
   }
 }
 
@@ -245,11 +307,11 @@ input[type='radio'] {
   grid-template-columns: auto 1fr;
   gap: 3px 10px;
   margin: 0;
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale, 1));
 
   dt {
     font-family: var(--mono);
-    font-size: 12px;
+    font-size: calc(12px * var(--text-scale, 1));
     background: var(--panel-2);
     border: 1px solid var(--border);
     border-radius: 4px;
@@ -287,7 +349,7 @@ input[type='radio'] {
 .stage .status {
   min-height: 18px;
   margin: -6px 16px 4px;
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale, 1));
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
@@ -298,11 +360,11 @@ input[type='radio'] {
 
 .tools button {
   padding: 5px 4px;
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale, 1));
 }
 
 button.danger {
-  color: #ffb4b4;
+  background: var(--danger);
 }
 
 .selection {
@@ -326,7 +388,7 @@ button.danger {
 .matrix {
   border-collapse: collapse;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale, 1));
   font-variant-numeric: tabular-nums;
 
   th,
@@ -341,7 +403,7 @@ button.danger {
     font-weight: 500;
 
     &.k {
-      color: var(--compare);
+      color: var(--compare-text);
     }
   }
 
@@ -351,27 +413,27 @@ button.danger {
     transition: background 0.4s;
 
     &.k {
-      background: rgba(240, 200, 70, 0.07);
+      background: color-mix(in srgb, var(--compare) 10%, transparent);
     }
     &.inf {
-      color: #5a6278;
+      color: var(--muted);
     }
     &.changed {
-      background: rgba(245, 150, 60, 0.45);
+      background: color-mix(in srgb, var(--write) 45%, transparent);
       animation: flash 0.5s ease-out;
     }
     &.query {
       outline: 2px solid var(--compare);
     }
     &:hover {
-      background: rgba(120, 163, 255, 0.2);
+      background: color-mix(in srgb, var(--accent) 20%, transparent);
     }
   }
 }
 
 @keyframes flash {
   from {
-    background: rgba(255, 220, 120, 0.9);
+    background: color-mix(in srgb, var(--compare) 90%, transparent);
     transform: scale(1.25);
   }
 }
@@ -389,7 +451,7 @@ button.danger {
 
   button {
     padding: 6px 4px;
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale, 1));
   }
 }
 
@@ -397,7 +459,7 @@ button.danger {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 2px 8px;
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--text-scale, 1));
 
   label {
     display: flex;
@@ -412,7 +474,7 @@ button.danger {
 .standings {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale, 1));
   font-variant-numeric: tabular-nums;
 
   th {
@@ -434,12 +496,12 @@ button.danger {
   }
 
   .gold {
-    color: #f6c850;
+    color: var(--gold);
     font-weight: 600;
   }
 
   .limit {
-    color: var(--warning, #f0b45a);
+    color: var(--warning);
   }
 }
 
@@ -450,7 +512,7 @@ button.danger {
   padding: 10px 14px;
   background: var(--panel);
   border-top: 1px solid var(--border);
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale, 1));
   color: var(--muted);
 
   progress {

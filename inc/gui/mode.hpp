@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/scenario.hpp"
 #include "core/settings.hpp"
 #include "gui/caption.hpp"
 
@@ -8,8 +9,10 @@
 #include <SFML/Window/Event.hpp>
 
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 // One tab of the app (sorting, grid pathfinding, graph algorithms). The app owns the window and the
 // panel layout; a mode fills the panels with ImGui widgets and draws its drawing area with SFML.
@@ -50,6 +53,14 @@ public:
 	// Generates the input from a preset (graph presets, grid mazes) by index (used by --screenshot)
 	virtual bool selectPreset(int /*index*/) { return false; }
 	virtual void mouseEvent(const sf::Event& /*event*/, sf::Vector2f /*mouse*/, sf::FloatRect /*area*/) {}
+	// The tab's input as a scenario (core/scenario.hpp) for "Save scenario" and "Copy code"; nullopt when
+	// the tab has none
+	virtual std::optional<Scenario> scenario() const { return std::nullopt; }
+	// Loads a scenario of this tab: its input (one undo step where the tab has undo), algorithm and step.
+	// Returns an error (then nothing changed), or "" and adds notes (an unknown algorithm was kept, ...).
+	virtual std::string loadScenario(const Scenario& /*scenario*/, std::vector<std::string>& /*notes*/) {
+		return "This tab has no scenarios.";
+	}
 	// Settings kept between runs; each mode uses keys with its own prefix ("sort.", "grid.", ...)
 	virtual void saveSettings(Settings& /*settings*/) const {}
 	virtual void loadSettings(const Settings& /*settings*/) {}

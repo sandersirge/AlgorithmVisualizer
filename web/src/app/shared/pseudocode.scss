@@ -5,7 +5,7 @@ ol {
   background: var(--panel-2);
   border-radius: 6px;
   font-family: var(--mono);
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale, 1));
 }
 
 li {
@@ -19,17 +19,17 @@ li {
     border-color 0.15s;
 
   &:hover {
-    background: rgba(255, 255, 255, 0.04);
+    background: color-mix(in srgb, var(--text) 6%, transparent);
   }
 
   &.current {
-    background: rgba(120, 163, 255, 0.22);
+    background: color-mix(in srgb, var(--accent) 22%, transparent);
     border-left-color: var(--accent);
   }
 
   &.breakpoint .number {
-    color: #fff;
-    background: var(--swap);
+    color: var(--text);
+    background: var(--danger);
     border-radius: 50%;
   }
 }
@@ -39,7 +39,7 @@ li {
   height: 20px;
   line-height: 20px;
   text-align: center;
-  color: var(--muted);
+  color: var(--line-number);
 }
 
 code {
@@ -48,7 +48,7 @@ code {
 
 .hint {
   color: var(--muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale, 1));
   margin: 6px 0 0;
 }
 
@@ -59,7 +59,7 @@ code {
   margin-bottom: 6px;
 
   button {
-    font-size: 12px;
+    font-size: calc(12px * var(--text-scale, 1));
     padding: 2px 10px;
     border: none;
     border-radius: 4px;
@@ -68,15 +68,15 @@ code {
     cursor: pointer;
 
     &.on {
-      background: #455c94;
-      color: #fff;
+      background: var(--tab-selected);
+      color: var(--text);
     }
   }
 }
 
 // The Python code: scrolls inside the box when long, keeps the highlighted lines in view
 ol.python {
-  max-height: 480px;
+  max-height: min(480px, 70vh); // fits in the info panel, as the desktop app's box
   overflow-y: auto;
 
   li.plain {
@@ -84,21 +84,21 @@ ol.python {
   }
 
   code {
-    color: #ccd1e0;
+    color: var(--code-text);
     overflow-wrap: anywhere;
   }
 
   .keyword {
-    color: #be6eeb;
+    color: var(--pivot-text);
   }
   .builtin {
-    color: #3cafb9;
+    color: var(--frontier-text);
   }
   .string {
-    color: var(--sorted);
+    color: var(--sorted-text);
   }
   .number {
-    color: var(--write);
+    color: var(--write-text);
   }
   .comment {
     color: var(--muted);

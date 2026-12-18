@@ -1,5 +1,6 @@
 #include "gui/app.hpp"
 
+#include "core/scenario.hpp"
 #include "core/settings.hpp"
 #include "core/version.hpp"
 #include "gui/caption.hpp"
@@ -99,6 +100,10 @@ App::App() : window_(sf::VideoMode(scaledSize(DESIGN_SIZE, 1.f)), "Algorithm Vis
 	setWindowIcon(window_);
 	imguiReady_ = ImGui::SFML::Init(window_, false);
 	ImGui::GetIO().IniFilename = nullptr; // the layout is fixed; App keeps its own settings file
+	// Tab moves the keyboard focus through the panels' controls (arrows, Space and Enter then work on
+	// them); without a visible focus the keys stay the tabs' shortcuts (see run())
+	ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+	ImGui::GetIO().ConfigNavCaptureKeyboard = false;
 	applyScale(wantedScale());
 	if (scale::factor() > 1.f) {
 		window_.setSize(scaledSize(DESIGN_SIZE, scale::factor()));
@@ -155,7 +160,9 @@ void App::loadFonts() {
 		builder.BuildRanges(&ranges);
 	}
 	auto load = [&](const char* path, float size) -> ImFont* {
-		return path ? io.Fonts->AddFontFromFileTTF(path, scale::px(size), nullptr, ranges.Data) : nullptr;
+		return path ? io.Fonts->AddFontFromFileTTF(path, scale::px(size) * theme::textScale(), nullptr,
+		                                           ranges.Data)
+		            : nullptr;
 	};
 	ui::Fonts fonts;
 	ImFont* captionFont = nullptr;
@@ -167,7 +174,7 @@ void App::loadFonts() {
 		captionFont = load(regular, 25.f);
 	} else {
 		ImFontConfig config;
-		config.SizePixels = std::round(scale::px(15.f));
+		config.SizePixels = std::round(scale::px(15.f) * theme::textScale());
 		io.Fonts->AddFontDefault(&config);
 	}
 	if (!ImGui::SFML::UpdateFontTexture()) {
@@ -251,11 +258,25 @@ bool App::appKey(const sf::Event::KeyPressed& key) {
 
 namespace {
 
+// Keys that move or press ImGui's keyboard focus
+bool navigationKey(sf::Keyboard::Key code) {
+	using Key = sf::Keyboard::Key;
+	return code == Key::Space || code == Key::Enter || code == Key::Up || code == Key::Down ||
+	       code == Key::Left || code == Key::Right || code == Key::PageUp || code == Key::PageDown ||
+	       code == Key::Home || code == Key::End;
+}
+
 // A red button that closes the window
 bool exitButton(const char* label, float width) {
-	ImGui::PushStyleColor(ImGuiCol_Button, ImVec4{0.38f, 0.18f, 0.20f, 1.f});
-	ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4{0.62f, 0.24f, 0.27f, 1.f});
-	ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4{0.75f, 0.28f, 0.30f, 1.f});
+	ImVec4 panel = ImGui::GetStyle().Colors[ImGuiCol_WindowBg];
+	auto toward = [&](float t) {
+		return ImVec4{ui::DANGER.x + (panel.x - ui::DANGER.x) * t,
+		              ui::DANGER.y + (panel.y - ui::DANGER.y) * t,
+		              ui::DANGER.z + (panel.z - ui::DANGER.z) * t, 1.f};
+	};
+	ImGui::PushStyleColor(ImGuiCol_Button, toward(0.35f));
+	ImGui::PushStyleColor(ImGuiCol_ButtonHovered, toward(0.1f));
+	ImGui::PushStyleColor(ImGuiCol_ButtonActive, ui::DANGER);
 	bool clicked = ImGui::Button(label, ImVec2{width, 0.f});
 	ImGui::PopStyleColor(3);
 	ImGui::SetItemTooltip("Close the program  (Ctrl+Q)");
@@ -383,6 +404,7 @@ void App::rightPanel(float x, float height) {
 	ImGui::BeginChild("info", ImVec2{0.f, 0.f});
 	mode().info();
 	exportSection();
+	scenarioSection();
 	ImGui::Dummy(ImVec2{0.f, scale::px(8.f)});
 	ImGui::EndChild();
 	ImGui::SetCursorPos({ImGui::GetContentRegionMax().x - scale::px(22.f), corner.y});
@@ -429,6 +451,7 @@ void App::applySettings(const Settings& settings) {
 	if (scaleSetting_ > 0.f && scaleSetting_ < scale::MIN) {
 		scaleSetting_ = 0.f; // automatic
 	}
+	theme::loadSettings(settings);
 	applyScale(wantedScale());
 	sf::Vector2u desktop = sf::VideoMode::getDesktopMode().size;
 	sf::Vector2u size = window_.getSize();
@@ -462,6 +485,7 @@ void App::quit() {
 		settings.setBool("app.left_panel", leftOpen_);
 		settings.setBool("app.right_panel", rightOpen_);
 		settings.setDouble("app.ui_scale", scaleSetting_);
+		theme::saveSettings(settings);
 		for (const auto& m : modes_) {
 			m->saveSettings(settings);
 		}
@@ -529,6 +553,9 @@ void App::aboutDialog() {
 	}
 	ui::paragraph("The full licence texts are in the licenses folder of the downloads.");
 
+	ui::section("View");
+	ui::viewSettings();
+
 	ui::section("Interface size");
 	std::string automatic =
 	    std::format("Automatic ({:.0f}%)", scale::detect(window_.getNativeHandle()) * 100.f);
@@ -561,7 +588,8 @@ void App::aboutDialog() {
 	ImGui::EndPopup();
 }
 
-int App::run(const std::optional<Screenshot>& screenshot, const std::filesystem::path& settingsFile) {
+int App::run(const std::optional<Screenshot>& screenshot, const std::filesystem::path& settingsFile,
+             const std::string& scenario) {
 	if (!imguiReady_) {
 		return 1;
 	}
@@ -570,6 +598,10 @@ int App::run(const std::optional<Screenshot>& screenshot, const std::filesystem:
 		forcedTab_ = active_;
 		leftOpen_ = !screenshot->hideLeft;
 		rightOpen_ = !screenshot->hideRight;
+		// The scenario first: its tab and step, then the other options change what they name
+		if (!scenario.empty() && !openScenario(scenario, true, scenarioMessage_)) {
+			return 2;
+		}
 		if (screenshot->preset >= 0 && !mode().selectPreset(screenshot->preset)) {
 			return 2;
 		}
@@ -580,11 +612,14 @@ int App::run(const std::optional<Screenshot>& screenshot, const std::filesystem:
 			return 2;
 		}
 		for (const auto& [name, value] : screenshot->options) {
-			if (!mode().setOption(name, value)) {
+			// The look (theme, palette, patterns, text size) is the app's; other options the tab's
+			if (theme::isOption(name) ? !theme::setOption(name, value) : !mode().setOption(name, value)) {
 				return 2;
 			}
 		}
-		mode().seek(screenshot->step);
+		if (scenario.empty() || screenshot->step > 0) {
+			mode().seek(screenshot->step);
+		}
 		if (screenshot->output == Screenshot::Output::StepLog) {
 			std::string log = mode().stepLog(STEP_LOG_LIMIT);
 			if (log.empty()) {
@@ -595,7 +630,7 @@ int App::run(const std::optional<Screenshot>& screenshot, const std::filesystem:
 			return out.good() ? 0 : 1;
 		}
 		if (screenshot->output == Screenshot::Output::Gif) {
-			std::size_t first = screenshot->step;
+			std::size_t first = scenario.empty() || screenshot->step > 0 ? screenshot->step : mode().step();
 			std::size_t last = screenshot->lastStep;
 			if (last == 0) {
 				mode().seek(first + STEP_LOG_LIMIT); // the end of the run, or as far as that
@@ -623,18 +658,27 @@ int App::run(const std::optional<Screenshot>& screenshot, const std::filesystem:
 		settingsFile_ = settingsFile;
 		applySettings(Settings::load(settingsFile_));
 	}
+	if (!screenshot && !scenario.empty()) {
+		(void)openScenario(scenario, true, scenarioMessage_);
+	}
 	sf::Clock clock;
 	int frames = 0;
 	while (window_.isOpen()) {
 		while (const std::optional event = window_.pollEvent()) {
-			ImGui::SFML::ProcessEvent(window_, *event);
 			const ImGuiIO& io = ImGui::GetIO();
+			// Keyboard navigation of the panels starts with Tab. Until then (and after a mouse click hides
+			// the focus frame again) the keys ImGui would navigate with stay the tab's shortcuts only.
+			const auto* key = event->getIf<sf::Event::KeyPressed>();
+			bool withheld = key && !io.NavVisible && !io.WantCaptureKeyboard && navigationKey(key->code);
+			if (!withheld) {
+				ImGui::SFML::ProcessEvent(window_, *event);
+			}
 			if (event->is<sf::Event::Closed>()) {
 				quit();
 			} else if (const auto* resized = event->getIf<sf::Event::Resized>()) {
 				window_.setView(sf::View(sf::FloatRect({0.f, 0.f}, sf::Vector2f(resized->size))));
-			} else if (const auto* key = event->getIf<sf::Event::KeyPressed>()) {
-				if (!io.WantCaptureKeyboard && !appKey(*key)) {
+			} else if (key) {
+				if (!io.WantCaptureKeyboard && !appKey(*key) && !io.NavVisible) {
 					mode().keyPressed(*key);
 				}
 			} else if (!io.WantCaptureMouse || event->is<sf::Event::MouseButtonReleased>() ||
@@ -650,7 +694,7 @@ int App::run(const std::optional<Screenshot>& screenshot, const std::filesystem:
 
 		// A new interface size (setting, Ctrl+/-, or the window moved to a screen with another DPI):
 		// fonts and styles are rebuilt between frames
-		if (float wanted = wantedScale(); std::abs(wanted - scale::factor()) > 0.01f) {
+		if (float wanted = wantedScale(); std::abs(wanted - scale::factor()) > 0.01f || theme::takeChange()) {
 			applyScale(wanted);
 		}
 
@@ -747,9 +791,10 @@ std::vector<std::uint8_t> App::capture(sf::IntRect rect) {
 	return rgba;
 }
 
-std::filesystem::path App::exportFile(std::string_view extension) {
+std::filesystem::path App::exportFile(std::string_view extension, std::string_view what) {
 	auto now = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
-	std::string name = std::format("algoviz-{}-{:%Y%m%d-%H%M%S}", mode().exportName(), now);
+	std::string name =
+	    std::format("algoviz-{}-{:%Y%m%d-%H%M%S}", what.empty() ? mode().exportName() : what, now);
 	std::filesystem::path folder = defaultExportFolder();
 	std::error_code error;
 	std::filesystem::create_directories(folder, error);
@@ -845,7 +890,7 @@ void App::exportSection() {
 	ImGui::SetItemTooltip("Every step of the run in words, as a text file");
 	ImGui::SameLine();
 	if (recording_) {
-		ImGui::PushStyleColor(ImGuiCol_Button, ImVec4{0.62f, 0.2f, 0.22f, 1.f});
+		ImGui::PushStyleColor(ImGuiCol_Button, ui::DANGER);
 		std::string label = std::format("Stop: {} frames###record", recording_->gif->frames());
 		if (ImGui::Button(label.c_str(), {half, 0.f})) {
 			stopRecording();
@@ -864,5 +909,116 @@ void App::exportSection() {
 		ImGui::PopStyleColor();
 	} else {
 		ImGui::TextDisabled("Saved in %s", displayPath(defaultExportFolder()).c_str());
+	}
+}
+
+namespace {
+
+// A text field that edits a std::string (multi-line when size is given)
+bool stringField(const char* label, const char* hint, std::string& text, std::optional<ImVec2> size = {}) {
+	auto resize = [](ImGuiInputTextCallbackData* data) {
+		if (data->EventFlag == ImGuiInputTextFlags_CallbackResize) {
+			auto* string = static_cast<std::string*>(data->UserData);
+			string->resize(static_cast<std::size_t>(data->BufTextLen));
+			data->Buf = string->data();
+		}
+		return 0;
+	};
+	if (size) {
+		return ImGui::InputTextMultiline(label, text.data(), text.capacity() + 1, *size,
+		                                 ImGuiInputTextFlags_CallbackResize, resize, &text);
+	}
+	return ImGui::InputTextWithHint(label, hint, text.data(), text.capacity() + 1,
+	                                ImGuiInputTextFlags_CallbackResize | ImGuiInputTextFlags_EnterReturnsTrue,
+	                                resize, &text);
+}
+
+} // namespace
+
+void App::saveScenario() {
+	std::optional<Scenario> scenario = mode().scenario();
+	if (!scenario) {
+		scenarioMessage_ = "This tab has no scenario to save.";
+		return;
+	}
+	std::filesystem::path file = exportFile("json", scenarioTabId(scenario->tab()));
+	std::ofstream out(file, std::ios::binary);
+	out << scenarioJson(*scenario);
+	scenarioMessage_ = out.good() ? std::format("Saved the scenario to {}", displayPath(file))
+	                              : std::format("Could not write {}", displayPath(file));
+}
+
+void App::copyScenarioCode() {
+	std::optional<Scenario> scenario = mode().scenario();
+	if (!scenario) {
+		scenarioMessage_ = "This tab has no scenario to copy.";
+		return;
+	}
+	std::string code = scenarioCode(*scenario);
+	ImGui::SetClipboardText(code.c_str());
+	scenarioMessage_ = std::format("Copied the code ({} characters): paste it in Load here or in the web "
+	                               "app's link (?scenario=...)",
+	                               code.size());
+}
+
+bool App::openScenario(std::string_view source, bool switchTab, std::string& message) {
+	ScenarioRead read = loadScenario(source);
+	if (!read.scenario) {
+		message = read.error;
+		return false;
+	}
+	const Scenario& scenario = *read.scenario;
+	auto tab = static_cast<int>(scenario.tab()); // the tabs are in the order of ScenarioTab
+	if (tab != active_) {
+		if (!switchTab) {
+			message = std::format("This is a {0} scenario: open the {0} tab to load it.",
+			                      scenarioTabName(scenario.tab()));
+			return false;
+		}
+		active_ = tab;
+		forcedTab_ = tab;
+	}
+	if (std::string error = mode().loadScenario(scenario, read.notes); !error.empty()) {
+		message = error;
+		return false;
+	}
+	message = std::format("Loaded the {} scenario.", scenarioTabName(scenario.tab()));
+	for (const std::string& note : read.notes) {
+		message += " " + note;
+	}
+	return true;
+}
+
+void App::scenarioSection() {
+	ui::section("Scenario");
+	float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2.f;
+	if (ImGui::Button("Save scenario", {half, 0.f})) {
+		saveScenario();
+	}
+	ImGui::SetItemTooltip("The tab's input, algorithm and step as a JSON file in the export folder");
+	ImGui::SameLine();
+	if (ImGui::Button("Copy code", {half, 0.f})) {
+		copyScenarioCode();
+	}
+	ImGui::SetItemTooltip("The same as a short code (the web app opens it in a link)");
+	float load = ImGui::CalcTextSize("Load").x + ImGui::GetStyle().FramePadding.x * 2.f;
+	ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - load - ImGui::GetStyle().ItemSpacing.x);
+	bool entered = stringField("##scenario", "file, code or link", scenarioSource_);
+	ImGui::SameLine();
+	if ((ImGui::Button("Load") || entered) && !scenarioSource_.empty()) {
+		(void)openScenario(scenarioSource_, false, scenarioMessage_);
+	}
+	ImGui::SetItemTooltip("Loads a scenario file (its path), a code or a web app link into this tab");
+	if (ImGui::TreeNode("Paste JSON")) {
+		stringField("##scenario_json", "", scenarioJson_, ImVec2{-1.f, scale::px(110.f)});
+		if (ImGui::Button("Load JSON") && !scenarioJson_.empty()) {
+			(void)openScenario(scenarioJson_, false, scenarioMessage_);
+		}
+		ImGui::TreePop();
+	}
+	if (!scenarioMessage_.empty()) {
+		ImGui::PushStyleColor(ImGuiCol_Text, ui::MUTED);
+		ImGui::TextWrapped("%s", scenarioMessage_.c_str());
+		ImGui::PopStyleColor();
 	}
 }

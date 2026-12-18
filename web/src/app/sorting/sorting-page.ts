@@ -13,11 +13,13 @@ import { Event, EventType, Operand } from '../core/event';
 import { ALL_DISTRIBUTIONS, Distribution, Rng, distributionName, makeData } from '../core/random';
 import { SortState, SortTracer, initialSortState, sortStateOps } from '../core/sort-state';
 import { SORT_ALGORITHMS, SortAlgorithm, findSort } from '../core/sorts';
+import { Scenario, scenarioCode } from '../core/scenario';
 import { ExportPanel } from '../shared/export-panel';
 import { PlaybackBar } from '../shared/playback-bar';
 import { Caption, RunController, follow } from '../shared/run-controller';
 import { CallStack, CaptionView, Pseudocode, Quiz, Section, Stats } from '../shared/run-panels';
 import { DrawFn, StageCanvas } from '../shared/stage-canvas';
+import { ScenarioLoader, ScenarioPanel, scenarioFromAddress } from '../shared/scenario-panel';
 import { THEME } from '../shared/theme';
 import { RaceBar } from '../shared/race-bar';
 import { Settings, shareLink, startSettings, urlOptions } from '../shared/settings';
@@ -26,6 +28,7 @@ import { BenchmarkModel, LIMIT_TEXT, MAX_SIZES } from './benchmark-model';
 import { MAX_RACERS, SortRaceModel } from './sort-race-model';
 import { SOUND, SortSound } from './sound';
 import { ALL_METRICS, metricName } from '../core/benchmark';
+import { Swatch } from '../shared/swatch';
 
 export type SortView = 'animation' | 'race' | 'benchmark';
 
@@ -35,6 +38,7 @@ const MAX_CUSTOM_VALUE = 999;
   selector: 'app-sorting-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    Swatch,
     PlaybackBar,
     CaptionView,
     Section,
@@ -44,6 +48,7 @@ const MAX_CUSTOM_VALUE = 999;
     Quiz,
     StageCanvas,
     ExportPanel,
+    ScenarioPanel,
     RaceBar,
   ],
   templateUrl: './sorting-page.html',
@@ -71,6 +76,8 @@ export class SortingPage implements OnInit, OnDestroy {
   protected readonly showNumbers = signal(true);
   protected readonly hoveredFrame = signal(-1);
   protected readonly view = signal<SortView>('animation');
+  /** What loading ?scenario= said */
+  protected readonly scenarioNotice = signal('');
   protected readonly stage = viewChild<StageCanvas>('stage');
   protected readonly raceStage = viewChild<StageCanvas>('raceStage');
   protected readonly benchStage = viewChild<StageCanvas>('benchStage');
@@ -183,6 +190,8 @@ export class SortingPage implements OnInit, OnDestroy {
       if (view === 'race') this.raceModel.ctrl.seek(step);
       else if (view === 'animation') this.ctrl.seek(step);
     }
+    // ?scenario=CODE: its numbers, algorithm and step (the animation view)
+    this.scenarioNotice.set(scenarioFromAddress('sorting', this.loadScenario));
   }
 
   // Settings (the same keys as the desktop app) and the address options ----------------------------
@@ -273,10 +282,38 @@ export class SortingPage implements OnInit, OnDestroy {
     } else if (this.view() === 'race') {
       options['race.algorithms'] = this.raceModel.chosen().join(',');
       if (this.raceModel.race.tick > 0) options['step'] = this.raceModel.race.tick;
-    } else if (this.view() === 'animation' && this.ctrl.player.cursor > 0) {
-      options['step'] = this.ctrl.player.cursor;
+    } else if (this.view() === 'animation') {
+      if (this.ctrl.player.cursor > 0) options['step'] = this.ctrl.player.cursor;
+      options['scenario'] = scenarioCode(this.scenario()!);
     }
     return shareLink('sorting', options);
+  };
+
+  /** The animation's input (the step: in the animation view only), as the desktop app saves it */
+  protected scenario = (): Scenario | null => ({
+    algorithm: this.algorithm().id,
+    step: this.view() === 'animation' ? this.ctrl.player.cursor : 0,
+    input: { tab: 'sorting', values: [...this.input], showNumbers: this.showNumbers() },
+  });
+
+  /** The values become typed numbers; the animation view opens (as in the desktop app) */
+  protected loadScenario: ScenarioLoader = (scenario, notes) => {
+    const input = scenario.input;
+    if (input.tab !== 'sorting') return 'Not a sorting scenario.';
+    const algorithm = findSort(scenario.algorithm);
+    if (algorithm) this.algorithm.set(algorithm);
+    else if (scenario.algorithm)
+      notes.push(`Unknown algorithm "${scenario.algorithm}": kept ${this.algorithm().name}.`);
+    this.setView('animation');
+    const max = this.algorithm().maxSize ?? 300;
+    if (input.values.length > max)
+      notes.push(`${this.algorithm().name} uses the first ${max} numbers.`);
+    this.custom.set(input.values.slice(0, max));
+    this.customError.set('');
+    this.showNumbers.set(input.showNumbers);
+    this.regenerate();
+    this.ctrl.seek(scenario.step);
+    return '';
   };
 
   ngOnDestroy(): void {

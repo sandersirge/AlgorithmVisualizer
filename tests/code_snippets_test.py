@@ -1,6 +1,6 @@
 """Runs the Python snippets of the code view (code/*.py) on small inputs and checks the results
 against simple reference implementations: sorts sort, searches find paths of the right cost,
-spanning trees have the right weight, mazes are perfect, ...
+spanning trees have the right weight, mazes are perfect, data structures keep their invariants, ...
 
     python3 tests/code_snippets_test.py [code directory]
 
@@ -681,10 +681,197 @@ def test_mazes():
           'random weights: hills of weights 1..9')
 
 
+# ---- Data structures ---------------------------------------------------------------------------
+
+def key_lists(rng):
+    """Random keys, sorted keys (a long path for the plain tree), duplicates"""
+    for trial in range(60):
+        n = rng.randint(0, 40)
+        keys = [rng.randint(1, 99) for _ in range(n)]
+        if trial % 6 == 1:
+            keys.sort()
+        if trial % 6 == 2:
+            keys.sort(reverse=True)
+        yield keys
+
+
+def operation_list(rng, keys):
+    """Inserts, finds and deletes of present and missing keys, mixed"""
+    ops = [('insert', k) for k in keys]
+    ops += [('find', rng.randint(1, 99)) for _ in range(5)]
+    ops += [('delete', k) for k in rng.sample(keys, len(keys) // 2)] if keys else []
+    ops += [('delete', rng.randint(1, 99)) for _ in range(3)]
+    rng.shuffle(ops)
+    return ops
+
+
+def tree_nodes(root):
+    """The nodes in order, checking the parent links and the search order on the way"""
+    out = []
+
+    def walk(x, parent, low, high):
+        if x is None:
+            return True
+        ok = x.parent is parent and (low is None or x.key > low) and (high is None or x.key < high)
+        ok = walk(x.left, x, low, x.key) and ok
+        out.append(x)
+        return walk(x.right, x, x.key, high) and ok
+
+    return out, walk(root, None, None, None)
+
+
+def test_heap(rng):
+    heap = entry('binary_heap')
+    for keys in key_lists(rng):
+        h = heap()
+        half = len(keys) // 2
+        h.build(keys[:half])
+        reference = sorted(keys[:half])
+        for k in keys[half:]:
+            h.insert(k)
+            reference.append(k)
+            if rng.random() < 0.3:
+                reference.sort()
+                check(h.extract_min() == reference.pop(0), 'binary_heap: extract-min returns the smallest')
+        a = h.a
+        check(all(a[(i - 1) // 2] <= a[i] for i in range(1, len(a))), f'binary_heap: heap order {a}')
+        check(sorted(a) == sorted(reference), 'binary_heap: the keys')
+        out = [h.extract_min() for _ in range(len(a))]
+        check(out == sorted(reference) and h.extract_min() is None, 'binary_heap: drains in order')
+
+
+def black_height(x, where):
+    """The red-black rules below x; the number of black nodes on each path down"""
+    if x is None:
+        return 1
+    if x.red:
+        check(not (x.left and x.left.red) and not (x.right and x.right.red), where + ': no red-red')
+    left, right = black_height(x.left, where), black_height(x.right, where)
+    check(left == right, where + ': equal black heights')
+    return left + (0 if x.red else 1)
+
+
+def test_trees(rng):
+    for name, class_name in (('bst', 'SearchTree'), ('avl', 'AVLTree'), ('red_black', 'RedBlackTree')):
+        tree_class = load(name)[class_name]
+        for keys in key_lists(rng):
+            tree, reference = tree_class(), set()
+            for op, k in operation_list(rng, keys):
+                where = f'{name} {op} {k}'
+                if op == 'insert':
+                    tree.insert(k)
+                    reference.add(k)
+                elif op == 'delete':
+                    tree.delete(k)
+                    reference.discard(k)
+                else:
+                    found = tree.find(k)
+                    check((found is not None) == (k in reference) and (found is None or found.key == k),
+                          where + ': finds it')
+                nodes, ordered = tree_nodes(tree.root)
+                check(ordered, where + ': search order and parent links')
+                check([x.key for x in nodes] == sorted(reference), where + ': the keys')
+                if name == 'avl':
+                    def height(x):
+                        if x is None:
+                            return 0
+                        hl, hr = height(x.left), height(x.right)
+                        check(abs(hl - hr) <= 1, where + f': balanced at {x.key}')
+                        check(x.height == 1 + max(hl, hr), where + f': height of {x.key}')
+                        return 1 + max(hl, hr)
+
+                    height(tree.root)
+                if name == 'red_black':
+                    check(tree.root is None or not tree.root.red, where + ': the root is black')
+                    black_height(tree.root, where)
+
+
+def test_hash_tables(rng):
+    chaining = load('hash_chaining')['ChainedHashTable']
+    probing = load('hash_probing')['ProbingHashTable']
+    for keys in key_lists(rng):
+        for name, table_class in (('hash_chaining', chaining), ('hash_probing', probing)):
+            table, reference = table_class(), set()
+            for op, k in operation_list(rng, keys):
+                where = f'{name} {op} {k}'
+                if op == 'insert':
+                    table.insert(k)
+                    reference.add(k)
+                elif op == 'delete':
+                    table.delete(k)
+                    reference.discard(k)
+                else:
+                    check((table.find(k) is not None) == (k in reference), where + ': finds it')
+                if name == 'hash_chaining':
+                    m = len(table.buckets)
+                    stored = []
+                    for b, x in enumerate(table.buckets):
+                        while x is not None:
+                            check(x.key % m == b, where + f': {x.key} in its bucket')
+                            stored.append(x.key)
+                            x = x.next
+                    check(table.n == len(stored) and table.n <= m, where + ': the count and load factor')
+                else:
+                    m = len(table.slots)
+                    stored = [s for s in table.slots if isinstance(s, int)]
+                    used = sum(s is not None for s in table.slots)
+                    check(used * 10 <= 7 * m, where + ': at most 70% used')
+                    # every key is reachable: no empty slot between its home slot and it
+                    for i, s in enumerate(table.slots):
+                        if isinstance(s, int):
+                            j = s % m
+                            while j != i and table.slots[j] is not None:
+                                j = (j + 1) % m
+                            check(j == i, where + f': {s} is reachable')
+                check(sorted(stored) == sorted(reference), where + ': the keys are the set')
+    # the sizes the app uses: 5 buckets and 7 slots at first, 2m + 1 when full
+    t = chaining()
+    for k in range(6):
+        t.insert(k)
+    check(len(t.buckets) == 11, 'hash_chaining: 6 keys in 5 buckets rehash into 11')
+    t = probing()
+    for k in range(5):
+        t.insert(k * 7)
+    check(len(t.slots) == 15, 'hash_probing: 5 keys in 7 slots rehash into 15')
+
+
+def test_union_find(rng):
+    union_find = entry('union_find')
+    for trial in range(80):
+        n = rng.randint(1, 32)
+        sets = union_find(n)
+        reference = [{i} for i in range(n)]
+        for _ in range(rng.randint(0, 2 * n)):
+            a, b = rng.randrange(n), rng.randrange(n)
+            sa = next(s for s in reference if a in s)
+            sb = next(s for s in reference if b in s)
+            merged = sets.union(a, b)
+            check(merged == (sa is not sb), f'union_find: union {a} {b} merges two sets or none')
+            if sa is not sb:
+                reference.remove(sb)
+                sa |= sb
+        groups = {}
+        for i in range(n):
+            groups.setdefault(sets.find(i), set()).add(i)
+        check(sorted(map(sorted, groups.values())) == sorted(map(sorted, reference)),
+              f'union_find: the sets of trial {trial}')
+        check(all(sets.parent[i] == sets.find(i) for i in range(n)), 'union_find: paths are compressed')
+        for r in groups:
+            check(sets.rank[r] <= len(groups[r]).bit_length() - 1, 'union_find: rank at most log2 of the size')
+
+
+def test_structures():
+    rng = random.Random(11)
+    test_heap(rng)
+    test_trees(rng)
+    test_hash_tables(rng)
+    test_union_find(rng)
+
+
 if __name__ == '__main__':
     sys.setrecursionlimit(10000)
     for test in (test_sorts, test_path_searches, test_grid_searches, test_incremental, test_graph_algorithms,
-                 test_mazes):
+                 test_mazes, test_structures):
         test()
     print(f'code_snippets_test: {checks - len(failures)} / {checks} checks passed')
     sys.exit(1 if failures else 0)

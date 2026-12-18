@@ -8,7 +8,7 @@
 .score {
   margin-left: auto;
   color: var(--muted);
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale, 1));
 }
 
 .question {
@@ -35,7 +35,7 @@
   }
 
   &.wrong {
-    background: #8c3338;
+    background: var(--danger);
     animation: shake 0.35s;
   }
 }
@@ -46,12 +46,12 @@
 
 .retry {
   color: var(--write);
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale, 1));
 }
 
 .hint {
   color: var(--muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale, 1));
 }
 
 @keyframes appear {

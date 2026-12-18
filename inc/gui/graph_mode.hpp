@@ -34,6 +34,10 @@ public:
 	bool selectPreset(int index) override;
 	void saveSettings(Settings& settings) const override;
 	void loadSettings(const Settings& settings) override;
+	std::optional<Scenario> scenario() const override;
+	// The graph replaces the edited one (an undo step); an algorithm that needs a directed or an
+	// undirected graph switches Directed (with a note), as choosing it does
+	std::string loadScenario(const Scenario& scenario, std::vector<std::string>& notes) override;
 
 private:
 	// One entry of the algorithm list: a path search or a graph algorithm

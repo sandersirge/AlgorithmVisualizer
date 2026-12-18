@@ -1,6 +1,6 @@
 /**
- * The code view: a short Python implementation of every algorithm, shown next to the pseudocode with
- * the lines of the current pseudocode line highlighted (as the desktop app's core/code.hpp). The
+ * The code view: a short Python implementation of every algorithm and data structure, shown next to
+ * the pseudocode with the lines of the current pseudocode line highlighted (as core/code.hpp). The
  * snippets are the files code/<id>.py, copied into code-snippets.ts by `npm run code`. A line that
  * carries out pseudocode line k ends with the marker "# @k" (several: "# @2,3"); the markers are not
  * shown. A first line "# also: id id ..." names more algorithms that show the same snippet.

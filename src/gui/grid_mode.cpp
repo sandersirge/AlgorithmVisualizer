@@ -3,6 +3,7 @@
 #include "core/random.hpp"
 #include "graph_mode_shared.hpp"
 #include "gui/motion.hpp"
+#include "gui/patterns.hpp"
 #include "gui/playback.hpp"
 #include "gui/scale.hpp"
 #include "gui/theme.hpp"
@@ -27,6 +28,27 @@ using motion::mix;
 // How long a cell takes to change colour, and a ripple to spread (seconds, at slow speeds)
 constexpr double CELL_FADE = 0.26;
 constexpr double RIPPLE = 0.52;
+
+// The colour of a mark (for its pattern, see theme::patternOf)
+sf::Color markColour(NodeMark mark) {
+	switch (mark) {
+	case NodeMark::Frontier:
+		return theme::FRONTIER;
+	case NodeMark::Visited:
+		return theme::VISITED;
+	case NodeMark::FrontierB:
+		return theme::FRONTIER_B;
+	case NodeMark::VisitedB:
+		return theme::VISITED_B;
+	case NodeMark::Scanned:
+		return theme::SCANNED;
+	case NodeMark::Path:
+		return theme::PATH;
+	case NodeMark::Unseen:
+		break;
+	}
+	return sf::Color::Transparent;
+}
 
 // The colour of a cell with a mark: walls, weights mixed into the ground, the mark on top
 sf::Color cellColor(const Grid& grid, int cell, NodeMark mark) {
@@ -112,6 +134,37 @@ bool GridMode::selectAlgorithm(std::string_view id) {
 	return true;
 }
 
+std::optional<Scenario> GridMode::scenario() const {
+	std::size_t step = building_ || view_ == View::Race ? 0 : player_.cursor();
+	return Scenario{std::string(algorithm().id), step, GridInput{grid_, heuristic_, weightTenths_}};
+}
+
+std::string GridMode::loadScenario(const Scenario& scenario, std::vector<std::string>& notes) {
+	const auto* input = std::get_if<GridInput>(&scenario.input);
+	if (!input) {
+		return "Not a grid scenario.";
+	}
+	if (const PathAlgorithm* found = findGridAlgorithm(scenario.algorithm)) {
+		algorithmIndex_ = static_cast<int>(found - gridAlgorithms().data());
+	} else if (!scenario.algorithm.empty()) {
+		notes.push_back(
+		    std::format("Unknown algorithm \"{}\": kept {}.", scenario.algorithm, algorithm().name));
+	}
+	heuristic_ = input->heuristic;
+	weightTenths_ = input->weightTenths;
+	// The edits before it and the loaded grid are separate undo steps
+	drag_ = Drag::None;
+	commitEdits(true);
+	grid_ = input->grid;
+	columns_ = grid_.width();
+	rows_ = grid_.height();
+	commitEdits(true);
+	view_ = View::Animation;
+	restartRun();
+	seek(scenario.step);
+	return {};
+}
+
 bool GridMode::selectPreset(int index) {
 	if (index < 0 || index >= static_cast<int>(std::size(ALL_MAZES))) {
 		return false;
@@ -147,8 +200,9 @@ void GridMode::loadSettings(const Settings& settings) {
 	heuristic_ = Heuristic::Default;
 	heuristicFromId(settings.getString("grid.heuristic", "default"), heuristic_);
 	weightTenths_ = 5 * static_cast<int>(std::lround(2.0 * settings.getDouble("grid.weight", 2.0, 1.0, 5.0)));
-	columns_ = static_cast<int>(settings.getInt("grid.columns", columns_, 5, 101));
-	rows_ = static_cast<int>(settings.getInt("grid.rows", rows_, 5, 61));
+	columns_ =
+	    static_cast<int>(settings.getInt("grid.columns", columns_, MIN_SCENARIO_GRID, MAX_SCENARIO_WIDTH));
+	rows_ = static_cast<int>(settings.getInt("grid.rows", rows_, MIN_SCENARIO_GRID, MAX_SCENARIO_HEIGHT));
 	mazeIndex_ = static_cast<int>(
 	    settings.getInt("grid.maze", mazeIndex_, 0, static_cast<long long>(std::size(ALL_MAZES)) - 1));
 	seed_ = static_cast<int>(settings.getInt("grid.seed", seed_, 1, 999'999));
@@ -628,9 +682,9 @@ void GridMode::controls() {
 
 	ui::section("Grid");
 	ImGui::SetNextItemWidth(-scale::px(90.f));
-	bool resized = ImGui::SliderInt("Columns", &columns_, 5, 101, "%d", ImGuiSliderFlags_AlwaysClamp);
+	bool resized = ImGui::SliderInt("Columns", &columns_, 5, 120, "%d", ImGuiSliderFlags_AlwaysClamp);
 	ImGui::SetNextItemWidth(-scale::px(90.f));
-	resized |= ImGui::SliderInt("Rows", &rows_, 5, 61, "%d", ImGuiSliderFlags_AlwaysClamp);
+	resized |= ImGui::SliderInt("Rows", &rows_, 5, 80, "%d", ImGuiSliderFlags_AlwaysClamp);
 	if (resized) {
 		resizeGrid();
 	}
@@ -825,7 +879,7 @@ long long GridMode::pathCost() const {
 }
 
 Caption GridMode::captionFor(const Event* event) const {
-	const sf::Color muted{150, 158, 180};
+	const sf::Color muted = theme::MUTED;
 	if (building_) {
 		return buildCaption(event);
 	}
@@ -931,7 +985,7 @@ Caption GridMode::captionFor(const Event* event) const {
 			return {{event->line == 0 ? "The agent starts at " : "The agent moves to "},
 			        {cellName(event->a), theme::PIVOT},
 			        {"     " + numbersFor(event->a, player_.state().distance[static_cast<size_t>(event->a)]),
-			         sf::Color{150, 158, 180}}};
+			         theme::MUTED}};
 		}
 		return {{"The agent leaves "}, {cellName(event->a)}};
 	default:
@@ -945,7 +999,7 @@ std::string GridMode::edgeName(int edge) const {
 }
 
 Caption GridMode::cellGraphCaption(const Event& event) const {
-	const sf::Color muted{150, 158, 180};
+	const sf::Color muted = theme::MUTED;
 	bool components = algorithm().id == "grid_components";
 	switch (event.type) {
 	case EventType::EdgeMark: {
@@ -999,7 +1053,7 @@ Caption GridMode::cellGraphCaption(const Event& event) const {
 // LPA* and D* Lite: g, rhs and the queue in words. The pseudocode of both ends with update(), whose
 // last line queues or dequeues a cell; the queue is popped on line 3.
 Caption GridMode::dynamicCaption(const Event& event) const {
-	const sf::Color muted{150, 158, 180};
+	const sf::Color muted = theme::MUTED;
 	const GraphState& state = player_.state();
 	int cell = event.a;
 	auto numbers = [&] { return "     " + numbersFor(cell, state.distance[static_cast<size_t>(cell)]); };
@@ -1289,6 +1343,9 @@ void GridMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 			color = mix(color, graph_view::groupColor(state.group[static_cast<size_t>(cell)]), 0.5f);
 		}
 		motion::addRect(cells, rectOf(cell, inset), color);
+		if (theme::patterns() && !grid.isWall(cell)) {
+			patterns::addRect(cells, rectOf(cell, inset), markColour(mark), color);
+		}
 	}
 
 	// The cells changed by the last steps glow, the newest brightest
@@ -1309,7 +1366,7 @@ void GridMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 		}
 		for (int cell = 0; cell < grid.nodeCount(); cell++) {
 			if (auto alpha = glow[static_cast<size_t>(cell)]) {
-				motion::addRect(cells, rectOf(cell, 0.f), sf::Color{255, 255, 255, alpha});
+				motion::addRect(cells, rectOf(cell, 0.f), theme::ink(alpha));
 			}
 		}
 	}
@@ -1333,6 +1390,7 @@ void GridMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 			                motion::faded(color, 0.25f * pulse * live));
 		}
 		motion::addRect(cells, rectOf(cell, inset), color);
+		patterns::addRect(cells, rectOf(cell, inset), color, color);
 	}
 	target.draw(cells);
 
@@ -1340,7 +1398,7 @@ void GridMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 	// neighbours, the whole way for jump points far apart)
 	if (showTree_ && layout.cell >= 8.f && !algorithm().cellGraph) {
 		sf::VertexArray lines(sf::PrimitiveType::Lines);
-		const sf::Color treeColor{235, 240, 255, 110};
+		const sf::Color treeColor = theme::ink(110);
 		for (int cell = 0; cell < grid.nodeCount(); cell++) {
 			NodeMark mark = state.marks[static_cast<size_t>(cell)];
 			int parent = state.parent[static_cast<size_t>(cell)];
@@ -1369,8 +1427,18 @@ void GridMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 			sf::Color color = mark == EdgeMark::Tree        ? theme::PATH
 			                  : mark == EdgeMark::Candidate ? theme::FRONTIER
 			                                                : graph_view::REJECTED;
-			float width = layout.cell * (mark == EdgeMark::Tree ? 0.2f : 0.08f);
-			motion::addLine(edges, centerOf(edge.a), centerOf(edge.b), std::max(1.f, width), color);
+			float width = std::max(1.f, layout.cell * (mark == EdgeMark::Tree ? 0.2f : 0.08f));
+			// With patterns on, candidate edges are dashed and dropped ones dotted
+			theme::Stroke stroke = theme::strokeOf(color);
+			if (stroke == theme::Stroke::Solid || layout.cell < 8.f) {
+				motion::addLine(edges, centerOf(edge.a), centerOf(edge.b), width, color);
+			} else {
+				float dot = std::max(width, 2.f);
+				bool dashed = stroke == theme::Stroke::Dashed;
+				motion::addDashes(
+				    edges, centerOf(edge.a), centerOf(edge.b), 0.f, dashed ? layout.cell * 0.22f : dot,
+				    dashed ? layout.cell * 0.14f : dot * 1.6f, 0.f, dashed ? width : dot, color);
+			}
 		}
 		target.draw(edges);
 	}
@@ -1424,7 +1492,7 @@ void GridMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 			auto offset = static_cast<float>(liveTime * layout.cell * 1.6);
 			for (const auto& [a, b] : segments) {
 				motion::addDashes(line, a, b, along, layout.cell * 0.35f, layout.cell * 0.65f, offset,
-				                  std::max(1.f, layout.cell * 0.08f), sf::Color{255, 255, 255, 190});
+				                  std::max(1.f, layout.cell * 0.08f), theme::ink(190));
 				along += std::hypot(b.x - a.x, b.y - a.y);
 			}
 		}
@@ -1440,7 +1508,7 @@ void GridMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 				motion::addDisc(agent, centerOf(cell), std::max(1.5f, layout.cell * 0.16f),
 				                motion::faded(theme::PIVOT, 0.85f));
 			} else if (group == 1) {
-				motion::addDisc(agent, centerOf(cell), std::max(3.f, layout.cell * 0.42f), sf::Color::White);
+				motion::addDisc(agent, centerOf(cell), std::max(3.f, layout.cell * 0.42f), theme::ink(255));
 				motion::addDisc(agent, centerOf(cell), std::max(2.f, layout.cell * 0.34f), theme::PIVOT);
 			}
 		}
@@ -1455,7 +1523,7 @@ void GridMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 		float pulse = 1.f - live * static_cast<float>(0.5 - 0.5 * std::sin(liveTime / 0.13));
 		if (current->type == EventType::Reach && current->b >= 0 && current->b != current->a) {
 			motion::addLine(marker, centerOf(current->b), centerOf(current->a),
-			                std::max(1.5f, layout.cell * 0.12f), sf::Color{255, 255, 255, 200});
+			                std::max(1.5f, layout.cell * 0.12f), theme::ink(200));
 		}
 		sf::Vector2f center = centerOf(current->a);
 		float half = (layout.cell - gap) * (0.5f + 0.08f * (1.f - pulse));
@@ -1489,16 +1557,18 @@ void GridMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 		sf::FloatRect rect = rectOf(cell, 0.f);
 		NodeMark mark = state.marks[static_cast<size_t>(cell)];
 		std::string label;
-		ImU32 color = IM_COL32(230, 232, 240, 200);
+		// Black or white, whichever reads on the cell
+		sf::Color ink = theme::textOn(colorOf(cell, mark));
+		ImU32 color = IM_COL32(ink.r, ink.g, ink.b, 210);
 		if (distances && mark != NodeMark::Unseen && mark != NodeMark::Scanned &&
 		    state.distance[static_cast<size_t>(cell)] < INF_DISTANCE) {
 			label = formatDistance(state.distance[static_cast<size_t>(cell)]);
 			if (mark == NodeMark::Path) {
-				color = IM_COL32(30, 30, 30, 255);
+				color = IM_COL32(ink.r, ink.g, ink.b, 255);
 			}
 		} else if (grid.weight(cell) > 1) {
 			label = std::to_string(grid.weight(cell));
-			color = IM_COL32(255, 230, 190, 170);
+			color = IM_COL32(ink.r, ink.g, ink.b, 170);
 		}
 		if (label.empty()) {
 			continue;

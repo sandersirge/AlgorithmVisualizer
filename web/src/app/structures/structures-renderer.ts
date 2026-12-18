@@ -16,15 +16,17 @@ import {
   markOf,
 } from '../core/structure-state';
 import { StructureKind } from '../core/structures';
-import { THEME, easeOut, mixColour, withAlpha } from '../shared/theme';
+import {
+  THEME,
+  easeOut,
+  fillPattern,
+  fillPatternCircle,
+  font,
+  mixColour,
+  textOn,
+  withAlpha,
+} from '../shared/theme';
 
-const NODE = '#464c5f';
-const EDGE = '#697187';
-const RED_NODE = '#c83e3e';
-const BLACK_NODE = '#282a34';
-const CELL = '#3a3f4e';
-const EMPTY_SLOT = '#2c303c';
-const TEXT = '#ebeef5';
 const MARGIN = 24;
 
 export interface StructureFrame {
@@ -187,6 +189,10 @@ function blend(
   return result;
 }
 
+/**
+ * A node: its fill, with patterns on the pattern of `mark` inside (the ring's mark, or what the fill
+ * shows: found, written, a red node), and a ring
+ */
 function disc(
   ctx: CanvasRenderingContext2D,
   p: Placed,
@@ -194,12 +200,14 @@ function disc(
   ring: string | null,
   ringWidth: number,
   alpha: number,
+  mark: string | null = null,
 ): void {
   ctx.globalAlpha = alpha;
   ctx.beginPath();
   ctx.arc(p.x, p.y, Math.max(0, p.r), 0, Math.PI * 2);
   ctx.fillStyle = fill;
   ctx.fill();
+  if (mark) fillPatternCircle(ctx, p.x, p.y, p.r, mark, fill);
   if (ring && ringWidth > 0) {
     ctx.lineWidth = ringWidth;
     ctx.strokeStyle = ring;
@@ -219,7 +227,7 @@ function label(
   size: number,
   bold = false,
 ): void {
-  ctx.font = `${bold ? 'bold ' : ''}${size}px system-ui`;
+  ctx.font = font(size, bold ? 'bold' : '');
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = colour;
@@ -292,7 +300,7 @@ export class StructuresRenderer {
       return -1;
     };
     ctx.lineWidth = 2.5;
-    ctx.strokeStyle = EDGE;
+    ctx.strokeStyle = THEME.edge;
     for (const [id, item] of items) {
       const state = now.has(id) ? s : before!;
       const p = parentIn(state, id);
@@ -316,7 +324,8 @@ export class StructuresRenderer {
     for (const [id, item] of items) {
       const inNow = now.has(id);
       const state = inNow ? s : before!;
-      let fill = NODE;
+      let fill = THEME.node;
+      let fillMark: string | null = null;
       let mark = StructMarkKind.None;
       let key = 0;
       if (heap || sets) {
@@ -326,10 +335,14 @@ export class StructuresRenderer {
         const node = state.nodes[id];
         mark = markOf(state, id);
         key = node.key;
-        if (f.kind === StructureKind.RedBlack) fill = node.colour === RED ? RED_NODE : BLACK_NODE;
+        if (f.kind === StructureKind.RedBlack) {
+          fill = node.colour === RED ? THEME.redNode : THEME.blackNode;
+          if (node.colour === RED) fillMark = THEME.redNode;
+        }
       }
       if (mark === StructMarkKind.Found && f.kind !== StructureKind.RedBlack) {
         fill = mixColour(fill, THEME.sorted, 0.75);
+        fillMark = THEME.sorted;
       }
       const isCurrent =
         inNow && (heap || sets ? targetCell(current, 0) === id : targetNode(current) === id);
@@ -337,12 +350,14 @@ export class StructuresRenderer {
       let ringWidth = mark === StructMarkKind.None ? 0 : 3;
       if (isCurrent && current!.type === EventType.StructCell) {
         fill = mixColour(fill, THEME.write, 0.6);
+        fillMark = THEME.write;
       }
+      const patternMark = ring ?? fillMark;
       if (isCurrent && !ring) {
         ring = THEME.current;
         ringWidth = 2.5;
       }
-      disc(ctx, item, fill, ring, ringWidth, item.alpha);
+      disc(ctx, item, fill, ring, ringWidth, item.alpha, patternMark);
       if (isCurrent) {
         ctx.strokeStyle = withAlpha(THEME.current, 0.45);
         ctx.lineWidth = 2;
@@ -355,7 +370,7 @@ export class StructuresRenderer {
           ? { x: from.x + (item.x - from.x) * f.t, y: from.y + (item.y - from.y) * f.t }
           : item;
       ctx.globalAlpha = item.alpha;
-      label(ctx, at.x, at.y, String(key), TEXT, item.r < 13 ? 11 : 14, true);
+      label(ctx, at.x, at.y, String(key), textOn(fill), item.r < 13 ? 11 : 14, true);
       // Under the node: the AVL height and balance, the heap index; beside a root: its rank
       let below = '';
       let unbalanced = false;
@@ -396,19 +411,24 @@ export class StructuresRenderer {
     const size = Math.min(46, Math.max(22, width / n));
     const perRow = Math.max(1, Math.floor(width / size));
     const centres: { x: number; y: number }[] = [];
+    const cellFills: string[] = [];
     for (let i = 0; i < n; i++) {
       const x = area.x + titleWidth + (i % perRow) * size;
       const y = area.y + Math.floor(i / perRow) * (size + 16);
       centres.push({ x: x + size / 2, y: y + size / 2 });
       const mark = cellMarkOf(s, array, i);
-      let fill = CELL;
+      let fill = THEME.cellOpen;
+      let fillMark = markColour(mark);
       if (mark === StructMarkKind.Found) fill = mixColour(fill, THEME.sorted, 0.7);
       const isCurrent = targetCell(current, array) === i;
       if (isCurrent && current!.type === EventType.StructCell) {
         fill = mixColour(fill, THEME.write, 0.7);
+        fillMark ??= THEME.write;
       }
       ctx.fillStyle = fill;
       ctx.fillRect(x + 1, y + 1, size - 2, size - 2);
+      if (fillMark) fillPattern(ctx, x + 1, y + 1, size - 2, size - 2, fillMark, fill);
+      cellFills[i] = fill;
       const frame = markColour(mark) ?? (isCurrent ? THEME.current : null);
       if (frame) {
         ctx.strokeStyle = frame;
@@ -436,7 +456,7 @@ export class StructuresRenderer {
         at = { x: from.x + (c.x - from.x) * f.t, y: from.y + (c.y - from.y) * f.t };
       }
       const text = v === EMPTY_CELL ? '' : v === TOMBSTONE ? '×' : String(v);
-      label(ctx, at.x, at.y, text, v === TOMBSTONE ? THEME.muted : TEXT, size < 30 ? 11 : 14);
+      label(ctx, at.x, at.y, text, textOn(cellFills[i]), size < 30 ? 11 : 14);
       label(ctx, c.x, c.y + size / 2 + 7, String(i), THEME.muted, 9);
     }
   }
@@ -451,13 +471,14 @@ export class StructuresRenderer {
     // Bucket boxes and the link to each chain's first node
     for (let b = 0; b < s.arrays[0].length; b++) {
       const box = { x: area.x, y: area.y + b * rowHeight + 2, w: boxWidth - 8, h: rowHeight - 4 };
-      let fill = CELL;
-      if (targetCell(current, 0) === b && current!.type === EventType.StructCell) {
-        fill = mixColour(fill, THEME.write, 0.6);
-      }
+      let fill = THEME.cellOpen;
+      const written = targetCell(current, 0) === b && current!.type === EventType.StructCell;
+      if (written) fill = mixColour(fill, THEME.write, 0.6);
       ctx.fillStyle = fill;
       ctx.fillRect(box.x, box.y, box.w, box.h);
       const frame = markColour(cellMarkOf(s, 0, b));
+      const fillMark = frame ?? (written ? THEME.write : null);
+      if (fillMark) fillPattern(ctx, box.x, box.y, box.w, box.h, fillMark, fill);
       if (frame) {
         ctx.strokeStyle = frame;
         ctx.lineWidth = 2.5;
@@ -465,7 +486,7 @@ export class StructuresRenderer {
       }
       const head = items.get(cell(s, 0, b));
       if (head) {
-        ctx.strokeStyle = EDGE;
+        ctx.strokeStyle = THEME.edge;
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.moveTo(box.x + box.w, box.y + box.h / 2);
@@ -496,8 +517,8 @@ export class StructuresRenderer {
       const tipX = to.x - ux * to.r;
       const tipY = to.y - uy * to.r;
       ctx.globalAlpha = Math.min(item.alpha, to.alpha);
-      ctx.strokeStyle = EDGE;
-      ctx.fillStyle = EDGE;
+      ctx.strokeStyle = THEME.edge;
+      ctx.fillStyle = THEME.edge;
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(item.x + ux * item.r, item.y + uy * item.r);
@@ -513,17 +534,20 @@ export class StructuresRenderer {
     for (const [id, item] of items) {
       const state = layout.placed.has(id) ? s : before!;
       const mark = markOf(state, id);
-      const fill = mark === StructMarkKind.Found ? mixColour(NODE, THEME.sorted, 0.75) : NODE;
+      const found = mark === StructMarkKind.Found;
+      const fill = found ? mixColour(THEME.node, THEME.sorted, 0.75) : THEME.node;
       const isCurrent = targetNode(current) === id;
       let ring = markColour(mark);
+      const patternMark = ring ?? (found ? THEME.sorted : null);
       let ringWidth = mark === StructMarkKind.None ? 0 : 3;
       if (isCurrent && !ring) {
         ring = THEME.current;
         ringWidth = 2.5;
       }
-      disc(ctx, item, fill, ring, ringWidth, item.alpha);
+      disc(ctx, item, fill, ring, ringWidth, item.alpha, patternMark);
       ctx.globalAlpha = item.alpha;
-      label(ctx, item.x, item.y, String(state.nodes[id].key), TEXT, item.r < 12 ? 10 : 13, true);
+      const key = String(state.nodes[id].key);
+      label(ctx, item.x, item.y, key, textOn(fill), item.r < 12 ? 10 : 13, true);
       ctx.globalAlpha = 1;
     }
   }
@@ -543,14 +567,18 @@ export class StructuresRenderer {
       const y = top + Math.floor(i / perRow) * rowHeight;
       const v = cell(s, 0, i);
       const mark = cellMarkOf(s, 0, i);
-      let fill = v === TOMBSTONE ? THEME.barDimmed : v === EMPTY_CELL ? EMPTY_SLOT : CELL;
+      let fill =
+        v === TOMBSTONE ? THEME.barDimmed : v === EMPTY_CELL ? THEME.emptySlot : THEME.cellOpen;
+      let fillMark = markColour(mark);
       if (mark === StructMarkKind.Found) fill = mixColour(fill, THEME.sorted, 0.7);
       const isCurrent = targetCell(current, 0) === i;
       if (isCurrent && current!.type === EventType.StructCell) {
         fill = mixColour(fill, THEME.write, 0.7);
+        fillMark ??= THEME.write;
       }
       ctx.fillStyle = fill;
       ctx.fillRect(x + 1, y + 1, size - 2, size - 2);
+      if (fillMark) fillPattern(ctx, x + 1, y + 1, size - 2, size - 2, fillMark, fill);
       const frame = markColour(mark) ?? (isCurrent ? THEME.current : null);
       if (frame) {
         ctx.strokeStyle = frame;
@@ -558,7 +586,7 @@ export class StructuresRenderer {
         ctx.strokeRect(x + 2.5, y + 2.5, size - 5, size - 5);
       }
       const text = v === EMPTY_CELL ? '' : v === TOMBSTONE ? '×' : String(v);
-      label(ctx, x + size / 2, y + size / 2, text, v === TOMBSTONE ? THEME.muted : TEXT, 15);
+      label(ctx, x + size / 2, y + size / 2, text, textOn(fill), 15);
       label(ctx, x + size / 2, y + size + 8, String(i), THEME.muted, 9);
     }
   }

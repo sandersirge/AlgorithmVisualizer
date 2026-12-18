@@ -14,15 +14,17 @@ import { GRAPH_ALGORITHMS } from '../core/graph-algorithms';
 import { ALL_MAZES, mazeInfo } from '../core/mazes';
 import { GRID_ALGORITHMS } from '../core/paths';
 import { SORT_ALGORITHMS } from '../core/sorts';
+import { DATA_STRUCTURES } from '../core/structures';
 import { Caption, RunController } from './run-controller';
 import { Settings, urlOptions } from './settings';
+import { THEME, captionColour, themeVersion } from './theme';
 
 /** The caption: what the current step does, with coloured parts */
 @Component({
   selector: 'app-caption',
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `@for (part of parts(); track $index) {
-    <span [style.color]="part.colour ?? null">{{ part.text }}</span>
+    <span [style.color]="colours()[$index]">{{ part.text }}</span>
   }`,
   styles: `
     :host {
@@ -32,6 +34,15 @@ import { Settings, urlOptions } from './settings';
 })
 export class CaptionView {
   readonly parts = input.required<Caption>();
+  /**
+   * Each part's colour made readable on the caption box (panel2) of the active theme; plain parts
+   * use the UI text colour. Captions keep the colours of the theme they were made in, so a part in
+   * an old theme's colour still reads after a switch.
+   */
+  protected readonly colours = computed(() => {
+    themeVersion();
+    return this.parts().map((p) => captionColour(p.colour, THEME.panel2, THEME.uiText));
+  });
 }
 
 /** A titled block of the info panel */
@@ -47,7 +58,7 @@ export class CaptionView {
     }
     h3 {
       margin: 0 0 8px;
-      font-size: 11px;
+      font-size: calc(11px * var(--text-scale, 1));
       letter-spacing: 0.08em;
       text-transform: uppercase;
       color: var(--accent);
@@ -82,13 +93,13 @@ export class Section {
       padding: 8px 10px;
     }
     .value {
-      font-size: 18px;
+      font-size: calc(18px * var(--text-scale, 1));
       font-weight: 600;
       font-variant-numeric: tabular-nums;
       overflow-wrap: anywhere;
     }
     .name {
-      font-size: 12px;
+      font-size: calc(12px * var(--text-scale, 1));
       color: var(--muted);
     }
   `,
@@ -120,7 +131,10 @@ export function setCodeView(view: CodeView): void {
 let pseudocodeIds: Map<readonly string[], string> | null = null;
 let pseudocodeTexts: Map<string, string> | null = null;
 
-/** The algorithm whose pseudocode this is (the registries' arrays, or one with the same lines) */
+/**
+ * The algorithm or data structure whose pseudocode this is (the registries' arrays, or one with the
+ * same lines)
+ */
 export function algorithmOfPseudocode(lines: readonly string[]): string | undefined {
   if (!pseudocodeIds || !pseudocodeTexts) {
     pseudocodeIds = new Map();
@@ -130,6 +144,7 @@ export function algorithmOfPseudocode(lines: readonly string[]): string | undefi
       ...GRID_ALGORITHMS,
       ...GRAPH_ALGORITHMS,
       ...ALL_MAZES.map((kind) => mazeInfo(kind)),
+      ...DATA_STRUCTURES,
     ];
     for (const entry of all) {
       if (!pseudocodeIds.has(entry.pseudocode)) pseudocodeIds.set(entry.pseudocode, entry.id);
@@ -138,6 +153,15 @@ export function algorithmOfPseudocode(lines: readonly string[]): string | undefi
     }
   }
   return pseudocodeIds.get(lines) ?? pseudocodeTexts.get(lines.join('\n'));
+}
+
+/** The nearest ancestor that scrolls (the info panel), if any */
+function scrollingParent(element: HTMLElement): HTMLElement | null {
+  for (let e = element.parentElement; e; e = e.parentElement) {
+    const overflow = getComputedStyle(e).overflowY;
+    if ((overflow === 'auto' || overflow === 'scroll') && e.scrollHeight > e.clientHeight) return e;
+  }
+  return null;
 }
 
 interface CodeRow {
@@ -254,7 +278,9 @@ export class Pseudocode {
   private readonly box = viewChild<ElementRef<HTMLElement>>('box');
 
   constructor() {
-    // Keep the highlighted code lines in view when they change (scrolls the box only, not the page)
+    // Keep the highlighted code lines in view when they change: the box, then the info panel it sits
+    // in (the box may be below the panel's visible part). Not the page, and only on a change, so the
+    // reader can scroll freely between steps.
     afterRenderEffect(() => {
       this.current();
       const box = this.box()?.nativeElement;
@@ -266,6 +292,21 @@ export class Pseudocode {
       const bottom = last.offsetTop - box.offsetTop + last.offsetHeight;
       if (top < box.scrollTop || bottom > box.scrollTop + box.clientHeight) {
         box.scrollTop = Math.max(0, top - box.clientHeight * 0.25);
+      }
+      const panel = scrollingParent(box);
+      if (!panel) return;
+      const inBox = box.getBoundingClientRect();
+      const markTop = Math.max(first.getBoundingClientRect().top, inBox.top);
+      const markBottom = Math.min(last.getBoundingClientRect().bottom, inBox.bottom);
+      const view = panel.getBoundingClientRect();
+      const height = panel.clientHeight;
+      if (markTop < view.top) {
+        panel.scrollTop += markTop - view.top - height * 0.25;
+      } else if (markBottom > view.top + height) {
+        panel.scrollTop += Math.min(
+          markTop - view.top - height * 0.25,
+          markBottom - view.top - height * 0.75,
+        );
       }
     });
   }
@@ -308,7 +349,7 @@ export class Pseudocode {
   styles: `
     .frame {
       font-family: var(--mono);
-      font-size: 13px;
+      font-size: calc(13px * var(--text-scale, 1));
       padding: 3px 8px;
       margin-bottom: 3px;
       border-radius: 4px;
@@ -321,11 +362,11 @@ export class Pseudocode {
       border-left-color: var(--compare);
     }
     .frame:hover {
-      background: #2c3a5c;
+      background: var(--accent-dim);
     }
     .empty {
       color: var(--muted);
-      font-size: 13px;
+      font-size: calc(13px * var(--text-scale, 1));
       margin: 0;
     }
     @keyframes push {

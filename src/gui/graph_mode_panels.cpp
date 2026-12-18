@@ -329,7 +329,7 @@ void GraphMode::controls() {
 		legend(theme::PATH, "augmenting path");
 		legend(theme::VISITED, "edge with flow (label: flow/capacity)");
 		legend(theme::WRITE, "full edge");
-		legend(sf::Color{190, 200, 225}, "faint arrow: flow that can be pushed back");
+		legend(theme::colors().residual, "faint arrow: flow that can be pushed back");
 		legend(theme::GOAL, "minimum cut (at the end)");
 		if (entry().graph->id == "dinic") {
 			legend(theme::SCANNED, "dead end (this phase)");
@@ -416,10 +416,10 @@ void GraphMode::importExportPanel() {
 	}
 	constexpr std::size_t SHOWN = 6;
 	for (std::size_t i = 0; i < importErrors_.size() && i < SHOWN; i++) {
-		ImGui::TextColored(ImVec4{0.95f, 0.7f, 0.35f, 1.f}, "%s", importErrors_[i].c_str());
+		ImGui::TextColored(ui::WARNING, "%s", importErrors_[i].c_str());
 	}
 	if (importErrors_.size() > SHOWN) {
-		ImGui::TextColored(ImVec4{0.95f, 0.7f, 0.35f, 1.f}, "... and %zu more", importErrors_.size() - SHOWN);
+		ImGui::TextColored(ui::WARNING, "... and %zu more", importErrors_.size() - SHOWN);
 	}
 	ImGui::PopTextWrapPos();
 }
@@ -667,7 +667,7 @@ void GraphMode::queryText() {
 			int e = runGraph_->findEdge(path[i - 1], path[i]);
 			cost += e >= 0 ? runGraph_->edges()[static_cast<size_t>(e)].weight : 0;
 		}
-		ImGui::TextColored(ImVec4{0.98f, 0.84f, 0.31f, 1.f}, "%s", route.c_str());
+		ImGui::TextColored(ui::markText(theme::PATH), "%s", route.c_str());
 		ImGui::SameLine();
 		ImGui::TextColored(ui::MUTED, "cost %lld", cost);
 		if (cost != distance) {
@@ -732,8 +732,9 @@ void GraphMode::matrixTable() {
 				std::string text = value >= INF_DISTANCE ? std::string("∞") : std::to_string(value);
 				bool queried = r == queryFrom_ && c == queryTo_;
 				ImGui::PushID(r * n + c);
-				ImGui::PushStyleColor(ImGuiCol_Text,
-				                      value >= INF_DISTANCE ? ui::MUTED : ImVec4{0.9f, 0.91f, 0.95f, 1.f});
+				ImGui::PushStyleColor(ImGuiCol_Text, value >= INF_DISTANCE
+				                                         ? ui::MUTED
+				                                         : ImGui::GetStyleColorVec4(ImGuiCol_Text));
 				if (ImGui::Selectable(text.c_str(), queried)) {
 					queryFrom_ = queried ? -1 : r;
 					queryTo_ = queried ? -1 : c;

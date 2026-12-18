@@ -4,6 +4,7 @@
 #include "check.hpp"
 #include "core/graph_algorithms.hpp"
 #include "core/paths.hpp"
+#include "core/scenario.hpp"
 #include "core/settings.hpp"
 #include "core/sorts.hpp"
 #include "gui/graph_mode.hpp"
@@ -11,12 +12,15 @@
 #include "gui/sort_mode.hpp"
 #include "gui/sound.hpp"
 #include "gui/structures_mode.hpp"
+#include "gui/theme.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <format>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 using test::check;
 
@@ -344,7 +348,255 @@ void testStructures() {
 	check(probing.contains("a tombstone, go on"), "structures: a find probes past the tombstone");
 }
 
+// Save and load scenarios: each tab gives its input as a scenario, and loading the saved JSON or code
+// into a fresh tab gives the same scenario again (one undo step where the tab has undo)
+void testScenarios() {
+	SortMode sort;
+	GridMode grid;
+	GraphMode graph;
+	StructuresMode structures;
+	Mode* modes[] = {&sort, &grid, &graph, &structures};
+	const char* algorithms[] = {"heap", "dijkstra", "kruskal", "binary_heap"};
+	for (std::size_t i = 0; i < std::size(modes); i++) {
+		Mode& mode = *modes[i];
+		check(mode.selectAlgorithm(algorithms[i]), std::format("scenario {}: algorithm", algorithms[i]));
+		mode.seek(5);
+		std::optional<Scenario> saved = mode.scenario();
+		if (!check(saved.has_value(), std::format("scenario {}: the tab has one", algorithms[i]))) {
+			continue;
+		}
+		check(saved->tab() == ALL_SCENARIO_TABS[i] && saved->algorithm == algorithms[i] && saved->step == 5,
+		      std::format("scenario {}: tab, algorithm and step", algorithms[i]));
+		for (const std::string& text : {scenarioJson(*saved), scenarioCode(*saved)}) {
+			ScenarioRead read = readScenario(text);
+			std::vector<std::string> notes;
+			check(read.scenario && mode.loadScenario(*read.scenario, notes).empty() && notes.empty(),
+			      std::format("scenario {}: loads", algorithms[i]));
+			check(mode.scenario() == saved,
+			      std::format("scenario {}: the same after loading", algorithms[i]));
+		}
+	}
+
+	// Another tab's scenario is refused; an unknown algorithm keeps the tab's with a note
+	std::vector<std::string> notes;
+	check(!sort.loadScenario(*graph.scenario(), notes).empty(),
+	      "scenario: a graph scenario is not for sorting");
+	Scenario values{"no_such_sort", 3, SortInput{{5, 1, 4, 2, 3}, false}};
+	check(sort.loadScenario(values, notes).empty() && notes.size() == 1 && notes[0].contains("no_such_sort"),
+	      "scenario: an unknown algorithm is noted");
+	check(sort.scenario()->algorithm == "heap" && sort.scenario()->step == 3 &&
+	          std::get<SortInput>(sort.scenario()->input).values == std::vector<int>{5, 1, 4, 2, 3},
+	      "scenario: the sorting tab runs the loaded numbers");
+
+	// Loading a grid or graph is one undo step
+	auto undo = [](Mode& mode) {
+		sf::Event::KeyPressed key{};
+		key.code = sf::Keyboard::Key::Z;
+		key.control = true;
+		mode.keyPressed(key);
+	};
+	Grid before = std::get<GridInput>(grid.scenario()->input).grid;
+	Grid small(9, 7);
+	generateMaze(small, MazeKind::RandomWalls, 3);
+	check(grid.loadScenario(Scenario{"bfs", 0, GridInput{small, Heuristic::Default, 20}}, notes).empty(),
+	      "scenario: a grid loads");
+	check(std::get<GridInput>(grid.scenario()->input).grid == small, "scenario: the grid is the loaded one");
+	undo(grid);
+	check(std::get<GridInput>(grid.scenario()->input).grid == before,
+	      "scenario: undo gives the old grid back");
+	Graph oldGraph = std::get<GraphInput>(graph.scenario()->input).graph;
+	Graph tiny = makeGraph(GraphPreset::Random, 5, false, 8);
+	notes.clear();
+	check(graph.loadScenario(Scenario{"dijkstra", 0, GraphInput{tiny}}, notes).empty() && notes.empty(),
+	      "scenario: a graph loads");
+	check(std::get<GraphInput>(graph.scenario()->input).graph == tiny,
+	      "scenario: the graph is the loaded one");
+	undo(graph);
+	check(std::get<GraphInput>(graph.scenario()->input).graph == oldGraph,
+	      "scenario: undo gives the old graph back");
+	// An algorithm for directed graphs switches Directed on, with a note
+	check(graph.loadScenario(Scenario{"topological", 0, GraphInput{tiny}}, notes).empty() &&
+	          notes.size() == 1 && std::get<GraphInput>(graph.scenario()->input).graph.directed(),
+	      "scenario: a directed algorithm makes the graph directed");
+}
+
 } // namespace
+
+// The theme tables (gui/theme.hpp): text contrast (WCAG AA, 4.5:1) in every look and palette, the
+// colour-blind palette's marks apart under simulated dichromacy, patterns per mark, and the settings
+// (the same checks as web/src/app/shared/theme.spec.ts)
+void testTheme() {
+	using theme::Colors;
+	using theme::Look;
+	using theme::Palette;
+	using Role = sf::Color Colors::*;
+	const std::pair<Role, Role> textPairs[] = {
+	    {&Colors::text, &Colors::canvas},       {&Colors::muted, &Colors::canvas},
+	    {&Colors::text, &Colors::background},   {&Colors::edgeText, &Colors::canvas},
+	    {&Colors::text, &Colors::captionBg},    {&Colors::uiText, &Colors::panel},
+	    {&Colors::uiMuted, &Colors::panel},     {&Colors::paragraph, &Colors::panel},
+	    {&Colors::accent, &Colors::panel},      {&Colors::warning, &Colors::panel},
+	    {&Colors::success, &Colors::panel},     {&Colors::codeText, &Colors::panel},
+	    {&Colors::lineNumber, &Colors::panel},  {&Colors::uiText, &Colors::panel2},
+	    {&Colors::uiMuted, &Colors::panel2},    {&Colors::uiText, &Colors::frame},
+	    {&Colors::uiText, &Colors::frameHover}, {&Colors::uiText, &Colors::button},
+	    {&Colors::uiMuted, &Colors::button},    {&Colors::uiText, &Colors::header},
+	    {&Colors::uiText, &Colors::popup},      {&Colors::uiMuted, &Colors::popup},
+	    {&Colors::uiText, &Colors::accentDim},  {&Colors::uiText, &Colors::tabSelected},
+	    {&Colors::uiText, &Colors::danger},     {&Colors::codeText, &Colors::panel2},
+	    {&Colors::lineNumber, &Colors::panel2}, {&Colors::muted, &Colors::lane},
+	    {&Colors::text, &Colors::lane},         {&Colors::uiText, &Colors::shell},
+	    {&Colors::uiMuted, &Colors::shell},
+	};
+	const Role marks[] = {&Colors::bar,       &Colors::barDimmed, &Colors::compare,  &Colors::swap,
+	                      &Colors::write,     &Colors::pivot,     &Colors::sorted,   &Colors::aux,
+	                      &Colors::cellOpen,  &Colors::cellHeavy, &Colors::frontier, &Colors::visited,
+	                      &Colors::frontierB, &Colors::visitedB,  &Colors::scanned,  &Colors::path,
+	                      &Colors::start,     &Colors::goal,      &Colors::node,     &Colors::redNode,
+	                      &Colors::blackNode, &Colors::rejected,  &Colors::gold};
+	// Marks shown together
+	const std::pair<const char*, std::vector<Role>> groups[] = {
+	    {"sorting",
+	     {&Colors::bar, &Colors::barDimmed, &Colors::compare, &Colors::swap, &Colors::write, &Colors::pivot,
+	      &Colors::sorted}},
+	    {"grid",
+	     {&Colors::cellOpen, &Colors::frontier, &Colors::visited, &Colors::frontierB, &Colors::visitedB,
+	      &Colors::path, &Colors::start, &Colors::goal}},
+	    {"grid scans",
+	     {&Colors::cellOpen, &Colors::frontier, &Colors::visited, &Colors::scanned, &Colors::path,
+	      &Colors::start, &Colors::goal}},
+	    {"graph edges",
+	     {&Colors::edge, &Colors::frontier, &Colors::sorted, &Colors::rejected, &Colors::goal, &Colors::path,
+	      &Colors::visited, &Colors::write}},
+	    {"structures",
+	     {&Colors::node, &Colors::compare, &Colors::sorted, &Colors::frontier, &Colors::pivot, &Colors::write,
+	      &Colors::redNode}},
+	};
+	const theme::Vision visions[] = {theme::Vision::Normal, theme::Vision::Protanopia,
+	                                 theme::Vision::Deuteranopia, theme::Vision::Tritanopia};
+	// The smallest CIEDE2000 distance between two marks of a group, over the visions
+	auto closest = [&](const Colors& t, const std::vector<Role>& group) {
+		double least = 1e9;
+		for (theme::Vision vision : visions) {
+			for (std::size_t i = 0; i < group.size(); i++) {
+				for (std::size_t j = i + 1; j < group.size(); j++) {
+					least = std::min(least, theme::deltaE2000(theme::simulate(t.*group[i], vision),
+					                                          theme::simulate(t.*group[j], vision)));
+				}
+			}
+		}
+		return least;
+	};
+
+	for (Look look : {Look::Dark, Look::Light}) {
+		for (Palette palette : {Palette::Standard, Palette::ColourBlind}) {
+			const Colors& t = theme::table(look, palette);
+			std::string name = std::format("{} {}", theme::lookId(look), theme::paletteId(palette));
+			for (auto [text, background] : textPairs) {
+				test::check(theme::contrast(t.*text, t.*background) >= 4.5,
+				            std::format("{}: a text pair is below 4.5:1 ({:.2f})", name,
+				                        theme::contrast(t.*text, t.*background)));
+			}
+			for (Role mark : marks) {
+				test::check(theme::contrast(theme::readable(t.*mark, t.panel), t.panel) >= 4.5,
+				            name + ": a mark colour as text on the panel");
+				test::check(theme::contrast(theme::textOn(t.*mark), t.*mark) >= 4.5,
+				            name + ": a label on a mark");
+			}
+			for (const auto& [group, roles] : groups) {
+				double least = closest(t, roles);
+				if (palette == Palette::ColourBlind) {
+					test::check(least >= 10.0, std::format("{} {}: marks only {:.1f} apart under simulated "
+					                                       "colour blindness",
+					                                       name, group, least));
+					// The reason for the palette: the standard one does worse
+					test::check(least > closest(theme::table(look, Palette::Standard), roles),
+					            name + " " + group + ": not better than the standard palette");
+				}
+			}
+		}
+	}
+	// CIEDE2000 against an independent implementation (checked with Sharma's reference pairs)
+	test::check(std::abs(theme::deltaE2000(sf::Color::Red, sf::Color::Green) - 86.6082) < 0.01,
+	            "deltaE2000(red, green)");
+	test::check(std::abs(theme::deltaE2000({240, 200, 70}, {245, 150, 60}) - 19.9711) < 0.01,
+	            "deltaE2000(compare, write)");
+	test::check(theme::deltaE2000({51, 102, 153}, {51, 102, 153}) == 0.0,
+	            "deltaE2000 of a colour with itself");
+	for (std::uint8_t g : {0, 64, 128, 200, 255}) {
+		for (theme::Vision vision : visions) {
+			test::check(theme::deltaE2000(theme::simulate({g, g, g}, vision), {g, g, g}) < 2.0,
+			            "a grey stays grey under simulated colour blindness");
+		}
+	}
+	test::check(theme::readable({250, 215, 80}, sf::Color::White) != sf::Color{250, 215, 80} &&
+	                theme::contrast(theme::readable({250, 215, 80}, sf::Color::White), sf::Color::White) >=
+	                    4.5,
+	            "readable() darkens yellow on white");
+
+	// Patterns: none while off; on, the marks of each group differ in pattern too
+	for (Palette palette : {Palette::Standard, Palette::ColourBlind}) {
+		theme::set(Look::Dark, palette);
+		theme::setPatterns(false);
+		test::check(theme::patternOf(theme::COMPARE) == theme::Pattern::None, "no pattern with patterns off");
+		test::check(theme::strokeOf(theme::FRONTIER) == theme::Stroke::Solid,
+		            "solid edges with patterns off");
+		theme::setPatterns(true);
+		for (const auto& [group, roles] : groups) {
+			std::vector<theme::Pattern> seen;
+			for (Role role : roles) {
+				theme::Pattern p = theme::patternOf(theme::colors().*role);
+				if (p != theme::Pattern::None) {
+					test::check(std::ranges::find(seen, p) == seen.end(),
+					            std::string(group) + ": two marks with the same pattern");
+					seen.push_back(p);
+				}
+			}
+		}
+		test::check(theme::strokeOf(theme::FRONTIER) == theme::Stroke::Dashed, "candidate edges dashed");
+		test::check(theme::strokeOf(theme::colors().rejected) == theme::Stroke::Dotted,
+		            "rejected edges dotted");
+		test::check(theme::strokeOf(theme::SORTED) == theme::Stroke::Solid, "tree edges solid");
+	}
+
+	// Settings: a round trip, defaults for missing or bad values, the screenshot options
+	theme::set(Look::Light, Palette::ColourBlind);
+	theme::setPatterns(true);
+	theme::setTextSize(125);
+	Settings saved;
+	theme::saveSettings(saved);
+	test::check(saved.getString("app.theme", "") == "light" &&
+	                saved.getString("app.palette", "") == "colour-blind" &&
+	                saved.getBool("app.patterns", false) && saved.getInt("app.text_size", 0, 0, 1000) == 125,
+	            "theme settings saved");
+	theme::loadSettings(Settings{});
+	test::check(theme::look() == Look::Dark && theme::palette() == Palette::Standard && !theme::patterns() &&
+	                theme::textSize() == 100,
+	            "no settings: the defaults");
+	test::check(theme::colors().compare == theme::table(Look::Dark, Palette::Standard).compare,
+	            "the active table follows the settings");
+	theme::loadSettings(saved);
+	test::check(theme::look() == Look::Light && theme::palette() == Palette::ColourBlind &&
+	                theme::patterns() && theme::textSize() == 125,
+	            "theme settings loaded back");
+	test::check(theme::COMPARE == theme::table(Look::Light, Palette::ColourBlind).compare,
+	            "theme::COMPARE follows the active table");
+	Settings bad = Settings::parse("app.theme = purple\napp.palette = x\napp.text_size = abc\n");
+	theme::loadSettings(bad);
+	test::check(theme::look() == Look::Dark && theme::palette() == Palette::Standard &&
+	                theme::textSize() == 100,
+	            "bad theme settings: the defaults");
+	test::check(theme::setOption("theme", "light") && theme::look() == Look::Light, "--option theme=light");
+	test::check(theme::setOption("palette", "colour-blind") && theme::palette() == Palette::ColourBlind,
+	            "--option palette=colour-blind");
+	test::check(theme::setOption("patterns", "on") && theme::patterns(), "--option patterns=on");
+	test::check(theme::setOption("text_size", "150") && theme::textSize() == 150, "--option text_size=150");
+	test::check(!theme::setOption("theme", "blue") && !theme::setOption("text_size", "110") &&
+	                !theme::setOption("patterns", "yes"),
+	            "bad --option values are refused");
+	test::check(theme::isOption("palette") && !theme::isOption("speed"), "theme options are told apart");
+	theme::loadSettings(Settings{}); // the other tests expect the defaults
+}
 
 int main() {
 	testSortCaptions();
@@ -355,5 +607,7 @@ int main() {
 	testQuizAndStepLog();
 	testSound();
 	testStructures();
+	testScenarios();
+	testTheme();
 	return test::report("gui_logic_test");
 }

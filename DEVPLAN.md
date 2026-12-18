@@ -7,8 +7,8 @@ item says what to do, why, roughly how big it is (**S** = an evening, **M** = a 
 ## Progress
 
 Items marked **done** below are released: phase 1 in v1.1.0, 2.1, 2.2, 2.4 and 2.5 in v1.2.0, and
-2.3, 2.6, 2.7, 2.9, 2.10, all of phase 3 and the web version (4.4) in v1.3.0. 2.8, 4.1 and 4.3 are
-done and not released yet. Notes:
+2.3, 2.6, 2.7, 2.9, 2.10, all of phase 3 and the web version (4.4) in v1.3.0. 2.8, 4.1, 4.2, 4.3 and
+4.6 are done and not released yet. Notes:
 
 - 1.2: `cppcoreguidelines-avoid-reference-coroutine-parameters` is *not* enabled. Every algorithm
   takes its long-lived tracer (and graph or problem) by reference, so the check would flag ~60
@@ -103,6 +103,23 @@ done and not released yet. Notes:
   limit); names go on as AA, AB, ...; the distance matrix shows the first 30 rows and columns. The
   layout is Fruchterman-Reingold from the current positions, rounded every round so both versions
   give the same positions.
+- 2.8 for the data structures: `code/<structure id>.py`, one Python class per structure; the tests
+  run them against references (heap order, BST order, AVL heights, red-black rules, hash contents and
+  load limits, union-find partitions). The info panel scrolls the highlighted Python line into view
+  when it changes.
+- 4.2: a scenario is one tab's input as JSON (`"format": "algoviz-scenario"`, version 1: tab,
+  algorithm, input, step) or a share code (a compact binary encoding with a checksum, base64url;
+  walls as runs or a bitmap, whichever is smaller). Our own JSON reader/writer in `core/json`
+  (numbers written as JavaScript writes them, so both versions give the same text) and
+  `core/scenario`, mirrored in `web/src/app/core/scenario.ts`; both test files expect the same codes,
+  texts and error messages. Desktop `--scenario FILE|CODE|LINK`; web links carry `scenario=`.
+- 4.6: one colour table per theme and palette (dark/light × standard/colour-blind, Okabe-Ito marks)
+  in `gui/theme` and `web/src/app/shared/theme.ts`; settings `app.theme`, `app.palette`,
+  `app.patterns`, `app.text_size`. Tests check WCAG AA contrast for every text colour and that the
+  colour-blind marks stay apart (CIEDE2000 ≥ 10) under simulated protanopia, deuteranopia and
+  tritanopia (Machado 2009). Patterns: hatching and dots in bars, cells and nodes, dashed and dotted
+  edges. Web: ARIA labels, focus outlines, a text alternative for the canvas and a polite live
+  caption; desktop: ImGui keyboard navigation after Tab.
 - Exports: the web race and benchmark views got the Export section; `--record --motion K` draws each
   step's animation in K frames.
 - Also fixed on the way: grid drags could get stuck when the mouse was released over a panel;
@@ -161,11 +178,11 @@ Features that help a learner follow what happens, not just watch it.
 | # | Item | Size | Notes |
 |---|---|---|---|
 | 4.1 | **done** **Data structures tab**: binary heap, BST / AVL / red-black tree insert and delete with rotations, hash table with chaining and probing, union-find | L | a tree layout view; the event/player core is reused unchanged |
-| 4.2 | **Save and load** inputs: arrays, grids and graphs as JSON; share a scenario as a file or a short code | M | a tiny JSON writer/reader; also used for presets and tests |
+| 4.2 | **done** **Save and load** inputs: arrays, grids and graphs as JSON; share a scenario as a file or a short code | M | a tiny JSON writer/reader; also used for presets and tests |
 | 4.3 | **done** **Larger graphs** than 26 nodes: names beyond A–Z, zoom and pan, force-directed layout, import of edge lists | M | `Graph::nodeName`, a view transform in `GraphMode` |
 | 4.4 | **done** **Web version** so it runs in a browser without installing | L | done as a TypeScript port of the core with an Angular UI in `web/` instead of WebAssembly; see the note above |
 | 4.5 | **Estonian translation** (and a language switch) | M | all UI strings and descriptions through one table; the algorithm texts are the bulk |
-| 4.6 | **Accessibility**: a colour-blind-safe palette, a light theme, larger-text option, patterns as well as colours for marks | M | `theme.hpp`, `ui::applyTheme` |
+| 4.6 | **done** **Accessibility**: a colour-blind-safe palette, a light theme, larger-text option, patterns as well as colours for marks | M | `theme.hpp`, `ui::applyTheme` |
 
 ## Internal improvements (any time)
 

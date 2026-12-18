@@ -39,16 +39,19 @@ import {
 import { groupColour } from '../graph/graph-renderer';
 import { Rng } from '../core/random';
 import { CellChange, CostChange, Heuristic, SearchProblem } from '../core/search-space';
+import { Scenario, scenarioCode } from '../core/scenario';
 import { ExportPanel } from '../shared/export-panel';
 import { PlaybackBar } from '../shared/playback-bar';
 import { Caption, RunController, follow } from '../shared/run-controller';
 import { CallStack, CaptionView, Pseudocode, Quiz, Section, Stats } from '../shared/run-panels';
 import { DrawFn, StageCanvas } from '../shared/stage-canvas';
+import { ScenarioLoader, ScenarioPanel, scenarioFromAddress } from '../shared/scenario-panel';
 import { THEME } from '../shared/theme';
 import { RaceBar } from '../shared/race-bar';
 import { Settings, shareLink, startSettings, urlOptions } from '../shared/settings';
 import { GridRaceModel, MAX_RACERS } from './grid-race-model';
 import { GridRenderer, cellAt, gridLayout, setColour } from './grid-renderer';
+import { Swatch } from '../shared/swatch';
 
 type Tool = 'wall' | 'erase' | 'weight' | 'start' | 'goal';
 type Drag = 'none' | 'paint' | 'erase' | 'weight' | 'start' | 'goal';
@@ -61,6 +64,7 @@ const MAX_UNDO = 100;
   selector: 'app-grid-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    Swatch,
     PlaybackBar,
     CaptionView,
     Section,
@@ -70,12 +74,14 @@ const MAX_UNDO = 100;
     Quiz,
     StageCanvas,
     ExportPanel,
+    ScenarioPanel,
     RaceBar,
   ],
   templateUrl: './grid-page.html',
   host: { class: 'page-grid', '(window:keydown)': 'onKey($event)' },
 })
 export class GridPage implements OnInit, OnDestroy {
+  protected readonly groupColour = groupColour;
   protected readonly ctrl = new RunController<GraphState>(graphStateOps);
   /** The grid tab's algorithms; only the complete searches race */
   protected readonly algorithms = GRID_ALGORITHMS;
@@ -113,6 +119,8 @@ export class GridPage implements OnInit, OnDestroy {
   protected readonly canRedo = signal(false);
   protected readonly hoverText = signal('');
   protected readonly view = signal<'animation' | 'race'>('animation');
+  /** What loading ?scenario= said */
+  protected readonly scenarioNotice = signal('');
   protected readonly raceModel = new GridRaceModel();
   protected readonly maxRacers = MAX_RACERS;
   protected readonly raceDraw: DrawFn = (ctx, w, h) => this.raceModel.draw(ctx, w, h);
@@ -291,6 +299,8 @@ export class GridPage implements OnInit, OnDestroy {
       if (view === 'race') this.raceModel.ctrl.seek(step);
       else this.ctrl.seek(step);
     }
+    // ?scenario=CODE: its grid (with the edits), search and step
+    this.scenarioNotice.set(scenarioFromAddress('grid', this.loadScenario));
   }
 
   // Settings (the same keys as the desktop app) and the address options ----------------------------
@@ -367,7 +377,7 @@ export class GridPage implements OnInit, OnDestroy {
     s.set('grid_race.speed', Math.round(this.raceModel.ctrl.speed() * 100) / 100);
   }
 
-  /** An address that opens this tab with the same maze, search and step (edits are not included) */
+  /** An address that opens this tab with the same maze, search and step (with the edits: scenario=) */
   protected link = (): string => {
     const options: Record<string, string | number | boolean> = {
       view: this.view(),
@@ -384,10 +394,45 @@ export class GridPage implements OnInit, OnDestroy {
     if (this.view() === 'race') {
       options['grid_race.algorithms'] = this.raceModel.chosen().join(',');
       if (this.raceModel.race.tick > 0) options['step'] = this.raceModel.race.tick;
-    } else if (this.ctrl.player.cursor > 0) {
-      options['step'] = this.ctrl.player.cursor;
+    } else {
+      if (this.ctrl.player.cursor > 0) options['step'] = this.ctrl.player.cursor;
+      options['scenario'] = scenarioCode(this.scenario()!); // the edited grid too
     }
     return shareLink('grid', options);
+  };
+
+  /** The edited grid, search, heuristic and w (the step: of the search shown, not of a build or race) */
+  protected scenario = (): Scenario | null => ({
+    algorithm: this.algorithm().id,
+    step: this.building() || this.view() === 'race' ? 0 : this.ctrl.player.cursor,
+    input: {
+      tab: 'grid',
+      grid: this.grid.clone(),
+      heuristic: this.heuristic(),
+      weightTenths: this.weightTenths(),
+    },
+  });
+
+  /** The grid replaces the edited one (an undo step); the animation view opens */
+  protected loadScenario: ScenarioLoader = (scenario, notes) => {
+    const input = scenario.input;
+    if (input.tab !== 'grid') return 'Not a grid scenario.';
+    const algorithm = findGridAlgorithm(scenario.algorithm);
+    if (algorithm) this.algorithm.set(algorithm);
+    else if (scenario.algorithm)
+      notes.push(`Unknown algorithm "${scenario.algorithm}": kept ${this.algorithm().name}.`);
+    this.heuristic.set(input.heuristic);
+    this.weightTenths.set(input.weightTenths);
+    this.drag = 'none';
+    this.remember();
+    this.grid = input.grid.clone();
+    this.columns.set(this.grid.width);
+    this.rows.set(this.grid.height);
+    this.diagonal.set(this.grid.diagonal);
+    this.setView('animation');
+    this.restartRun();
+    this.ctrl.seek(scenario.step);
+    return '';
   };
 
   ngOnDestroy(): void {
@@ -1056,7 +1101,7 @@ export class GridPage implements OnInit, OnDestroy {
           case EdgeMark.Rejected:
             return [
               { text: 'Drop edge ' },
-              { text: this.edgeName(e.a), colour: 'rgb(120, 62, 66)' },
+              { text: this.edgeName(e.a), colour: THEME.rejected },
               { text: ': its ends are already connected (it would close a cycle)' },
               { text: weight, colour: muted },
             ];

@@ -60,6 +60,114 @@ def path_to(parent, v):
         v = parent[v]
     return path[::-1]
 `,
+  avl: String.raw`class Node:
+    def __init__(self, key, parent=None):
+        self.key, self.parent, self.left, self.right = key, parent, None, None
+        self.height = 1  # a leaf
+
+
+def height(x):
+    return x.height if x else 0
+
+
+def balance(x):
+    return height(x.left) - height(x.right)
+
+
+class AVLTree:
+    """A search tree whose subtrees' heights differ by at most one at every node"""
+
+    def __init__(self):
+        self.root = None
+
+    def insert(self, key):  # @1
+        p, x = None, self.root  # @2
+        while x is not None:  # @2
+            if key == x.key:  # @2
+                return  # already there  # @2
+            p, x = x, (x.left if key < x.key else x.right)  # @2
+        z = Node(key, p)  # @3
+        if p is None:  # @3
+            self.root = z  # @3
+        elif key < p.key:  # @3
+            p.left = z  # @3
+        else:  # @3
+            p.right = z  # @3
+        self.rebalance_up(p)  # @4
+
+    def delete(self, key):  # @5
+        z = self.find(key)  # @6
+        if z is None:  # @6
+            return  # @6
+        if z.left is None or z.right is None:  # @7
+            start = z.parent  # @7
+            self.transplant(z, z.left or z.right)  # @7
+        else:  # the successor y takes z's place  # @7
+            y = z.right  # @7
+            while y.left is not None:  # @7
+                y = y.left  # @7
+            start = y if y.parent is z else y.parent  # @7
+            if y.parent is not z:  # @7
+                self.transplant(y, y.right)  # @7
+                y.right = z.right  # @7
+                y.right.parent = y  # @7
+            self.transplant(z, y)  # @7
+            y.left = z.left  # @7
+            y.left.parent = y  # @7
+        self.rebalance_up(start)  # @8
+
+    def rebalance_up(self, x):  # @9
+        while x is not None:  # @10
+            x.height = 1 + max(height(x.left), height(x.right))  # @11
+            b = balance(x)  # @12
+            if b > 1:  # @13
+                if balance(x.left) < 0:  # left-right  # @14
+                    self.rotate_left(x.left)  # @14
+                x = self.rotate_right(x)  # left-left  # @15
+            elif b < -1:  # @16
+                if balance(x.right) > 0:  # right-left  # @17
+                    self.rotate_right(x.right)  # @17
+                x = self.rotate_left(x)  # right-right  # @18
+            x = x.parent  # @19
+
+    def rotate_left(self, x):  # @20
+        y = x.right  # @21
+        x.right = y.left  # @21
+        if y.left is not None:  # @22
+            y.left.parent = x  # @22
+        self.transplant(x, y)  # y takes x's place  # @23
+        y.left, x.parent = x, y  # @24
+        for node in (x, y):  # @25
+            node.height = 1 + max(height(node.left), height(node.right))  # @25
+        return y
+
+    def rotate_right(self, x):  # the mirror image  # @26
+        y = x.left  # @21
+        x.left = y.right  # @21
+        if y.right is not None:  # @22
+            y.right.parent = x  # @22
+        self.transplant(x, y)  # @23
+        y.right, x.parent = x, y  # @24
+        for node in (x, y):  # @25
+            node.height = 1 + max(height(node.left), height(node.right))  # @25
+        return y
+
+    def transplant(self, u, v):  # put v where u is  # @7
+        if u.parent is None:  # @7
+            self.root = v  # @7
+        elif u is u.parent.left:  # @7
+            u.parent.left = v  # @7
+        else:  # @7
+            u.parent.right = v  # @7
+        if v is not None:  # @7
+            v.parent = u.parent  # @7
+
+    def find(self, key):  # @27
+        x = self.root  # @28
+        while x is not None and key != x.key:  # @28
+            x = x.left if key < x.key else x.right  # @28
+        return x  # @28
+`,
   bead: String.raw`def bead_sort(a):
     """a: whole numbers >= 0"""
     rods = [0] * max(a, default=0)  # beads on each rod
@@ -280,6 +388,48 @@ def path_to(parent, v):
         v = parent[v]
     return path[::-1]
 `,
+  binary_heap: String.raw`class MinHeap:
+    """A binary min-heap in a list: the children of a[i] are a[2i + 1] and a[2i + 2]"""
+
+    def __init__(self):
+        self.a = []
+
+    def insert(self, key):  # @1
+        a = self.a
+        a.append(key)  # @2
+        i = len(a) - 1  # @3
+        while i > 0 and a[i] < a[(i - 1) // 2]:  # @4
+            p = (i - 1) // 2  # @5
+            a[i], a[p] = a[p], a[i]  # @5
+            i = p  # @5
+
+    def extract_min(self):  # @6
+        a = self.a
+        if not a:  # @7
+            return None  # the heap is empty  # @7
+        smallest = a[0]  # @7
+        last = a.pop()  # @8
+        if a:  # @8
+            a[0] = last  # @8
+            self.sift_down(0)  # @9
+        return smallest  # @9
+
+    def sift_down(self, i):  # @10
+        a, n = self.a, len(self.a)
+        while 2 * i + 1 < n:  # @11
+            c = 2 * i + 1  # @12
+            if c + 1 < n and a[c + 1] < a[c]:  # @12
+                c += 1  # @12
+            if a[c] >= a[i]:  # @13
+                return  # @13
+            a[i], a[c] = a[c], a[i]  # @14
+            i = c  # @14
+
+    def build(self, keys):  # @15
+        self.a.extend(keys)  # @16
+        for i in range(len(self.a) // 2 - 1, -1, -1):  # @17
+            self.sift_down(i)  # @18
+`,
   binary_insertion: String.raw`def binary_insertion_sort(a):
     for i in range(1, len(a)):  # @1
         key = a[i]  # @2
@@ -381,6 +531,68 @@ def boruvka(graph):
             if find(u) != find(v):  # @4
                 tree.append((u, v, w))  # @4
                 parent[find(u)] = find(v)  # @5
+`,
+  bst: String.raw`class Node:
+    def __init__(self, key, parent=None):
+        self.key, self.parent, self.left, self.right = key, parent, None, None
+
+
+class SearchTree:
+    """A binary search tree: smaller keys to the left, larger to the right"""
+
+    def __init__(self):
+        self.root = None
+
+    def insert(self, key):  # @1
+        p, x = None, self.root  # @2
+        while x is not None:  # @3
+            if key == x.key:  # @4
+                return  # already there  # @4
+            p, x = x, (x.left if key < x.key else x.right)  # @5
+        z = Node(key, p)  # @6
+        if p is None:  # @7
+            self.root = z  # @7
+        elif key < p.key:  # @8
+            p.left = z  # @8
+        else:  # @9
+            p.right = z  # @9
+
+    def find(self, key):  # @10
+        x = self.root  # @11
+        while x is not None and key != x.key:  # @12
+            x = x.left if key < x.key else x.right  # @13
+        return x  # None: not there  # @14
+
+    def delete(self, key):  # @15
+        z = self.find(key)  # @16
+        if z is None:  # @16
+            return  # @16
+        if z.left is None:  # @17
+            self.transplant(z, z.right)  # @17
+        elif z.right is None:  # @18
+            self.transplant(z, z.left)  # @18
+        else:  # @19
+            y = z.right  # @20
+            while y.left is not None:  # @20
+                y = y.left  # @20
+            if y.parent is not z:  # @21
+                self.transplant(y, y.right)  # @22
+                y.right = z.right  # @22
+                y.right.parent = y  # @22
+            self.transplant(z, y)  # @23
+            y.left = z.left  # @23
+            y.left.parent = y  # @23
+        # nothing points at z now: Python frees it  # @24
+
+    def transplant(self, u, v):  # put v where u is  # @25
+        if u.parent is None:  # @26
+            self.root = v  # @26
+        elif u is u.parent.left:  # @27
+            u.parent.left = v  # @27
+        else:  # @28
+            u.parent.right = v  # @28
+        if v is not None:  # @29
+            v.parent = u.parent  # @29
 `,
   bubble: String.raw`def bubble_sort(a):
     n = len(a)
@@ -839,6 +1051,110 @@ def grid_components(grid):
                     queue.append(v)  # @4
         count += 1  # the component is complete  # @5
     return count, component  # @6
+`,
+  hash_chaining: String.raw`class ChainNode:
+    def __init__(self, key, next_node=None):
+        self.key, self.next = key, next_node
+
+
+class ChainedHashTable:
+    """Separate chaining: bucket b holds a linked list of the keys with key % m == b, newest first"""
+
+    def __init__(self, m=5):  # @20
+        self.buckets = [None] * m  # @21
+        self.n = 0
+
+    def insert(self, key):  # @1
+        b = key % len(self.buckets)  # @2
+        x = self.buckets[b]  # @3
+        while x is not None:  # @3
+            if x.key == key:  # @4
+                return  # already there  # @4
+            x = x.next  # @3
+        self.buckets[b] = ChainNode(key, self.buckets[b])  # @5
+        self.n += 1  # @6
+        if self.n > len(self.buckets):  # the load factor is above 1  # @6
+            self.rehash(2 * len(self.buckets) + 1)  # @6
+
+    def find(self, key):  # @7
+        x = self.buckets[key % len(self.buckets)]  # @8
+        while x is not None:  # @9
+            if x.key == key:  # @10
+                return x  # @10
+            x = x.next  # @9
+        return None  # @11
+
+    def delete(self, key):  # @12
+        b = key % len(self.buckets)  # @13
+        prev, x = None, self.buckets[b]  # @13
+        while x is not None:  # @14
+            if x.key == key:  # @15
+                if prev is None:  # @16
+                    self.buckets[b] = x.next  # @16
+                else:  # @16
+                    prev.next = x.next  # @16
+                self.n -= 1  # @17
+                return True  # @17
+            prev, x = x, x.next  # @18
+        return False  # @19
+
+    def rehash(self, m):  # @20
+        old, self.buckets = self.buckets, [None] * m  # @21
+        for x in old:  # bucket by bucket, front to back  # @22
+            while x is not None:  # @22
+                after = x.next  # @22
+                b = x.key % m  # @22
+                x.next, self.buckets[b] = self.buckets[b], x  # first in its new bucket  # @22
+                x = after  # @22
+`,
+  hash_probing: String.raw`EMPTY = None
+DELETED = object()  # a tombstone: probes go on past it
+
+
+class ProbingHashTable:
+    """Open addressing with linear probing: the keys live in the slots themselves"""
+
+    def __init__(self, m=7):  # @19
+        self.slots = [EMPTY] * m  # @20
+
+    def insert(self, key):  # @1
+        m = len(self.slots)
+        i, t = key % m, None  # @2
+        while self.slots[i] is not EMPTY:  # never full: the table grows at 70%  # @3
+            if self.slots[i] == key:  # @4
+                return  # already there  # @4
+            if self.slots[i] is DELETED and t is None:  # @5
+                t = i  # @5
+            i = (i + 1) % m  # @6
+        if t is not None:  # @7
+            i = t  # reuse the tombstone  # @7
+        self.slots[i] = key  # @8
+        used = sum(s is not EMPTY for s in self.slots)  # keys and tombstones  # @9
+        if used * 10 > 7 * m:  # @9
+            self.rehash(2 * m + 1)  # @9
+
+    def find(self, key):  # @10
+        m = len(self.slots)
+        i = key % m  # @11
+        while self.slots[i] is not EMPTY:  # @12
+            if self.slots[i] == key:  # @13
+                return i  # @13
+            i = (i + 1) % m  # past keys and tombstones  # @14
+        return None  # @15
+
+    def delete(self, key):  # @16
+        i = self.find(key)  # @17
+        if i is not None:  # @17
+            self.slots[i] = DELETED  # @18
+
+    def rehash(self, m):  # @19
+        keys = [s for s in self.slots if s is not EMPTY and s is not DELETED]  # @20
+        self.slots = [EMPTY] * m  # @20
+        for key in keys:  # @21
+            i = key % m  # @21
+            while self.slots[i] is not EMPTY:  # @21
+                i = (i + 1) % m  # @21
+            self.slots[i] = key  # @21
 `,
   heap: String.raw`def heap_sort(a):
     n = len(a)
@@ -1768,6 +2084,134 @@ def msd(a, lo, hi, exp):  # @1
     for d in range(10):  # @6
         msd(a, lo + starts[d], lo + starts[d + 1] - 1, exp // 10)  # @6
 `,
+  red_black: String.raw`class Node:
+    def __init__(self, key, parent=None):
+        self.key, self.parent, self.left, self.right = key, parent, None, None
+        self.red = True  # a new node is red
+
+
+def is_red(x):
+    return x is not None and x.red  # empty spots are black
+
+
+class RedBlackTree:
+    """A search tree with red and black nodes: the root is black, a red node has no red child, and
+    every path down to an empty spot passes the same number of black nodes"""
+
+    def __init__(self):
+        self.root = None
+
+    def insert(self, key):  # @1
+        p, x = None, self.root  # @2
+        while x is not None:  # @2
+            if key == x.key:  # @2
+                return  # already there  # @2
+            p, x = x, (x.left if key < x.key else x.right)  # @2
+        z = Node(key, p)  # @2
+        if p is None:  # @2
+            self.root = z  # @2
+        elif key < p.key:  # @2
+            p.left = z  # @2
+        else:  # @2
+            p.right = z  # @2
+        while is_red(z.parent):  # @3
+            p = z.parent  # @4
+            g = p.parent  # p is red, so it is not the root  # @4
+            left = p is g.left  # @4
+            u = g.right if left else g.left  # the uncle  # @4
+            if is_red(u):  # case 1  # @5
+                p.red = u.red = False  # @6
+                g.red = True  # @6
+                z = g  # @7
+            else:  # @8
+                if z is (p.right if left else p.left):  # case 2: an inner grandchild  # @9
+                    self.rotate(p, left)  # @10
+                    z, p = p, z  # @10
+                p.red, g.red = False, True  # case 3  # @11
+                self.rotate(g, not left)  # @12
+        self.root.red = False  # @13
+
+    def delete(self, key):  # @14
+        z = self.find(key)  # @15
+        if z is None:  # @15
+            return  # @15
+        y, y_red = z, z.red  # @16
+        if z.left is None or z.right is None:  # @16
+            x, x_parent = z.left or z.right, z.parent  # @17
+            self.transplant(z, x)  # @18
+        else:  # the successor y takes z's place  # @16
+            y = z.right  # @16
+            while y.left is not None:  # @16
+                y = y.left  # @16
+            y_red, x = y.red, y.right  # @17
+            x_parent = y if y.parent is z else y.parent  # @17
+            if y.parent is not z:  # @18
+                self.transplant(y, y.right)  # @18
+                y.right = z.right  # @18
+                y.right.parent = y  # @18
+            self.transplant(z, y)  # @18
+            y.left = z.left  # @18
+            y.left.parent = y  # @18
+            y.red = z.red  # @18
+        if not y_red:  # @19
+            self.fix_delete(x, x_parent)  # @19
+
+    def fix_delete(self, x, parent):  # x (maybe None, below parent) misses a black  # @20
+        while x is not self.root and not is_red(x):  # @21
+            left = x is parent.left  # @22
+            w = parent.right if left else parent.left  # the sibling  # @22
+            if is_red(w):  # case 1  # @23
+                w.red, parent.red = False, True  # @24
+                self.rotate(parent, left)  # @24
+                w = parent.right if left else parent.left  # @24
+            near, far = (w.left, w.right) if left else (w.right, w.left)  # @25
+            if not is_red(near) and not is_red(far):  # case 2  # @25
+                w.red = True  # @26
+                x, parent = parent, parent.parent  # @26
+            else:  # @27
+                if not is_red(far):  # case 3  # @28
+                    near.red, w.red = False, True  # @29
+                    self.rotate(w, not left)  # @29
+                    w = parent.right if left else parent.left  # @29
+                    far = w.right if left else w.left  # @29
+                w.red, parent.red, far.red = parent.red, False, False  # case 4  # @30
+                self.rotate(parent, left)  # @31
+                x = self.root  # @31
+        if x is not None:  # @32
+            x.red = False  # @32
+
+    def rotate(self, x, left):  # a left rotation at x, or (left = False) its mirror image  # @33,37
+        y = x.right if left else x.left  # @34
+        inner = y.left if left else y.right  # @34
+        if left:  # @34
+            x.right = inner  # @34
+        else:  # @34
+            x.left = inner  # @34
+        if inner is not None:  # @34
+            inner.parent = x  # @34
+        self.transplant(x, y)  # y takes x's place  # @35
+        if left:  # @36
+            y.left = x  # @36
+        else:  # @36
+            y.right = x  # @36
+        x.parent = y  # @36
+
+    def transplant(self, u, v):  # put v where u is  # @18
+        if u.parent is None:  # @18
+            self.root = v  # @18
+        elif u is u.parent.left:  # @18
+            u.parent.left = v  # @18
+        else:  # @18
+            u.parent.right = v  # @18
+        if v is not None:  # @18
+            v.parent = u.parent  # @18
+
+    def find(self, key):  # @38
+        x = self.root  # @39
+        while x is not None and key != x.key:  # @39
+            x = x.left if key < x.key else x.right  # @39
+        return x  # @39
+`,
   selection: String.raw`def selection_sort(a):
     n = len(a)
     for i in range(n - 1):  # @1
@@ -2031,6 +2475,34 @@ def all_pairs(graph):
             for j in graph:
                 dist[i][j] = min(dist[i][j], dist[i][k] + dist[k][j])
     return dist
+`,
+  union_find: String.raw`class UnionFind:
+    """Disjoint sets of 0..n-1: union by rank, find with path compression"""
+
+    def __init__(self, n):  # makeSet for each element  # @1
+        self.parent = list(range(n))  # @2
+        self.rank = [0] * n  # @2
+
+    def find(self, x):  # @3
+        r = x  # @4
+        while self.parent[r] != r:  # @5
+            r = self.parent[r]  # @5
+        while self.parent[x] != r:  # path compression  # @6
+            after = self.parent[x]  # @7
+            self.parent[x] = r  # @7
+            x = after  # @7
+        return r  # @8
+
+    def union(self, x, y):  # @9
+        rx, ry = self.find(x), self.find(y)  # @10
+        if rx == ry:  # @11
+            return False  # already in the same set  # @11
+        if self.rank[rx] < self.rank[ry]:  # @12
+            rx, ry = ry, rx  # @12
+        self.parent[ry] = rx  # @13
+        if self.rank[rx] == self.rank[ry]:  # @14
+            self.rank[rx] += 1  # @14
+        return True
 `,
   wall_follower_left: String.raw`# also: wall_follower_right
 def wall_follower(grid, start, goal, hand='left'):

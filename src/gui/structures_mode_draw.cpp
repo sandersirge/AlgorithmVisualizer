@@ -4,6 +4,7 @@
 #include "gui/structures_mode.hpp"
 
 #include "gui/motion.hpp"
+#include "gui/patterns.hpp"
 #include "gui/scale.hpp"
 #include "gui/theme.hpp"
 
@@ -22,13 +23,13 @@ using scale::px;
 
 namespace {
 
-const sf::Color NODE{70, 76, 95};
-const sf::Color EDGE{105, 113, 135};
-const sf::Color RED_NODE{200, 62, 62};
-const sf::Color BLACK_NODE{40, 42, 52};
-const sf::Color CELL{58, 63, 78};
-const sf::Color TEXT{235, 238, 245};
-const sf::Color MUTED{150, 158, 180};
+// Colours of the active theme (labels on nodes and cells use theme::textOn of their fill)
+const sf::Color& NODE = theme::active.node;
+const sf::Color& EDGE = theme::active.edge;
+const sf::Color& RED_NODE = theme::active.redNode;
+const sf::Color& BLACK_NODE = theme::active.blackNode;
+const sf::Color& CELL = theme::active.cellOpen;
+const sf::Color& MUTED = theme::active.muted;
 
 ImU32 u32(sf::Color color) {
 	return IM_COL32(color.r, color.g, color.b, color.a);
@@ -182,6 +183,20 @@ void drawDisc(sf::RenderTarget& target, sf::Vector2f at, float radius, sf::Color
 	circle.setOutlineColor(ring);
 	circle.setOutlineThickness(ringWidth);
 	target.draw(circle);
+	// With patterns on, the ring's mark also shows as its pattern inside the node (else the fill's: a
+	// red node of a red-black tree)
+	if (theme::patterns()) {
+		sf::VertexArray pattern(sf::PrimitiveType::Triangles);
+		sf::Color mark = theme::patternOf(ring) != theme::Pattern::None ? ring : fill;
+		patterns::addCircle(pattern, at, radius, mark, fill);
+		target.draw(pattern);
+	}
+}
+
+// Black or white text on a fill, with the fill's alpha
+ImU32 labelOn(sf::Color fill) {
+	sf::Color ink = theme::textOn(fill);
+	return IM_COL32(ink.r, ink.g, ink.b, fill.a);
 }
 
 } // namespace
@@ -339,7 +354,7 @@ void StructuresMode::drawTree(sf::FloatRect area, const StructureState* before, 
 			target.draw(halo);
 		}
 		sf::Vector2f textAt = id == travelling ? lerp(travelFrom, item.at, t) : item.at;
-		caption::label({textAt.x, textAt.y}, std::to_string(key), u32(motion::faded(TEXT, item.alpha)),
+		caption::label({textAt.x, textAt.y}, std::to_string(key), labelOn(motion::faded(fill, item.alpha)),
 		               font * (item.radius < px(13.f) ? 0.8f : 1.f), false);
 		// Under the node: the AVL height and balance, the heap index, the union-find rank
 		std::string below;
@@ -383,6 +398,7 @@ void StructuresMode::drawCells(sf::FloatRect area, int array, const char* title,
 	float size = std::clamp(width / static_cast<float>(n), px(22.f), px(46.f));
 	int perRow = std::max(1, static_cast<int>(width / size));
 	std::vector<sf::Vector2f> centers(static_cast<size_t>(n));
+	std::vector<sf::Color> fills(static_cast<size_t>(n));
 	sf::VertexArray boxes(sf::PrimitiveType::Triangles);
 	for (int i = 0; i < n; i++) {
 		int row = i / perRow;
@@ -399,8 +415,11 @@ void StructuresMode::drawCells(sf::FloatRect area, int array, const char* title,
 		if (isCurrent && current->type == EventType::StructCell) {
 			fill = motion::mix(fill, theme::WRITE, 0.7f);
 		}
-		motion::addRect(boxes, {corner + sf::Vector2f{px(1.f), px(1.f)}, {size - px(2.f), size - px(2.f)}},
-		                fill);
+		sf::FloatRect inner{corner + sf::Vector2f{px(1.f), px(1.f)}, {size - px(2.f), size - px(2.f)}};
+		motion::addRect(boxes, inner, fill);
+		fills[static_cast<size_t>(i)] = fill;
+		bool written = isCurrent && current->type == EventType::StructCell;
+		patterns::addRect(boxes, inner, written ? theme::WRITE : markColour(mark), fill);
 		sf::Color frame = markColour(mark);
 		if (isCurrent && frame == sf::Color::Transparent) {
 			frame = theme::CURRENT;
@@ -424,7 +443,8 @@ void StructuresMode::drawCells(sf::FloatRect area, int array, const char* title,
 			at = lerp(centers[static_cast<size_t>(current->c)], at, t);
 		}
 		std::string text = v == EMPTY_CELL ? "" : v == TOMBSTONE ? "×" : std::to_string(v);
-		caption::label({at.x, at.y}, text, u32(v == TOMBSTONE ? MUTED : TEXT),
+		caption::label({at.x, at.y}, text,
+		               v == TOMBSTONE ? u32(MUTED) : labelOn(fills[static_cast<size_t>(i)]),
 		               font * (size < px(30.f) ? 0.75f : 0.95f), false);
 		sf::Vector2f c = centers[static_cast<size_t>(i)];
 		caption::label({c.x, c.y + size / 2.f + px(7.f)}, std::to_string(i), u32(MUTED), font * 0.65f, false);
@@ -509,8 +529,8 @@ void StructuresMode::drawChains(sf::FloatRect area, const StructureState* before
 		drawDisc(target, item.at, item.radius, motion::faded(fill, item.alpha),
 		         motion::faded(ring, item.alpha), ringWidth);
 		caption::label({item.at.x, item.at.y}, std::to_string(state.node(id).key),
-		               u32(motion::faded(TEXT, item.alpha)), font * (item.radius < px(12.f) ? 0.75f : 0.95f),
-		               false);
+		               labelOn(motion::faded(fill, item.alpha)),
+		               font * (item.radius < px(12.f) ? 0.75f : 0.95f), false);
 	}
 }
 
@@ -530,6 +550,7 @@ void StructuresMode::drawSlots(sf::FloatRect area) {
 	float top = area.position.y + std::max(0.f, (area.size.y - static_cast<float>(rows) * rowHeight) / 3.f);
 	sf::VertexArray boxes(sf::PrimitiveType::Triangles);
 	std::vector<sf::Vector2f> centers;
+	std::vector<sf::Color> fills;
 	for (int i = 0; i < m; i++) {
 		sf::Vector2f corner{area.position.x + static_cast<float>(i % perRow) * size,
 		                    top + static_cast<float>(i / perRow) * rowHeight};
@@ -537,7 +558,9 @@ void StructuresMode::drawSlots(sf::FloatRect area) {
 		centers.push_back(corner + sf::Vector2f{size / 2.f, size / 2.f});
 		long long v = s.cell(0, i);
 		StructMarkKind mark = s.cellMarkOf(0, i);
-		sf::Color fill = v == TOMBSTONE ? theme::BAR_DIMMED : v == EMPTY_CELL ? sf::Color{44, 48, 60} : CELL;
+		sf::Color fill = v == TOMBSTONE    ? theme::BAR_DIMMED
+		                 : v == EMPTY_CELL ? theme::colors().emptySlot
+		                                   : CELL;
 		if (mark == StructMarkKind::Found) {
 			fill = motion::mix(fill, theme::SORTED, 0.7f);
 		}
@@ -546,6 +569,9 @@ void StructuresMode::drawSlots(sf::FloatRect area) {
 			fill = motion::mix(fill, theme::WRITE, 0.7f);
 		}
 		motion::addRect(boxes, box, fill);
+		fills.push_back(fill);
+		bool written = isCurrent && current->type == EventType::StructCell;
+		patterns::addRect(boxes, box, written ? theme::WRITE : markColour(mark), fill);
 		sf::Color frame = markColour(mark);
 		if (isCurrent && frame == sf::Color::Transparent) {
 			frame = theme::CURRENT;
@@ -559,7 +585,8 @@ void StructuresMode::drawSlots(sf::FloatRect area) {
 		long long v = s.cell(0, i);
 		sf::Vector2f c = centers[static_cast<size_t>(i)];
 		std::string text = v == EMPTY_CELL ? "" : v == TOMBSTONE ? "×" : std::to_string(v);
-		caption::label({c.x, c.y}, text, u32(v == TOMBSTONE ? MUTED : TEXT), font, false);
+		caption::label({c.x, c.y}, text, v == TOMBSTONE ? u32(MUTED) : labelOn(fills[static_cast<size_t>(i)]),
+		               font, false);
 		caption::label({c.x, c.y + size / 2.f + px(8.f)}, std::to_string(i), u32(MUTED), font * 0.65f, false);
 	}
 }

@@ -3,6 +3,8 @@ import { CallSignature, formatCall } from '../core/call-stack';
 import { Event, EventType } from '../core/event';
 import { Player, StateOps } from '../core/player';
 import { Rng } from '../core/random';
+import { THEME } from './theme';
+import { controlKey } from './keys';
 
 /** The sentence above the drawing that says what the current step does; parts can have a colour */
 export interface CaptionPart {
@@ -204,6 +206,7 @@ export class RunController<S> {
 
   /** Keyboard shortcuts shared by the tabs. Returns true when the key was used. */
   key(e: KeyboardEvent): boolean {
+    if (controlKey(e)) return false; // the focused control handles it (see controlKey)
     if (this.player.waitingAtGate() && e.key >= '1' && e.key <= '4') {
       this.answer(Number(e.key) - 1);
       return true;
@@ -250,14 +253,17 @@ export class RunController<S> {
     if (e.type === EventType.Call) {
       return [
         { text: 'Call ' },
-        { text: call, colour: '#f0c846' },
-        { text: `   depth ${depth}`, colour: '#969eb4' },
+        { text: call, colour: THEME.compare },
+        { text: `   depth ${depth}`, colour: THEME.muted },
       ];
     }
     return [
       { text: 'Return from ' },
-      { text: call, colour: '#5abe78' },
-      { text: depth === 0 ? '   back at the top' : `   back to depth ${depth}`, colour: '#969eb4' },
+      { text: call, colour: THEME.sorted },
+      {
+        text: depth === 0 ? '   back at the top' : `   back to depth ${depth}`,
+        colour: THEME.muted,
+      },
     ];
   }
 

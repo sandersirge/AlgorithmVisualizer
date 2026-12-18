@@ -5,6 +5,7 @@
 
 #include "core/random.hpp"
 #include "gui/motion.hpp"
+#include "gui/patterns.hpp"
 #include "gui/playback.hpp"
 #include "gui/scale.hpp"
 #include "gui/theme.hpp"
@@ -304,7 +305,7 @@ void GraphMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 		                          centre + half + pan_,
 		                          {centre.x - half.x + pan_.x, centre.y + half.y + pan_.y}};
 		for (int i = 0; i < 4; i++) {
-			addLine(shapes, corners[i], corners[(i + 1) % 4], px(1.f), sf::Color{255, 255, 255, 28});
+			addLine(shapes, corners[i], corners[(i + 1) % 4], px(1.f), theme::ink(28));
 		}
 	}
 	// The path glows under its edges
@@ -338,9 +339,21 @@ void GraphMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 		if (e == currentEdge) {
 			addLine(shapes, line.from, line.to, width + px(5.f), theme::CURRENT);
 		} else if (e == hoverEdge_) {
-			addLine(shapes, line.from, line.to, width + px(3.f), sf::Color{255, 255, 255, 90});
+			addLine(shapes, line.from, line.to, width + px(3.f), theme::ink(90));
 		}
-		addLine(shapes, line.from, line.to, width, color);
+		// With patterns on, candidate edges are dashed and rejected ones dotted
+		switch (theme::strokeOf(color)) {
+		case theme::Stroke::Solid:
+			addLine(shapes, line.from, line.to, width, color);
+			break;
+		case theme::Stroke::Dashed:
+			motion::addDashes(shapes, line.from, line.to, 0.f, px(9.f), px(6.f), 0.f, width, color);
+			break;
+		case theme::Stroke::Dotted:
+			motion::addDashes(shapes, line.from, line.to, 0.f, std::max(width, px(3.f)), px(5.f), 0.f,
+			                  std::max(width, px(3.f)), color);
+			break;
+		}
 		if (graph_.directed()) {
 			sf::Vector2f dir = sf::Vector2f{line.normal.y, -line.normal.x};
 			addArrowHead(shapes, line.to, dir, px(13.f) + width, e == currentEdge ? theme::CURRENT : color);
@@ -351,10 +364,10 @@ void GraphMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 			// Flow algorithms: flow / capacity, orange when full
 			long long capacity = std::max(0LL, edge.weight);
 			ImU32 labelColor =
-			    flow >= capacity && capacity > 0 ? toU32(theme::WRITE) : toU32(sf::Color{215, 220, 232});
+			    flow >= capacity && capacity > 0 ? toU32(theme::WRITE) : toU32(theme::colors().edgeText);
 			weightLabels.push_back({{mid.x, mid.y}, std::format("{}/{}", flow, edge.weight), labelColor});
 		} else if (showWeights_ && !matching) {
-			ImU32 labelColor = edge.weight < 0 ? toU32(theme::GOAL) : toU32(sf::Color{215, 220, 232});
+			ImU32 labelColor = edge.weight < 0 ? toU32(theme::GOAL) : toU32(theme::colors().edgeText);
 			weightLabels.push_back({{mid.x, mid.y}, std::to_string(edge.weight), labelColor});
 		}
 		// The residual graph during a flow run: an edge with flow can take it back, a faint arrow the
@@ -362,12 +375,12 @@ void GraphMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 		if (flow != NO_LABEL && flow > 0 && !player_.atEnd()) {
 			sf::Vector2f side = -line.normal * px(line.twin ? 4.f : 7.f);
 			sf::Vector2f dir = sf::Vector2f{-line.normal.y, line.normal.x};
-			sf::Color faint{190, 200, 225, 95};
+			sf::Color faint = motion::faded(theme::colors().residual, 95.f / 255.f);
 			sf::Vector2f tip = line.from + side;
 			addLine(shapes, line.to + side, tip - dir * px(7.f), px(1.5f), faint);
 			addArrowHead(shapes, tip, dir, px(9.f), faint);
 			sf::Vector2f at = (line.from + line.to) / 2.f + side * 2.6f;
-			weightLabels.push_back({{at.x, at.y}, std::to_string(flow), toU32(sf::Color{150, 160, 190})});
+			weightLabels.push_back({{at.x, at.y}, std::to_string(flow), toU32(MUTED)});
 		}
 	}
 	// At the end, dashes march along the path from its start to its end
@@ -376,13 +389,13 @@ void GraphMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 		for (auto [u, v] : glowing) {
 			if (auto segment = segmentOf(u, v)) {
 				motion::addDashes(shapes, segment->first, segment->second, 0.f, px(8.f), px(12.f), offset,
-				                  px(2.f), sf::Color{255, 255, 255, 200});
+				                  px(2.f), theme::ink(200));
 			}
 		}
 	}
 	// The edge being drawn with the right mouse button
 	if (edgeFrom_ != -1) {
-		addLine(shapes, positionOf(edgeFrom_, area), mouse_, px(2.f), sf::Color{255, 255, 255, 140});
+		addLine(shapes, positionOf(edgeFrom_, area), mouse_, px(2.f), theme::ink(140));
 	}
 	// A particle runs along the edge the step considers (reached through, or marked)
 	if (moving && motion_.forward()) {
@@ -413,7 +426,7 @@ void GraphMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 					color = theme::WRITE;
 				}
 				motion::addDisc(shapes, at, px(15.f), motion::faded(color, 0.3f), 20);
-				motion::addDisc(shapes, at, px(7.f), sf::Color::White, 16);
+				motion::addDisc(shapes, at, px(7.f), theme::ink(255), 16);
 				motion::addDisc(shapes, at, px(4.5f), color, 12);
 			}
 		}
@@ -475,10 +488,19 @@ void GraphMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 			circle.setOutlineColor(theme::GOAL);
 			circle.setOutlineThickness(px(3.5f));
 		} else if (v == hoverNode_) {
-			circle.setOutlineColor(sf::Color{255, 255, 255, 150});
+			circle.setOutlineColor(theme::ink(150));
 			circle.setOutlineThickness(px(2.f));
 		}
 		target.draw(circle);
+		// With patterns on: the mark's pattern inside the node (not for group colours, which are no marks)
+		NodeMark mark = state.marks[i];
+		bool grouped =
+		    group >= 0 && (mark == NodeMark::Unseen || mark == NodeMark::Visited || mark == NodeMark::Path);
+		if (!grouped && theme::patterns()) {
+			sf::VertexArray pattern(sf::PrimitiveType::Triangles);
+			patterns::addCircle(pattern, p, radius, nodeFill(mark, -1), fill);
+			target.draw(pattern);
+		}
 		// A node with a group on the path (a bipartite check's odd cycle, D* Lite's walk): the fill
 		// shows the group, this ring the path
 		if (group >= 0 && state.marks[i] == NodeMark::Path) {
@@ -495,15 +517,11 @@ void GraphMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 			                motion::faded(theme::CURRENT, 0.5f + 0.5f * pulse));
 			target.draw(ring);
 		}
-		bool dark = fill == theme::PATH || fill == theme::FRONTIER || group >= 0 ||
-		            0.299f * fill.r + 0.587f * fill.g + 0.114f * fill.b > 150.f;
-		caption::label({p.x, p.y}, Graph::nodeName(v),
-		               dark ? IM_COL32(20, 22, 28, 255) : IM_COL32(235, 238, 245, 255), fontSize * 1.05f,
-		               false);
+		caption::label({p.x, p.y}, Graph::nodeName(v), toU32(theme::textOn(fill)), fontSize * 1.05f, false);
 		if (showValues_) {
 			std::string values = nodeValues(v);
 			if (!values.empty()) {
-				caption::label({p.x, p.y + nodeRadius() + px(11.f)}, values, toU32(sf::Color{225, 228, 238}),
+				caption::label({p.x, p.y + nodeRadius() + px(11.f)}, values, toU32(theme::TEXT),
 				               fontSize * 0.85f);
 			}
 		}

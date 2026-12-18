@@ -10,7 +10,6 @@ import { GridRenderer } from './grid-renderer';
 
 export const MAX_RACERS = 4;
 export const DEFAULT_RACERS = ['bfs', 'dijkstra', 'astar', 'jps'];
-const GOLD = '#f6c850';
 
 export interface PathStanding {
   place: string;
@@ -70,7 +69,7 @@ export class GridRaceModel {
     if (done.length === race.laneCount) {
       return [
         { text: 'Winner: ' },
-        { text: race.lane(done[0]).name, colour: GOLD },
+        { text: race.lane(done[0]).name, colour: THEME.gold },
         { text: ` after ${race.total(done[0])} cell operations` },
         { text: `   ·   ${this.pathText(done[0])}`, colour: THEME.muted },
       ];
@@ -79,7 +78,7 @@ export class GridRaceModel {
     if (!done.length) caption.push({ text: '   ·   still searching', colour: THEME.muted });
     else {
       caption.push({ text: '   ·   first: ' });
-      caption.push({ text: race.lane(done[0]).name, colour: GOLD });
+      caption.push({ text: race.lane(done[0]).name, colour: THEME.gold });
       caption.push({ text: ` (${this.pathText(done[0])})`, colour: THEME.muted });
     }
     return caption;

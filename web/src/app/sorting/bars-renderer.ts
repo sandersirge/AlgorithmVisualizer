@@ -1,6 +1,15 @@
 import { Event, EventType, Operand } from '../core/event';
 import { SortState } from '../core/sort-state';
-import { THEME, easeInOut, easeOut, mixColour, withAlpha } from '../shared/theme';
+import {
+  THEME,
+  easeInOut,
+  easeOut,
+  fillPattern,
+  font,
+  mixColour,
+  readable,
+  withAlpha,
+} from '../shared/theme';
 
 export interface BarsScene {
   state: SortState;
@@ -75,7 +84,7 @@ export function drawBars(
   if (!scene.keepBackground) ctx.clearRect(0, 0, w, h);
   if (n === 0) {
     ctx.fillStyle = THEME.muted;
-    ctx.font = '15px system-ui';
+    ctx.font = font(15);
     ctx.textAlign = 'center';
     ctx.fillText('No values: type some numbers or pick a size', w / 2, h / 2);
     return;
@@ -200,12 +209,12 @@ export function drawBars(
 
   // Numbers and index labels
   if (scene.showNumbers) {
-    ctx.font = `${Math.min(13, Math.max(9, L.slot * 0.45))}px system-ui`;
+    ctx.font = font(Math.min(13, Math.max(9, L.slot * 0.45)));
     ctx.textAlign = 'center';
     for (let i = 0; i < n; i++) {
       const height = heightOf(state.values[i], L.mainTop, L.mainBottom);
       const cx = L.x0 + (i + 0.5) * L.slot;
-      ctx.fillStyle = highlight.has(i) ? highlight.get(i)! : THEME.text;
+      ctx.fillStyle = highlight.has(i) ? readable(highlight.get(i)!, THEME.canvas) : THEME.text;
       ctx.fillText(String(state.values[i]), cx, L.mainBottom - height - 5);
       ctx.fillStyle = THEME.muted;
       ctx.fillText(String(i), cx, L.mainBottom + 14);
@@ -259,8 +268,8 @@ export function drawBars(
     ctx.stroke();
     const relation = e.value < 0 ? '<' : e.value > 0 ? '>' : '=';
     const left = e.a < e.b ? relation : relation === '<' ? '>' : relation === '>' ? '<' : '=';
-    ctx.fillStyle = THEME.compare;
-    ctx.font = 'bold 14px system-ui';
+    ctx.fillStyle = readable(THEME.compare, THEME.canvas);
+    ctx.font = font(14, 'bold');
     ctx.textAlign = 'center';
     ctx.fillText(left, (a + b) / 2, top - 4);
     ctx.globalAlpha = 1;
@@ -300,7 +309,7 @@ export function drawBars(
     label(ctx, 'counts', L.x0, L.countsTop - 8);
     const slot = L.width / used;
     const maxCount = Math.max(1, ...state.counts.slice(0, used), n);
-    ctx.font = '10px system-ui';
+    ctx.font = font(10);
     ctx.textAlign = 'center';
     for (let i = 0; i < used; i++) {
       const value = state.counts[i];
@@ -314,7 +323,7 @@ export function drawBars(
       }
       drawBar(ctx, x, L.countsBottom - hgt, slot * 0.8, hgt, active ? THEME.write : THEME.aux);
       if (slot > 16) {
-        ctx.fillStyle = active ? THEME.write : THEME.muted;
+        ctx.fillStyle = active ? readable(THEME.write, THEME.canvas) : THEME.muted;
         ctx.fillText(String(value), x + slot * 0.4, L.countsBottom - hgt - 3);
       }
     }
@@ -339,7 +348,7 @@ function drawBar(
 ): void {
   const r = Math.min(3, w / 3);
   if (lifted) {
-    ctx.shadowColor = withAlpha(colour.startsWith('#') ? colour : '#ffffff', 0.6);
+    ctx.shadowColor = withAlpha(colour, 0.6);
     ctx.shadowBlur = 14;
   }
   ctx.fillStyle = colour;
@@ -348,6 +357,8 @@ function drawBar(
   else ctx.rect(x, y, w, h);
   ctx.fill();
   ctx.shadowBlur = 0;
+  // With patterns on, the mark's pattern (the bar colour names the mark)
+  fillPattern(ctx, x, y, w, h, colour);
 }
 
 function glow(
@@ -367,7 +378,7 @@ function glow(
 
 function label(ctx: CanvasRenderingContext2D, text: string, x: number, y: number): void {
   ctx.fillStyle = THEME.muted;
-  ctx.font = '11px system-ui';
+  ctx.font = font(11);
   ctx.textAlign = 'left';
   ctx.fillText(text, x, y);
 }

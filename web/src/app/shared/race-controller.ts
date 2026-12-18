@@ -1,6 +1,7 @@
 import { signal } from '@angular/core';
 import { Player } from '../core/player';
 import { Race } from '../core/race';
+import { controlKey } from './keys';
 
 const PREFETCH_PER_FRAME = 20_000;
 const MAX_STEP_ANIMATION = 260;
@@ -118,6 +119,7 @@ export class RaceController<R extends Race<unknown>> implements FrameSource {
 
   /** Space, arrows (Shift: 10 operations), Home, End, + and -. Returns true when the key was used. */
   key(e: KeyboardEvent): boolean {
+    if (controlKey(e)) return false; // the focused control handles it (see controlKey)
     switch (e.key) {
       case ' ':
         this.togglePlay();

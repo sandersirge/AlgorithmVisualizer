@@ -1,5 +1,6 @@
 #include "gui/grid_race_view.hpp"
 
+#include "gui/patterns.hpp"
 #include "gui/scale.hpp"
 #include "gui/theme.hpp"
 #include "gui/ui.hpp"
@@ -17,11 +18,12 @@ namespace {
 
 constexpr const char* DEFAULT_RACERS[] = {"bfs", "dijkstra", "astar", "jps"};
 
-const sf::Color LANE{38, 42, 52};
-const sf::Color LANE_DONE{34, 48, 42};
-const sf::Color TEXT{225, 228, 238};
-const sf::Color MUTED{150, 158, 180};
-const sf::Color GOLD{246, 200, 80};
+// Colours of the active theme
+const sf::Color& LANE = theme::active.lane;
+const sf::Color& LANE_DONE = theme::active.laneDone;
+const sf::Color& TEXT = theme::active.text;
+const sf::Color& MUTED = theme::active.muted;
+const sf::Color& GOLD = theme::active.gold;
 
 ImU32 toU32(sf::Color color) {
 	return IM_COL32(color.r, color.g, color.b, color.a);
@@ -46,6 +48,27 @@ void addRect(sf::VertexArray& vertices, sf::FloatRect rect, sf::Color color) {
 }
 
 // A cell's colour: wall, or the ground (darker for heavier cells) tinted by the search's mark
+// The colour of a mark (for its pattern, see theme::patternOf)
+sf::Color markColour(NodeMark mark) {
+	switch (mark) {
+	case NodeMark::Frontier:
+		return theme::FRONTIER;
+	case NodeMark::Visited:
+		return theme::VISITED;
+	case NodeMark::FrontierB:
+		return theme::FRONTIER_B;
+	case NodeMark::VisitedB:
+		return theme::VISITED_B;
+	case NodeMark::Scanned:
+		return theme::SCANNED;
+	case NodeMark::Path:
+		return theme::PATH;
+	case NodeMark::Unseen:
+		break;
+	}
+	return sf::Color::Transparent;
+}
+
 sf::Color cellColor(const Grid& grid, NodeMark mark, int cell) {
 	if (grid.isWall(cell)) {
 		return theme::CELL_WALL;
@@ -198,7 +221,7 @@ void GridRaceView::info() {
 			ImGui::TableNextColumn();
 			int place = race_.place(i);
 			if (place > 0) {
-				ImGui::TextColored(place == 1 ? ImVec4{0.96f, 0.78f, 0.31f, 1.f} : ui::MUTED, "%s",
+				ImGui::TextColored(place == 1 ? ui::markText(GOLD) : ui::MUTED, "%s",
 				                   race_playback::ordinal(place).c_str());
 			} else {
 				ImGui::TextDisabled("...");
@@ -208,7 +231,7 @@ void GridRaceView::info() {
 			ImGui::TableNextColumn();
 			bool best = race_.finished(i) && !race_.path(i).empty() && race_.pathCost(i) == cheapest;
 			if (best) {
-				ImGui::TextColored(ImVec4{0.45f, 0.8f, 0.5f, 1.f}, "%s", pathText(i).c_str());
+				ImGui::TextColored(ui::SUCCESS, "%s", pathText(i).c_str());
 				ImGui::SetItemTooltip("The cheapest path among the racers");
 			} else {
 				ImGui::TextUnformatted(pathText(i).c_str());
@@ -273,7 +296,7 @@ void GridRaceView::draw(sf::RenderTarget& target, sf::FloatRect area) {
 		float pad = px(8.f);
 		labels.push_back({{box.position.x + pad, box.position.y + px(5.f)},
 		                  std::string(race_.lane(i).name),
-		                  toU32(place == 1 ? GOLD : TEXT),
+		                  toU32(place == 1 ? theme::readable(GOLD, place > 0 ? LANE_DONE : LANE) : TEXT),
 		                  false});
 		std::string status = place > 0
 		                         ? std::format("{}  ·  {} ops", race_playback::ordinal(place), race_.total(i))
@@ -313,7 +336,12 @@ void GridRaceView::draw(sf::RenderTarget& target, sf::FloatRect area) {
 			                     {cell - cellGap - 2 * inset, cell - cellGap - 2 * inset}};
 		};
 		for (int c = 0; c < grid.nodeCount(); c++) {
-			addRect(shapes, rectOf(c, 0.f), cellColor(grid, state.marks[static_cast<std::size_t>(c)], c));
+			NodeMark mark = state.marks[static_cast<std::size_t>(c)];
+			sf::Color color = cellColor(grid, mark, c);
+			addRect(shapes, rectOf(c, 0.f), color);
+			if (!grid.isWall(c)) {
+				patterns::addRect(shapes, rectOf(c, 0.f), markColour(mark), color);
+			}
 		}
 		float inset = std::max(1.f, cell * 0.18f);
 		addRect(shapes, rectOf(grid.start(), inset), theme::START);

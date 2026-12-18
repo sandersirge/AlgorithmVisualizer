@@ -25,12 +25,26 @@ struct Fonts {
 void setFonts(const Fonts& fonts);
 const Fonts& fonts();
 
-inline constexpr ImVec4 ACCENT{0.47f, 0.64f, 1.f, 1.f};
-inline constexpr ImVec4 MUTED{0.60f, 0.64f, 0.73f, 1.f};
-inline constexpr ImVec4 WARNING{0.96f, 0.72f, 0.38f, 1.f};
+// Text colours of the panels, from the active theme table (gui/theme.hpp; set by applyTheme)
+struct Ink {
+	ImVec4 accent, muted, warning, text, strong, danger, success, code, lineNumber;
+};
+extern Ink ink;
+inline const ImVec4& ACCENT = ink.accent;
+inline const ImVec4& MUTED = ink.muted;
+inline const ImVec4& WARNING = ink.warning;
+// The brightest text (the current line, a selected button's label): white on dark, black on light
+inline const ImVec4& STRONG = ink.strong;
+inline const ImVec4& DANGER = ink.danger; // a red button (quit, a wrong quiz answer)
+inline const ImVec4& SUCCESS = ink.success;
 
-// Colours and spacing of all ImGui widgets, at the current interface scale (gui/scale.hpp)
+// Colours and spacing of all ImGui widgets, at the current interface scale (gui/scale.hpp) and theme
 void applyTheme();
+// The View section of the About dialog: theme, palette, patterns and text size (applied by the app
+// before the next frame, see theme::takeChange)
+void viewSettings();
+// A mark colour (sf::Color) as text on the panels: readable against the panel background
+ImVec4 markText(sf::Color color);
 
 // A section heading: small accent-coloured capitals with a thin line and space above
 void section(const char* title);

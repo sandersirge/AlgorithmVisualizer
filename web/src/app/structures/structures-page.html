@@ -76,18 +76,18 @@
   <app-section title="Colours">
     <ul class="legend">
       @if (kind() === Kind.RedBlack) {
-        <li><i [style.background]="'#c83e3e'"></i>red node</li>
-        <li><i [style.background]="'#282a34'" style="outline: 1px solid #555"></i>black node</li>
+        <li><app-swatch role="redNode" />red node</li>
+        <li><app-swatch role="blackNode" />black node</li>
       }
-      <li><i [style.background]="theme.compare"></i>compared / walked past</li>
-      <li><i [style.background]="theme.sorted"></i>found</li>
-      <li><i [style.background]="theme.frontier"></i>being worked on</li>
+      <li><app-swatch role="compare" />compared / walked past</li>
+      <li><app-swatch role="sorted" />found</li>
+      <li><app-swatch role="frontier" />being worked on</li>
       @if (kind() === Kind.Avl || kind() === Kind.RedBlack) {
-        <li><i [style.background]="theme.pivot"></i>rotation pivot</li>
+        <li><app-swatch role="pivot" />rotation pivot</li>
       }
-      <li><i [style.background]="theme.write"></i>just written</li>
+      <li><app-swatch role="write" />just written</li>
       @if (kind() === Kind.HashProbing) {
-        <li><i [style.background]="theme.barDimmed"></i>× tombstone (deleted)</li>
+        <li><app-swatch role="barDimmed" />× tombstone (deleted)</li>
       }
     </ul>
   </app-section>
@@ -108,7 +108,14 @@
 
 <main class="stage">
   <div class="caption"><app-caption [parts]="caption()" /></div>
-  <app-stage-canvas #canvas class="canvas" [draw]="drawFn" [ctrl]="ctrl" />
+  <app-stage-canvas
+    #canvas
+    class="canvas"
+    [draw]="drawFn"
+    [ctrl]="ctrl"
+    label="Data structure drawing"
+    [caption]="caption()"
+  />
   <app-playback-bar [ctrl]="ctrl" unit="operation" />
 </main>
 
@@ -138,6 +145,14 @@
       [stepLog]="stepLog"
       [name]="structure().id"
       [link]="link"
+    />
+  </app-section>
+  <app-section title="Scenario">
+    <app-scenario-panel
+      tab="structures"
+      [scenario]="scenario"
+      [load]="loadScenario"
+      [notice]="scenarioNotice()"
     />
   </app-section>
 </aside>

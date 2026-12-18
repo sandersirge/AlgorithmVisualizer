@@ -36,12 +36,14 @@ import {
 } from '../core/graph-state';
 import { Optimality, PATH_ALGORITHMS, PathAlgorithm } from '../core/paths';
 import { Rng } from '../core/random';
+import { Scenario, scenarioCode } from '../core/scenario';
 import { ExportPanel } from '../shared/export-panel';
 import { PlaybackBar } from '../shared/playback-bar';
 import { Caption, RunController, follow } from '../shared/run-controller';
 import { CallStack, CaptionView, Pseudocode, Quiz, Section, Stats } from '../shared/run-panels';
 import { Settings, shareLink, startSettings, urlOptions } from '../shared/settings';
 import { DrawFn, StageCanvas } from '../shared/stage-canvas';
+import { ScenarioLoader, ScenarioPanel, scenarioFromAddress } from '../shared/scenario-panel';
 import { THEME } from '../shared/theme';
 import { Wording, captionWords, worded } from './graph-captions';
 import {
@@ -55,6 +57,7 @@ import {
   toGraph,
   zoomAt,
 } from './graph-renderer';
+import { Swatch } from '../shared/swatch';
 
 /** One entry of the algorithm list: a path search or a graph algorithm */
 interface Entry {
@@ -87,6 +90,7 @@ const ERRORS_SHOWN = 6;
   selector: 'app-graph-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    Swatch,
     PlaybackBar,
     CaptionView,
     Section,
@@ -96,6 +100,7 @@ const ERRORS_SHOWN = 6;
     Quiz,
     StageCanvas,
     ExportPanel,
+    ScenarioPanel,
   ],
   templateUrl: './graph-page.html',
   styles: `
@@ -162,6 +167,8 @@ export class GraphPage implements OnInit, OnDestroy {
   protected readonly importDirected = signal(false);
   protected readonly importErrors = signal<string[]>([]);
   protected readonly exportNote = signal('');
+  /** What loading ?scenario= said */
+  protected readonly scenarioNotice = signal('');
   /** The TSP tour cost needs all-pairs distances of the run's graph: computed once per run */
   private tourDistances: number[] | null = null;
 
@@ -428,6 +435,8 @@ export class GraphPage implements OnInit, OnDestroy {
     this.ctrl.start();
     const step = Number(urlOptions().get('step'));
     if (step > 0) this.ctrl.seek(step);
+    // ?scenario=CODE: its graph (with the edits), algorithm and step
+    this.scenarioNotice.set(scenarioFromAddress('graph', this.loadScenario));
   }
 
   private nodeIndex(name: string): number {
@@ -450,7 +459,7 @@ export class GraphPage implements OnInit, OnDestroy {
     s.set('graph.speed', Math.round(this.ctrl.speed() * 100) / 100);
   }
 
-  /** An address that opens this tab with the same generated graph and step (edits are not included) */
+  /** An address that opens this tab with the same graph and step (with the edits: scenario=) */
   protected link = (): string => {
     const options: Record<string, string | number | boolean> = {
       algorithm: this.entry().id,
@@ -462,7 +471,47 @@ export class GraphPage implements OnInit, OnDestroy {
     const q = this.query();
     if (q) options['query'] = `${Graph.nodeName(q[0])},${Graph.nodeName(q[1])}`;
     if (this.ctrl.player.cursor > 0) options['step'] = this.ctrl.player.cursor;
+    options['scenario'] = scenarioCode(this.scenario()!);
     return shareLink('graph', options);
+  };
+
+  protected scenario = (): Scenario | null => ({
+    algorithm: this.entry().id,
+    step: this.ctrl.player.cursor,
+    input: { tab: 'graph', graph: this.graph.clone() },
+  });
+
+  /**
+   * The graph replaces the edited one (an undo step); an algorithm that needs a directed or an
+   * undirected graph switches Directed (with a note), as choosing it does
+   */
+  protected loadScenario: ScenarioLoader = (scenario, notes) => {
+    const input = scenario.input;
+    if (input.tab !== 'graph') return 'Not a graph scenario.';
+    const entry = this.entries.find((e) => e.id === scenario.algorithm);
+    if (entry) this.entry.set(entry);
+    else if (scenario.algorithm)
+      notes.push(`Unknown algorithm "${scenario.algorithm}": kept ${this.entry().name}.`);
+    this.remember();
+    this.graph = input.graph.clone();
+    this.nodeCount.set(Math.min(Math.max(this.graph.nodeCount(), 2), Graph.MAX_NODES));
+    const algorithm = this.entry().graph;
+    if (algorithm && algorithm.kind !== GraphKind.Any) {
+      const directed = algorithm.kind === GraphKind.Directed;
+      if (this.graph.directed() !== directed) {
+        this.graph.setDirected(directed);
+        notes.push(
+          `${algorithm.name} needs ${directed ? 'a directed' : 'an undirected'} graph: ` +
+            `Directed was switched ${directed ? 'on' : 'off'}.`,
+        );
+      }
+    }
+    this.directed.set(this.graph.directed());
+    this.view = IDENTITY_VIEW;
+    this.forget();
+    this.changed();
+    this.ctrl.seek(scenario.step);
+    return '';
   };
 
   ngOnDestroy(): void {
@@ -972,7 +1021,7 @@ export class GraphPage implements OnInit, OnDestroy {
             return worded(
               words.rejected ?? { before: 'Drop edge ', after: ': its ends are already connected' },
               this.edgeName(e.a),
-              '#c8646a',
+              THEME.rejected,
             );
           case EdgeMark.Cut:
             return [

@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnDestroy, input, signal } from '@angular/core';
 import { GifWriter } from '../core/gif-writer';
 import { StageCanvas } from './stage-canvas';
+import { THEME } from './theme';
 
 /**
  * Export: the step log as text, a PNG of the drawing, and a video recording of the drawing while
@@ -59,12 +60,12 @@ import { StageCanvas } from './stage-canvas';
       gap: 6px;
     }
     .stop {
-      background: #9e3338;
+      background: var(--danger);
       animation: pulse 1.2s infinite;
     }
     .message {
       color: var(--muted);
-      font-size: 12px;
+      font-size: calc(12px * var(--text-scale, 1));
       margin: 6px 0 0;
     }
     @keyframes pulse {
@@ -167,7 +168,7 @@ export class ExportPanel implements OnDestroy {
     this.message.set('');
     const capture = (): void => {
       // The page background behind the (transparent) drawing
-      ctx.fillStyle = GIF_BACKGROUND;
+      ctx.fillStyle = THEME.canvas; // the active theme's canvas
       ctx.fillRect(0, 0, width, height);
       ctx.drawImage(source, 0, 0, width, height);
       writer.addFrame(ctx.getImageData(0, 0, width, height).data, 10);
@@ -197,16 +198,19 @@ export class ExportPanel implements OnDestroy {
   }
 
   private fileName(): string {
-    const stamp = new Date().toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-');
-    return `algoviz-${this.name()}-${stamp}`;
+    return `algoviz-${this.name()}-${exportStamp()}`;
   }
 }
 
 const MAX_GIF_WIDTH = 720;
 const MAX_GIF_FRAMES = 600;
-const GIF_BACKGROUND = '#20232b';
 
-function download(blob: Blob, name: string): void {
+/** The date and time in export file names: 20261218-231530 */
+export function exportStamp(): string {
+  return new Date().toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-');
+}
+
+export function download(blob: Blob, name: string): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;

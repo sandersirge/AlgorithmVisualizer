@@ -1,5 +1,6 @@
 #include "gui/ui.hpp"
 
+#include "gui/patterns.hpp"
 #include "gui/scale.hpp"
 #include "gui/theme.hpp"
 
@@ -20,6 +21,18 @@ ImU32 u32(ImVec4 color, float alpha = 1.f) {
 
 ImVec4 toVec4(sf::Color color) {
 	return {color.r / 255.f, color.g / 255.f, color.b / 255.f, color.a / 255.f};
+}
+
+Ink inkOf(const theme::Colors& c) {
+	return {.accent = toVec4(c.accent),
+	        .muted = toVec4(c.uiMuted),
+	        .warning = toVec4(c.warning),
+	        .text = toVec4(c.uiText),
+	        .strong = toVec4(theme::textOn(c.panel)),
+	        .danger = toVec4(c.danger),
+	        .success = toVec4(c.success),
+	        .code = toVec4(c.codeText),
+	        .lineNumber = toVec4(c.lineNumber)};
 }
 
 // Pushes a font when it was loaded
@@ -66,10 +79,23 @@ const Fonts& fonts() {
 	return currentFonts;
 }
 
+Ink ink = inkOf(theme::colors());
+
+ImVec4 markText(sf::Color color) {
+	return toVec4(theme::readable(color, theme::colors().panel));
+}
+
 void applyTheme() {
+	const theme::Colors& t = theme::colors();
+	bool light = theme::look() == theme::Look::Light;
+	ink = inkOf(t);
 	ImGuiStyle& style = ImGui::GetStyle();
-	style = ImGuiStyle{}; // from scratch: this runs again when the interface scale changes
-	ImGui::StyleColorsDark(&style);
+	style = ImGuiStyle{}; // from scratch: this runs again when the interface scale or the theme changes
+	if (light) {
+		ImGui::StyleColorsLight(&style);
+	} else {
+		ImGui::StyleColorsDark(&style);
+	}
 	style.WindowPadding = ImVec2{16.f, 14.f};
 	style.FramePadding = ImVec2{10.f, 6.f};
 	style.ItemSpacing = ImVec2{10.f, 8.f};
@@ -85,44 +111,92 @@ void applyTheme() {
 	style.TabRounding = 6.f;
 	style.ScrollbarRounding = 6.f;
 	style.WindowBorderSize = 0.f;
-	style.FrameBorderSize = 0.f;
+	style.FrameBorderSize = light ? 1.f : 0.f; // light widgets need an edge against the light panel
 	style.SeparatorTextBorderSize = 1.f;
 
 	ImVec4* c = style.Colors;
-	const ImVec4 background{0.105f, 0.115f, 0.145f, 1.f};
-	const ImVec4 frame{0.165f, 0.180f, 0.225f, 1.f};
-	const ImVec4 frameHover{0.205f, 0.225f, 0.285f, 1.f};
-	const ImVec4 accentDim{0.30f, 0.42f, 0.70f, 1.f};
-	c[ImGuiCol_Text] = ImVec4{0.90f, 0.91f, 0.95f, 1.f};
+	const ImVec4 frame = toVec4(t.frame);
+	const ImVec4 frameHover = toVec4(t.frameHover);
+	const ImVec4 accentDim = toVec4(t.accentDim);
+	c[ImGuiCol_Text] = ink.text;
 	c[ImGuiCol_TextDisabled] = MUTED;
-	c[ImGuiCol_WindowBg] = background;
+	c[ImGuiCol_WindowBg] = toVec4(t.panel);
 	c[ImGuiCol_ChildBg] = ImVec4{0.f, 0.f, 0.f, 0.f};
-	c[ImGuiCol_PopupBg] = ImVec4{0.13f, 0.14f, 0.18f, 0.98f};
-	c[ImGuiCol_Border] = ImVec4{0.24f, 0.26f, 0.32f, 1.f};
+	c[ImGuiCol_PopupBg] = toVec4(t.popup);
+	c[ImGuiCol_Border] = toVec4(t.border);
 	c[ImGuiCol_FrameBg] = frame;
 	c[ImGuiCol_FrameBgHovered] = frameHover;
 	c[ImGuiCol_FrameBgActive] = frameHover;
-	c[ImGuiCol_Button] = ImVec4{0.20f, 0.23f, 0.30f, 1.f};
+	c[ImGuiCol_Button] = toVec4(t.button);
 	c[ImGuiCol_ButtonHovered] = accentDim;
-	c[ImGuiCol_ButtonActive] = ACCENT;
-	c[ImGuiCol_Header] = ImVec4{0.22f, 0.27f, 0.38f, 1.f};
+	c[ImGuiCol_ButtonActive] = accentDim;
+	c[ImGuiCol_Header] = toVec4(t.header);
 	c[ImGuiCol_HeaderHovered] = accentDim;
-	c[ImGuiCol_HeaderActive] = ACCENT;
+	c[ImGuiCol_HeaderActive] = accentDim;
 	c[ImGuiCol_CheckMark] = ACCENT;
-	c[ImGuiCol_SliderGrab] = ACCENT;
-	c[ImGuiCol_SliderGrabActive] = ImVec4{0.62f, 0.75f, 1.f, 1.f};
-	c[ImGuiCol_Separator] = ImVec4{0.22f, 0.24f, 0.30f, 1.f};
+	// The slider's value is drawn over the grab: in the light theme dark text needs a lighter grab
+	const ImVec4 grab = light ? ImVec4{ACCENT.x + (1.f - ACCENT.x) * 0.4f, ACCENT.y + (1.f - ACCENT.y) * 0.4f,
+	                                   ACCENT.z + (1.f - ACCENT.z) * 0.4f, 1.f}
+	                          : ACCENT;
+	c[ImGuiCol_SliderGrab] = grab;
+	c[ImGuiCol_SliderGrabActive] = grab;
+	c[ImGuiCol_Separator] = toVec4(t.border);
 	c[ImGuiCol_Tab] = frame;
 	c[ImGuiCol_TabHovered] = accentDim;
-	c[ImGuiCol_TabSelected] = ImVec4{0.27f, 0.36f, 0.58f, 1.f};
+	c[ImGuiCol_TabSelected] = toVec4(t.tabSelected);
 	c[ImGuiCol_TabSelectedOverline] = ACCENT;
 	c[ImGuiCol_TableHeaderBg] = frame;
-	c[ImGuiCol_TableBorderStrong] = ImVec4{0.24f, 0.26f, 0.32f, 1.f};
-	c[ImGuiCol_TableBorderLight] = ImVec4{0.20f, 0.22f, 0.27f, 1.f};
+	c[ImGuiCol_TableBorderStrong] = toVec4(t.border);
+	c[ImGuiCol_TableBorderLight] = toVec4(t.frame);
 	c[ImGuiCol_ScrollbarBg] = ImVec4{0.f, 0.f, 0.f, 0.f};
 	c[ImGuiCol_ScrollbarGrab] = frameHover;
 	c[ImGuiCol_PlotHistogram] = accentDim; // progress bars
+	c[ImGuiCol_NavCursor] = ACCENT;        // the keyboard focus frame
+	c[ImGuiCol_ModalWindowDimBg] = light ? ImVec4{0.2f, 0.22f, 0.28f, 0.35f} : ImVec4{0.f, 0.f, 0.f, 0.55f};
 	style.ScaleAllSizes(scale::factor());
+}
+
+void viewSettings() {
+	auto choice = [](const char* id, const char* label, bool selected) {
+		ImGui::SameLine();
+		bool clicked = ImGui::RadioButton(std::format("{}##{}", label, id).c_str(), selected);
+		return clicked && !selected;
+	};
+	float labelWidth = px(110.f);
+	ImGui::AlignTextToFramePadding();
+	ImGui::TextUnformatted("Theme");
+	ImGui::SameLine(labelWidth);
+	ImGui::Dummy({0.f, 0.f});
+	if (choice("theme", "Dark", theme::look() == theme::Look::Dark)) {
+		theme::set(theme::Look::Dark, theme::palette());
+	}
+	if (choice("theme", "Light", theme::look() == theme::Look::Light)) {
+		theme::set(theme::Look::Light, theme::palette());
+	}
+	ImGui::AlignTextToFramePadding();
+	ImGui::TextUnformatted("Palette");
+	ImGui::SameLine(labelWidth);
+	ImGui::Dummy({0.f, 0.f});
+	if (choice("palette", "Standard", theme::palette() == theme::Palette::Standard)) {
+		theme::set(theme::look(), theme::Palette::Standard);
+	}
+	if (choice("palette", "Colour-blind safe", theme::palette() == theme::Palette::ColourBlind)) {
+		theme::set(theme::look(), theme::Palette::ColourBlind);
+	}
+	ImGui::AlignTextToFramePadding();
+	ImGui::TextUnformatted("Text size");
+	ImGui::SameLine(labelWidth);
+	ImGui::Dummy({0.f, 0.f});
+	for (int size : theme::TEXT_SIZES) {
+		if (choice("text", std::format("{}%", size).c_str(), theme::textSize() == size)) {
+			theme::setTextSize(size);
+		}
+	}
+	bool patterns = theme::patterns();
+	if (ImGui::Checkbox("Patterns as well as colours", &patterns)) {
+		theme::setPatterns(patterns);
+	}
+	ImGui::SetItemTooltip("Hatching and dots inside marked bars, cells and nodes; dashed and dotted edges");
 }
 
 void section(const char* title) {
@@ -162,7 +236,7 @@ void title(std::string_view name, std::string_view tag) {
 }
 
 void paragraph(std::string_view text) {
-	ImGui::PushStyleColor(ImGuiCol_Text, ImVec4{0.78f, 0.80f, 0.87f, 1.f});
+	ImGui::PushStyleColor(ImGuiCol_Text, toVec4(theme::colors().paragraph));
 	ImGui::PushTextWrapPos(0.f);
 	ImGui::TextUnformatted(text.data(), text.data() + text.size());
 	ImGui::PopTextWrapPos();
@@ -189,7 +263,7 @@ void chips(std::initializer_list<std::pair<std::string_view, std::string>> items
 		ImGui::TableNextRow();
 		for (const auto& [label, value] : items) {
 			ImGui::TableNextColumn();
-			ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, u32(ImVec4{0.20f, 0.23f, 0.30f, 1.f}));
+			ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, u32(toVec4(theme::colors().button)));
 			{
 				FontScope font(currentFonts.small);
 				ImGui::TextColored(MUTED, "%.*s", static_cast<int>(label.size()), label.data());
@@ -209,7 +283,7 @@ void stats(const std::vector<std::pair<std::string, std::string>>& items) {
 	if (ImGui::BeginTable("stats", 2, ImGuiTableFlags_SizingStretchSame)) {
 		for (const auto& [label, value] : items) {
 			ImGui::TableNextColumn();
-			ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, u32(ImVec4{0.16f, 0.18f, 0.23f, 1.f}));
+			ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, u32(toVec4(theme::colors().panel2)));
 			{
 				FontScope font(currentFonts.heading);
 				ImGui::TextUnformatted(value.c_str());
@@ -228,8 +302,15 @@ void richText(const Caption& parts) {
 	bool lineStarted = false;
 	float spaceWidth = ImGui::CalcTextSize(" ").x;
 	float pendingGap = 0.f; // spaces seen since the last word (they may end the previous part)
+	// Mark colours are made readable on the panel (or the tinted card it usually sits in)
+	const theme::Colors& t = theme::colors();
+	sf::Color background = t.panel;
+	for (auto [channel, tint] : {std::pair{&background.r, t.accent.r}, std::pair{&background.g, t.accent.g},
+	                             std::pair{&background.b, t.accent.b}}) {
+		*channel = static_cast<std::uint8_t>(*channel + (tint - *channel) * 0.1f);
+	}
 	for (const CaptionPart& part : parts) {
-		ImVec4 color = toVec4(part.color);
+		ImVec4 color = toVec4(theme::captionColor(part.color, background, t.uiText));
 		std::string_view text = part.text;
 		size_t i = 0;
 		while (i < text.size()) {
@@ -271,12 +352,12 @@ void stepCard(const Caption& parts) {
 
 bool pseudocode(const std::vector<std::string_view>& lines, int current, std::vector<bool>* breakpoints) {
 	bool changed = false;
-	if (beginCard("pseudocode", ImVec4{0.5f, 0.55f, 0.7f, 1.f})) {
+	if (beginCard("pseudocode", MUTED)) {
 		FontScope font(currentFonts.mono);
 		ImDrawList* draw = ImGui::GetWindowDrawList();
 		float width = ImGui::GetContentRegionAvail().x;
 		float numberWidth = ImGui::CalcTextSize("00").x + px(10.f);
-		const ImU32 breakColour = IM_COL32(220, 70, 80, 255);
+		const ImU32 breakColour = ImGui::GetColorU32(DANGER);
 		for (int i = 0; i < static_cast<int>(lines.size()); i++) {
 			std::string line(lines[static_cast<size_t>(i)]);
 			ImVec2 p = ImGui::GetCursorScreenPos();
@@ -309,13 +390,10 @@ bool pseudocode(const std::vector<std::string_view>& lines, int current, std::ve
 				float r = ImGui::GetTextLineHeight() * 0.5f;
 				draw->AddCircleFilled({p.x + numberWidth / 2.f - px(4.f), p.y + r}, r, breakColour);
 			}
-			ImVec4 numberColour = marked   ? ImVec4{1.f, 1.f, 1.f, 1.f}
-			                      : active ? ACCENT
-			                               : ImVec4{0.42f, 0.45f, 0.53f, 1.f};
+			ImVec4 numberColour = marked ? STRONG : active ? ACCENT : ink.lineNumber;
 			ImGui::TextColored(numberColour, "%2d", i + 1);
 			ImGui::SameLine(startX + numberWidth);
-			ImGui::PushStyleColor(ImGuiCol_Text,
-			                      active ? ImVec4{1.f, 1.f, 1.f, 1.f} : ImVec4{0.80f, 0.82f, 0.88f, 1.f});
+			ImGui::PushStyleColor(ImGuiCol_Text, active ? STRONG : ink.code);
 			ImGui::PushTextWrapPos(0.f);
 			ImGui::TextUnformatted(line.c_str());
 			ImGui::PopTextWrapPos();
@@ -334,19 +412,19 @@ CodeView currentCodeView = CodeView::Pseudocode;
 ImVec4 tokenColour(CodeToken kind) {
 	switch (kind) {
 	case CodeToken::Keyword:
-		return toVec4(theme::PIVOT);
+		return markText(theme::PIVOT);
 	case CodeToken::Builtin:
-		return toVec4(theme::FRONTIER);
+		return markText(theme::FRONTIER);
 	case CodeToken::String:
-		return toVec4(theme::SORTED);
+		return markText(theme::SORTED);
 	case CodeToken::Number:
-		return toVec4(theme::WRITE);
+		return markText(theme::WRITE);
 	case CodeToken::Comment:
 		return MUTED;
 	case CodeToken::Plain:
 		break;
 	}
-	return {0.80f, 0.82f, 0.88f, 1.f};
+	return ink.code;
 }
 
 // Where a code line wraps when `columns` characters fit: [begin, end) of each row. Rows after the
@@ -400,8 +478,8 @@ bool codeViewToggle() {
 	for (CodeView view : {CodeView::Pseudocode, CodeView::Python}) {
 		bool active = view == currentCodeView;
 		ImGui::PushStyleColor(ImGuiCol_Button,
-		                      active ? ImVec4{0.27f, 0.36f, 0.58f, 1.f} : ImVec4{0.16f, 0.18f, 0.23f, 1.f});
-		ImGui::PushStyleColor(ImGuiCol_Text, active ? ImVec4{1.f, 1.f, 1.f, 1.f} : MUTED);
+		                      active ? toVec4(theme::colors().tabSelected) : toVec4(theme::colors().panel2));
+		ImGui::PushStyleColor(ImGuiCol_Text, active ? STRONG : MUTED);
 		if (view == CodeView::Python) {
 			ImGui::SameLine();
 		}
@@ -427,7 +505,7 @@ bool pythonCode(const CodeSnippet& snippet, int current, std::vector<bool>* brea
 	const ImVec4 tint{0.5f, 0.55f, 0.7f, 1.f};
 	const float rowGap = px(3.f);
 	const float padding = px(10.f);
-	const ImU32 breakColour = IM_COL32(220, 70, 80, 255);
+	const ImU32 breakColour = ImGui::GetColorU32(DANGER);
 
 	// Lay the lines out first: the box is as tall as the code, at most about 24 rows
 	float width = ImGui::GetContentRegionAvail().x - 2.f * px(12.f) - ImGui::GetStyle().ScrollbarSize;
@@ -439,8 +517,19 @@ bool pythonCode(const CodeSnippet& snippet, int current, std::vector<bool>* brea
 		rows.push_back(wrapRows(line.text, columns, std::min(indent, columns / 2)));
 		total += static_cast<float>(rows.back().size()) * lineHeight + rowGap;
 	}
-	float maxHeight = 24.f * (lineHeight + rowGap);
+	// ... and no taller than the panel it sits in, so the panel can show all of it at once
+	float rowHeight = lineHeight + rowGap;
+	float fits = ImGui::GetWindowHeight() - ImGui::GetStyle().WindowPadding.y * 2.f - 2.f * padding;
+	float maxHeight = std::max(8.f * rowHeight, std::min(24.f * rowHeight, fits));
 	float height = std::min(total, maxHeight) + 2.f * padding;
+	// The highlighted lines changed since the last frame: scroll the box and the panel to them
+	static const CodeSnippet* shownSnippet = nullptr;
+	static int shownLine = -2;
+	bool moved = &snippet != shownSnippet || current != shownLine;
+	shownSnippet = &snippet;
+	shownLine = current;
+	float markTop = -1.f; // where the highlighted lines will be on screen, -1 = none
+	float markBottom = -1.f;
 
 	ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4{tint.x, tint.y, tint.z, 0.10f});
 	ImGui::PushStyleColor(ImGuiCol_Border, ImVec4{tint.x, tint.y, tint.z, 0.25f});
@@ -503,9 +592,7 @@ bool pythonCode(const CodeSnippet& snippet, int current, std::vector<bool>* brea
 				float r = lineHeight * 0.5f;
 				draw->AddCircleFilled({p.x + numberWidth / 2.f - px(4.f), p.y + r}, r, breakColour);
 			}
-			ImVec4 numberColour = marked   ? ImVec4{1.f, 1.f, 1.f, 1.f}
-			                      : active ? ACCENT
-			                               : ImVec4{0.42f, 0.45f, 0.53f, 1.f};
+			ImVec4 numberColour = marked ? STRONG : active ? ACCENT : ink.lineNumber;
 			std::string number = std::format("{:>2}", i + 1);
 			draw->AddText({p.x, p.y}, u32(numberColour), number.c_str());
 			// One colour per character, then runs of equal colour per row
@@ -517,8 +604,8 @@ bool pythonCode(const CodeSnippet& snippet, int current, std::vector<bool>* brea
 			}
 			if (active) {
 				for (ImVec4& c : colours) {
-					c = ImVec4{c.x + (1.f - c.x) * 0.35f, c.y + (1.f - c.y) * 0.35f,
-					           c.z + (1.f - c.z) * 0.35f, 1.f};
+					c = ImVec4{c.x + (STRONG.x - c.x) * 0.35f, c.y + (STRONG.y - c.y) * 0.35f,
+					           c.z + (STRONG.z - c.z) * 0.35f, 1.f};
 				}
 			}
 			int indent = static_cast<int>(std::min(line.text.find_first_not_of(' '), line.text.size())) + 4;
@@ -546,30 +633,46 @@ bool pythonCode(const CodeSnippet& snippet, int current, std::vector<bool>* brea
 			ImGui::Dummy(ImVec2{boxWidth, lineBottom});
 		}
 		// Scroll the highlighted lines into view when they change (the reader may scroll meanwhile)
-		static const CodeSnippet* shownSnippet = nullptr;
-		static int shownLine = -2;
-		if ((&snippet != shownSnippet || current != shownLine) && firstTop >= 0.f) {
+		if (moved && firstTop >= 0.f) {
 			float view = ImGui::GetWindowHeight() - 2.f * padding;
 			float scroll = ImGui::GetScrollY();
 			if (firstTop - padding < scroll || lastBottom - padding > scroll + view) {
-				ImGui::SetScrollY(std::max(0.f, firstTop - padding - view * 0.25f));
+				scroll = std::max(0.f, firstTop - padding - view * 0.25f);
+				ImGui::SetScrollY(scroll);
 			}
+			// The scroll applies next frame: where the lines will be then, inside the box
+			float boxTop = ImGui::GetWindowPos().y;
+			float boxBottom = boxTop + ImGui::GetWindowHeight();
+			markTop = std::clamp(boxTop + firstTop - scroll, boxTop, boxBottom);
+			markBottom = std::clamp(boxTop + lastBottom - scroll + padding, boxTop, boxBottom);
 		}
-		shownSnippet = &snippet;
-		shownLine = current;
 		ImGui::PopStyleVar();
 	}
 	ImGui::EndChild();
 	ImGui::PopID();
 	ImGui::PopStyleVar(2);
 	ImGui::PopStyleColor(2);
+	// The panel too: the box may sit below its visible part (only when the lines change, so the reader
+	// can scroll the panel freely between steps)
+	if (markTop >= 0.f) {
+		float panelTop = ImGui::GetWindowPos().y;
+		float view = ImGui::GetWindowHeight();
+		float scroll = ImGui::GetScrollY();
+		float top = markTop - panelTop + scroll;
+		float bottom = markBottom - panelTop + scroll;
+		if (top < scroll) {
+			ImGui::SetScrollY(std::max(0.f, top - view * 0.25f));
+		} else if (bottom > scroll + view) {
+			ImGui::SetScrollY(std::max(0.f, std::min(top - view * 0.25f, bottom - view * 0.75f)));
+		}
+	}
 	return changed;
 }
 
 int callStack(const std::vector<std::string>& frames) {
 	constexpr int MAX_ROWS = 12;
 	int hovered = -1;
-	if (beginCard("callstack", ImVec4{0.5f, 0.55f, 0.7f, 1.f})) {
+	if (beginCard("callstack", MUTED)) {
 		if (frames.empty()) {
 			ImGui::TextDisabled("No call is active.");
 		}
@@ -594,10 +697,9 @@ int callStack(const std::vector<std::string>& frames) {
 			if (ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(rowMin, rowMax)) {
 				hovered = i;
 			}
-			ImGui::TextColored(top ? ACCENT : ImVec4{0.42f, 0.45f, 0.53f, 1.f}, "%d", i + 1);
+			ImGui::TextColored(top ? ACCENT : ink.lineNumber, "%d", i + 1);
 			ImGui::SameLine(startX + depthWidth);
-			ImGui::TextColored(top ? ImVec4{1.f, 1.f, 1.f, 1.f} : ImVec4{0.80f, 0.82f, 0.88f, 1.f}, "%s",
-			                   frames[static_cast<size_t>(i)].c_str());
+			ImGui::TextColored(top ? STRONG : ink.code, "%s", frames[static_cast<size_t>(i)].c_str());
 		}
 		if (count > MAX_ROWS) {
 			FontScope small(currentFonts.small);
@@ -611,9 +713,30 @@ int callStack(const std::vector<std::string>& frames) {
 void legend(sf::Color color, const char* label) {
 	ImVec2 p = ImGui::GetCursorScreenPos();
 	float h = ImGui::GetTextLineHeight();
-	ImGui::GetWindowDrawList()->AddRectFilled({p.x, p.y + h * 0.2f}, {p.x + h * 0.6f, p.y + h * 0.8f},
-	                                          IM_COL32(color.r, color.g, color.b, 255), px(3.f));
-	ImGui::Dummy(ImVec2{h * 0.6f, h});
+	ImDrawList* draw = ImGui::GetWindowDrawList();
+	ImU32 fill = IM_COL32(color.r, color.g, color.b, 255);
+	// With patterns on, the swatch shows the same cue as the drawing: the fill pattern, or for edges
+	// (the label says so) a line in the edge's dash style
+	float width = theme::patterns() ? h * 1.1f : h * 0.6f;
+	ImVec2 min{p.x, p.y + h * 0.2f};
+	ImVec2 max{p.x + width, p.y + h * 0.8f};
+	bool edge = theme::patterns() && std::string_view(label).find("edge") != std::string_view::npos;
+	if (edge) {
+		float y = p.y + h * 0.5f;
+		float thick = std::max(2.f, px(3.f));
+		theme::Stroke stroke = theme::strokeOf(color);
+		float dash = stroke == theme::Stroke::Dashed   ? px(5.f)
+		             : stroke == theme::Stroke::Dotted ? thick
+		                                               : width;
+		float gap = stroke == theme::Stroke::Dashed ? px(3.f) : thick;
+		for (float x = p.x; x < p.x + width; x += dash + gap) {
+			draw->AddLine({x, y}, {std::min(x + dash, p.x + width), y}, fill, thick);
+		}
+	} else {
+		draw->AddRectFilled(min, max, fill, px(3.f));
+		patterns::drawRect(draw, min, max, color, color);
+	}
+	ImGui::Dummy(ImVec2{width, h});
 	ImGui::SameLine(0.f, px(8.f));
 	FontScope font(currentFonts.small);
 	ImGui::TextUnformatted(label);
@@ -624,7 +747,7 @@ void keys(const char* keyCaps, const char* what) {
 	ImVec2 size = ImGui::CalcTextSize(keyCaps);
 	ImVec2 p = ImGui::GetCursorScreenPos();
 	ImGui::GetWindowDrawList()->AddRectFilled(p, {p.x + size.x + px(12.f), p.y + size.y + px(4.f)},
-	                                          u32(ImVec4{0.24f, 0.27f, 0.35f, 1.f}), px(4.f));
+	                                          u32(toVec4(theme::colors().button)), px(4.f));
 	ImGui::SetCursorScreenPos({p.x + px(6.f), p.y + px(2.f)});
 	ImGui::TextUnformatted(keyCaps);
 	ImGui::SameLine(0.f, px(14.f));

@@ -46,5 +46,12 @@ The address takes the desktop command line options: `#/sorting?algorithm=quick&v
 `#/structures?algorithm=avl&ops=insert%201%202%203`, `code=python` (the Python view), any settings
 key (`?grid.columns=60`) and `no-settings`.
 
+Every page has a Scenario section: *Save scenario* downloads the input as JSON, *Copy code* copies
+the short code, and *Open file…*, the code or link field and *Paste JSON* load one (desktop files and
+codes work too). *Copy link* adds `scenario=<code>`, so a link carries an edited grid or graph;
+opening it loads the scenario after the saved settings. The JSON text, the codes and the messages
+match the desktop app's (`core/scenario.spec.ts` and `tests/scenario_test.cpp` expect the same
+ones).
+
 The Python snippets come from `../code/*.py`: after editing one, run `npm run code` to regenerate
 `src/app/core/code-snippets.ts` (the desktop `code_test` fails while the two differ).

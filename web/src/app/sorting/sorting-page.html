@@ -193,12 +193,12 @@
 
     <app-section title="Colours">
       <ul class="legend">
-        <li><i [style.background]="'#f0c846'"></i>compared</li>
-        <li><i [style.background]="'#eb5a50'"></i>swapped</li>
-        <li><i [style.background]="'#f5963c'"></i>written</li>
-        <li><i [style.background]="'#be6eeb'"></i>pivot / held</li>
-        <li><i [style.background]="'#5abe78'"></i>in final place</li>
-        <li><i [style.background]="'#3e465a'"></i>outside the range</li>
+        <li><app-swatch role="compare" />compared</li>
+        <li><app-swatch role="swap" />swapped</li>
+        <li><app-swatch role="write" />written</li>
+        <li><app-swatch role="pivot" />pivot / held</li>
+        <li><app-swatch role="sorted" />in final place</li>
+        <li><app-swatch role="barDimmed" />outside the range</li>
       </ul>
     </app-section>
   }
@@ -234,13 +234,21 @@
   @switch (view()) {
     @case ('race') {
       <div class="caption"><app-caption [parts]="raceModel.caption()" /></div>
-      <app-stage-canvas #raceStage class="canvas" [draw]="raceDraw" [ctrl]="raceModel.ctrl" />
+      <app-stage-canvas
+        #raceStage
+        class="canvas"
+        [draw]="raceDraw"
+        [ctrl]="raceModel.ctrl"
+        label="Sorting race: each racer's array as bars"
+        [caption]="raceModel.caption()"
+      />
       <app-race-bar [ctrl]="$any(raceModel.ctrl)" />
     }
     @case ('benchmark') {
       <app-stage-canvas
         #benchStage
         class="canvas"
+        label="Benchmark chart: operations by input size, one curve per algorithm"
         [draw]="benchDraw"
         [ctrl]="bench.loop"
         (pointermove)="chartHover($event)"
@@ -258,7 +266,14 @@
     }
     @default {
       <div class="caption"><app-caption [parts]="caption()" /></div>
-      <app-stage-canvas #stage class="canvas" [draw]="drawFn" [ctrl]="ctrl" />
+      <app-stage-canvas
+        #stage
+        class="canvas"
+        [draw]="drawFn"
+        [ctrl]="ctrl"
+        label="Sorting: the array as bars"
+        [caption]="caption()"
+      />
       <app-playback-bar [ctrl]="ctrl" [unit]="unit()" />
     }
   }
@@ -413,6 +428,14 @@
         [stepLog]="stepLog"
         [name]="algorithm().id"
         [link]="link"
+      />
+    </app-section>
+    <app-section title="Scenario">
+      <app-scenario-panel
+        tab="sorting"
+        [scenario]="scenario"
+        [load]="loadScenario"
+        [notice]="scenarioNotice()"
       />
     </app-section>
   </aside>

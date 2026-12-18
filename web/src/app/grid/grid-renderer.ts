@@ -2,8 +2,15 @@ import { Event, EventType } from '../core/event';
 import { EdgeMark, GraphState, INF_DISTANCE, NodeMark } from '../core/graph-state';
 import { Grid } from '../core/grid';
 import { GridGraph } from '../core/grid-graph';
-import { GROUP_RGB } from '../graph/graph-renderer';
-import { THEME } from '../shared/theme';
+import {
+  GROUP_COLOURS,
+  THEME,
+  fillPattern,
+  font,
+  setStroke,
+  textOn,
+  withAlpha,
+} from '../shared/theme';
 
 type Rgb = [number, number, number];
 
@@ -21,45 +28,41 @@ const css = (c: Rgb, alpha = 1): string =>
     ? `rgb(${Math.round(c[0])}, ${Math.round(c[1])}, ${Math.round(c[2])})`
     : `rgba(${Math.round(c[0])}, ${Math.round(c[1])}, ${Math.round(c[2])}, ${alpha})`;
 
-const OPEN = hex(THEME.cellOpen);
-/** Dropped edges of the cell graph (the graph view's colour) */
-const REJECTED_EDGE: Rgb = [120, 62, 66];
-const HEAVY = hex(THEME.cellHeavy);
-const WALL = hex(THEME.cellWall);
-const MARK_COLOURS: Record<NodeMark, [Rgb, number] | null> = {
-  [NodeMark.Unseen]: null,
-  [NodeMark.Frontier]: [hex(THEME.frontier), 0.8],
-  [NodeMark.Visited]: [hex(THEME.visited), 0.7],
-  [NodeMark.Path]: [hex(THEME.path), 0.6],
-  [NodeMark.FrontierB]: [hex(THEME.frontierB), 0.8],
-  [NodeMark.VisitedB]: [hex(THEME.visitedB), 0.7],
-  [NodeMark.Scanned]: [hex(THEME.scanned), 0.65],
+// Colours of the active theme (read on every frame: the theme can change)
+const markColour = (mark: NodeMark): [string, number] | null => {
+  switch (mark) {
+    case NodeMark.Frontier:
+      return [THEME.frontier, 0.8];
+    case NodeMark.Visited:
+      return [THEME.visited, 0.7];
+    case NodeMark.Path:
+      return [THEME.path, 0.6];
+    case NodeMark.FrontierB:
+      return [THEME.frontierB, 0.8];
+    case NodeMark.VisitedB:
+      return [THEME.visitedB, 0.7];
+    case NodeMark.Scanned:
+      return [THEME.scanned, 0.65];
+    default:
+      return null;
+  }
 };
 
 // Maze builds (GridScene.building): the generator's marks, also on walls, and its sets as colours
-const BUILD_MARKS: Partial<Record<NodeMark, Rgb>> = {
-  [NodeMark.Frontier]: hex(THEME.frontier),
-  [NodeMark.Visited]: hex(THEME.visited),
-  [NodeMark.Scanned]: hex(THEME.scanned),
-};
-// The desktop app's group colours (graph_view::GROUP_COLORS)
-const SET_RGB: Rgb[] = [
-  [90, 190, 120],
-  [230, 150, 70],
-  [120, 140, 235],
-  [220, 90, 140],
-  [70, 185, 195],
-  [200, 190, 80],
-  [170, 110, 220],
-  [150, 200, 90],
-  [235, 110, 90],
-  [110, 170, 170],
-];
+const buildMark = (mark: NodeMark): string | null =>
+  mark === NodeMark.Frontier
+    ? THEME.frontier
+    : mark === NodeMark.Visited
+      ? THEME.visited
+      : mark === NodeMark.Scanned
+        ? THEME.scanned
+        : null;
 /**
  * Sets are numbered 0, 1, 2 (Eller) or by a room's cell (Kruskal); mixing the number spreads
  * neighbouring sets over the colours (as in the desktop app)
  */
-const setRgb = (set: number): Rgb => SET_RGB[(Math.imul(set, 0x9e3779b1) >>> 16) % SET_RGB.length];
+const setRgb = (set: number): Rgb =>
+  hex(GROUP_COLOURS[(Math.imul(set, 0x9e3779b1) >>> 16) % GROUP_COLOURS.length]);
 export const setColour = (set: number): string => css(setRgb(set));
 
 /** How long a cell takes to change colour, ms */
@@ -197,6 +200,10 @@ export class GridRenderer {
       } else {
         ctx.fillRect(x + inset, y + inset, size, size);
       }
+      // With patterns on, the mark's pattern once the cell has settled
+      const mark = s.building ? buildMark(marks[c]) : markColour(marks[c])?.[0];
+      if (mark && t >= 1 && (s.building || !grid.isWall(c)))
+        fillPattern(ctx, x, y, size, size, mark, css(colour));
     }
 
     // Ripples around freshly expanded cells
@@ -220,7 +227,7 @@ export class GridRenderer {
     // Search tree: a line from each reached cell towards its parent (part of the way for neighbours,
     // the whole way for jump points and Theta*'s parents far apart)
     if (s.showTree && L.cell >= 9 && s.state.parent.length === n && !s.cellGraph) {
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+      ctx.strokeStyle = withAlpha(THEME.ink, 0.28);
       ctx.lineWidth = Math.max(1, L.cell * 0.07);
       ctx.beginPath();
       for (let c = 0; c < n; c++) {
@@ -244,13 +251,14 @@ export class GridRenderer {
       ctx.save();
       ctx.lineCap = 'round';
       const styles: [EdgeMark, string, number][] = [
-        [EdgeMark.Rejected, css(REJECTED_EDGE), 0.08],
+        [EdgeMark.Rejected, THEME.rejected, 0.08],
         [EdgeMark.Candidate, THEME.frontier, 0.08],
         [EdgeMark.Tree, THEME.path, 0.2],
       ];
       for (const [mark, colour, width] of styles) {
         ctx.strokeStyle = colour;
         ctx.lineWidth = Math.max(1, L.cell * width);
+        setStroke(ctx, colour, ctx.lineWidth);
         ctx.beginPath();
         for (let e = 0; e < cellGraph.edgeCount(); e++) {
           if (s.state.edgeMarks[e] !== mark) continue;
@@ -265,14 +273,14 @@ export class GridRenderer {
 
     // Distances in the cells
     if (s.showNumbers && L.cell >= 24 && s.state.distance.length === n) {
-      ctx.font = `${Math.min(12, L.cell * 0.32)}px system-ui`;
+      ctx.font = font(Math.min(12, L.cell * 0.32));
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
       for (let c = 0; c < n; c++) {
         const d = s.state.distance[c];
         if (d >= INF_DISTANCE || marks[c] === NodeMark.Unseen) continue;
         const [x, y] = centre(c);
+        ctx.fillStyle = textOn(css(this.colourOf(grid, c, marks[c], s)));
         ctx.fillText(s.format(d), x, y);
       }
       ctx.textBaseline = 'alphabetic';
@@ -349,7 +357,7 @@ export class GridRenderer {
       ctx.stroke();
       if (s.atEnd) {
         ctx.shadowBlur = 0;
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
+        ctx.strokeStyle = withAlpha(THEME.ink, 0.75);
         ctx.lineWidth = Math.max(1, L.cell * 0.08);
         ctx.setLineDash([L.cell * 0.35, L.cell * 0.65]);
         ctx.lineDashOffset = -now / 40;
@@ -370,7 +378,7 @@ export class GridRenderer {
           ctx.arc(x, y, Math.max(1.5, L.cell * 0.16), 0, Math.PI * 2);
           ctx.fill();
         } else {
-          ctx.fillStyle = '#ffffff';
+          ctx.fillStyle = THEME.current;
           ctx.beginPath();
           ctx.arc(x, y, Math.max(3, L.cell * 0.42), 0, Math.PI * 2);
           ctx.fill();
@@ -391,14 +399,14 @@ export class GridRenderer {
     if (e && marked && e.a >= 0 && e.a < n) {
       const [x, y] = centre(e.a);
       const pulse = 0.5 + 0.5 * Math.sin(now / 130);
-      ctx.strokeStyle = `rgba(255, 255, 255, ${0.55 + 0.45 * pulse})`;
+      ctx.strokeStyle = withAlpha(THEME.current, 0.55 + 0.45 * pulse);
       ctx.lineWidth = Math.max(1.5, L.cell * 0.1);
       const r = L.cell * (0.5 + 0.08 * pulse);
       ctx.strokeRect(x - r, y - r, 2 * r, 2 * r);
       // Where it was reached from
       if (e.type === EventType.Reach && e.b >= 0) {
         const [px, py] = centre(e.b);
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
+        ctx.strokeStyle = withAlpha(THEME.current, 0.8);
         ctx.lineWidth = Math.max(1.5, L.cell * 0.12);
         ctx.beginPath();
         ctx.moveTo(px, py);
@@ -415,7 +423,7 @@ export class GridRenderer {
     if (s.hoverCell >= 0 && s.hoverCell < n) {
       const x = L.originX + grid.xOf(s.hoverCell) * L.cell;
       const y = L.originY + grid.yOf(s.hoverCell) * L.cell;
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
+      ctx.strokeStyle = withAlpha(THEME.ink, 0.5);
       ctx.lineWidth = 1.5;
       ctx.strokeRect(x + 0.5, y + 0.5, L.cell - gap - 1, L.cell - gap - 1);
     }
@@ -423,20 +431,29 @@ export class GridRenderer {
 
   private colourOf(grid: Grid, cell: number, mark: number, s: GridScene): Rgb {
     if (s.building) return this.buildColour(grid, cell, mark, s);
-    if (grid.isWall(cell)) return WALL;
-    const ground = mix(OPEN, HEAVY, (grid.weight(cell) - 1) / (Grid.MAX_WEIGHT - 1));
-    const m = MARK_COLOURS[mark as NodeMark];
-    const colour = m ? mix(ground, m[0], m[1]) : ground;
+    if (grid.isWall(cell)) return hex(THEME.cellWall);
+    const ground = mix(
+      hex(THEME.cellOpen),
+      hex(THEME.cellHeavy),
+      (grid.weight(cell) - 1) / (Grid.MAX_WEIGHT - 1),
+    );
+    const m = markColour(mark as NodeMark);
+    const colour = m ? mix(ground, hex(m[0]), m[1]) : ground;
     // Spanning trees and components: the component colours
     const group = s.cellGraph ? (s.state.group[cell] ?? -1) : -1;
-    return group >= 0 ? mix(colour, GROUP_RGB[group % GROUP_RGB.length], 0.5) : colour;
+    return group >= 0 ? mix(colour, hex(GROUP_COLOURS[group % GROUP_COLOURS.length]), 0.5) : colour;
   }
 
   /** Walls show the generator's marks too (Prim's frontier and Wilson's walk are still walls) */
   private buildColour(grid: Grid, cell: number, mark: number, s: GridScene): Rgb {
-    const markRgb = BUILD_MARKS[mark as NodeMark] ?? hex(THEME.muted);
-    if (grid.isWall(cell)) return mark === NodeMark.Unseen ? WALL : mix(WALL, markRgb, 0.45);
-    let colour = mix(OPEN, HEAVY, (grid.weight(cell) - 1) / (Grid.MAX_WEIGHT - 1));
+    const markRgb = hex(buildMark(mark as NodeMark) ?? THEME.muted);
+    const wall = hex(THEME.cellWall);
+    if (grid.isWall(cell)) return mark === NodeMark.Unseen ? wall : mix(wall, markRgb, 0.45);
+    let colour = mix(
+      hex(THEME.cellOpen),
+      hex(THEME.cellHeavy),
+      (grid.weight(cell) - 1) / (Grid.MAX_WEIGHT - 1),
+    );
     if (mark !== NodeMark.Unseen)
       colour = mix(colour, markRgb, mark === NodeMark.Frontier ? 0.8 : 0.6);
     const set = s.state.group[cell] ?? -1;
@@ -465,8 +482,8 @@ export class GridRenderer {
     ctx.arc(cx, cy, Math.max(2.5, L.cell * 0.4), 0, Math.PI * 2);
     ctx.fill();
     if (L.cell >= 14) {
-      ctx.fillStyle = '#10131a';
-      ctx.font = `bold ${Math.round(L.cell * 0.45)}px system-ui`;
+      ctx.fillStyle = textOn(colour);
+      ctx.font = font(Math.round(L.cell * 0.45), 'bold');
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(letter, cx, cy + 0.5);

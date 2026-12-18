@@ -4,6 +4,7 @@
 // primitives. Not part of the public headers.
 #include "core/graph_state.hpp"
 #include "gui/scale.hpp"
+#include "gui/theme.hpp"
 #include "gui/ui.hpp"
 
 #include <SFML/Graphics/Color.hpp>
@@ -35,18 +36,16 @@ inline constexpr double LAYOUT_SECONDS = 0.6;
 // The distance matrix shows at most this many rows and columns (bigger graphs: the first ones)
 inline constexpr int MATRIX_SHOWN = 30;
 
-inline const sf::Color MUTED{150, 158, 180};
-inline const sf::Color EDGE{105, 113, 135};
-inline const sf::Color REJECTED{120, 62, 66};
-inline const sf::Color NODE{70, 76, 95};
+// Colours of the active theme (gui/theme.hpp)
+inline const sf::Color& MUTED = theme::active.muted;
+inline const sf::Color& EDGE = theme::active.edge;
+inline const sf::Color& REJECTED = theme::active.rejected;
+inline const sf::Color& NODE = theme::active.node;
 
 // Component colours (spanning-tree sets, strongly connected components)
-inline const sf::Color GROUP_COLORS[] = {{90, 190, 120}, {230, 150, 70}, {120, 140, 235}, {220, 90, 140},
-                                         {70, 185, 195}, {200, 190, 80}, {170, 110, 220}, {150, 200, 90},
-                                         {235, 110, 90}, {110, 170, 170}};
-
 inline sf::Color groupColor(int group) {
-	return GROUP_COLORS[static_cast<size_t>(group) % std::size(GROUP_COLORS)];
+	const auto& groups = theme::colors().groups;
+	return groups[static_cast<size_t>(group) % groups.size()];
 }
 
 inline ImU32 toU32(sf::Color color, std::uint8_t alpha = 255) {

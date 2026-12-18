@@ -182,34 +182,34 @@
   <app-section title="Colours">
     <ul class="legend">
       @if (isFlow()) {
-        <li><i [style.background]="'#3cafb9'"></i>reached by the search</li>
-        <li><i [style.background]="'#fad750'"></i>augmenting path</li>
-        <li><i [style.background]="'#4669c8'"></i>edge with flow (flow/capacity)</li>
-        <li><i [style.background]="'#f5963c'"></i>full edge</li>
-        <li><i [style.background]="'#bec8e1'"></i>faint arrow: flow that can go back</li>
-        <li><i [style.background]="'#7d87af'"></i>dead end (Dinic)</li>
-        <li><i [style.background]="'#eb4b55'"></i>minimum cut; sink ring</li>
-        <li><i [style.background]="'#50d26e'"></i>source ring</li>
+        <li><app-swatch role="frontier" />reached by the search</li>
+        <li><app-swatch role="path" />augmenting path</li>
+        <li><app-swatch role="visited" shape="edge" />edge with flow (flow/capacity)</li>
+        <li><app-swatch role="write" shape="edge" />full edge</li>
+        <li><app-swatch role="residual" />faint arrow: flow that can go back</li>
+        <li><app-swatch role="scanned" />dead end (Dinic)</li>
+        <li><app-swatch role="goal" />minimum cut; sink ring</li>
+        <li><app-swatch role="start" />source ring</li>
       } @else if (isMatching()) {
-        <li><i [style.background]="'#3cafb9'"></i>in the search, free edge on the path</li>
-        <li><i [style.background]="'#5abe78'"></i>matched edge</li>
-        <li><i [style.background]="'#7d87af'"></i>dead end (this phase)</li>
-        <li><i [style.background]="'#5abe78'"></i>node colours: the two sides</li>
+        <li><app-swatch role="frontier" />in the search, free edge on the path</li>
+        <li><app-swatch role="sorted" shape="edge" />matched edge</li>
+        <li><app-swatch role="scanned" />dead end (this phase)</li>
+        <li><app-swatch [colour]="groupColour(0)" />node colours: the two sides</li>
       } @else {
-        <li><i [style.background]="'#3cafb9'"></i>waiting / considered</li>
-        <li><i [style.background]="'#4669c8'"></i>done</li>
-        <li><i [style.background]="'#5abe78'"></i>tree edge</li>
-        <li><i [style.background]="'#783e42'"></i>dropped edge</li>
-        <li><i [style.background]="'#fad750'"></i>path</li>
+        <li><app-swatch role="frontier" />waiting / considered</li>
+        <li><app-swatch role="visited" />done</li>
+        <li><app-swatch role="sorted" shape="edge" />tree edge</li>
+        <li><app-swatch role="rejected" shape="edge" />dropped edge</li>
+        <li><app-swatch role="path" />path</li>
         @if (entry().id === 'bipartite') {
-          <li><i [style.background]="'#fad750'"></i>ring: on the odd cycle</li>
+          <li><app-swatch role="path" />ring: on the odd cycle</li>
         }
-        <li><i [style.background]="'#50d26e'"></i>start ring</li>
-        <li><i [style.background]="'#eb4b55'"></i>goal ring</li>
-        <li><i [style.background]="'#e69646'"></i>from the goal</li>
+        <li><app-swatch role="start" />start ring</li>
+        <li><app-swatch role="goal" />goal ring</li>
+        <li><app-swatch role="frontierB" />from the goal</li>
         @if (entry().path?.walks) {
-          <li><i [style.background]="groupColour(1)"></i>agent (where it stands)</li>
-          <li><i [style.background]="groupColour(0)"></i>walked</li>
+          <li><app-swatch [colour]="groupColour(1)" />agent (where it stands)</li>
+          <li><app-swatch [colour]="groupColour(0)" />walked</li>
         }
       }
     </ul>
@@ -242,6 +242,8 @@
     class="canvas editable"
     [draw]="drawFn"
     [ctrl]="ctrl"
+    label="Graph: nodes, edges and the algorithm's marks"
+    [caption]="caption()"
     (pointerdown)="pointerDown($event)"
     (pointermove)="pointerMove($event)"
     (pointerup)="pointerUp($event)"
@@ -314,5 +316,13 @@
   </app-section>
   <app-section title="Export">
     <app-export-panel [stage]="stage" [stepLog]="stepLog" [name]="entry().id" [link]="link" />
+  </app-section>
+  <app-section title="Scenario">
+    <app-scenario-panel
+      tab="graph"
+      [scenario]="scenario"
+      [load]="loadScenario"
+      [notice]="scenarioNotice()"
+    />
   </app-section>
 </aside>

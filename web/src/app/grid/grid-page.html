@@ -203,39 +203,39 @@
   <app-section title="Colours">
     <ul class="legend">
       @if (building() && view() === 'animation') {
-        <li><i [style.background]="'#3cafb9'"></i>active, walk (maze)</li>
-        <li><i [style.background]="'#4669c8'"></i>done (maze)</li>
-        <li><i [style.background]="'#5abe78'"></i>sets (maze)</li>
+        <li><app-swatch role="frontier" />active, walk (maze)</li>
+        <li><app-swatch role="visited" />done (maze)</li>
+        <li><app-swatch [colour]="groupColour(0)" />sets (maze)</li>
       }
       @if (algorithm().id === 'dead_end_filling') {
-        <li><i [style.background]="'#4669c8'"></i>filled dead end</li>
+        <li><app-swatch role="visited" />filled dead end</li>
       } @else if (algorithm().cellGraph) {
-        <li><i [style.background]="'#fad750'"></i>tree edge</li>
-        <li><i [style.background]="'#3cafb9'"></i>candidate edge</li>
-        <li><i [style.background]="'#783e42'"></i>dropped edge</li>
-        <li><i [style.background]="'#5abe78'"></i>component colours</li>
+        <li><app-swatch role="path" shape="edge" />tree edge</li>
+        <li><app-swatch role="frontier" shape="edge" />candidate edge</li>
+        <li><app-swatch role="rejected" shape="edge" />dropped edge</li>
+        <li><app-swatch [colour]="groupColour(0)" />component colours</li>
       } @else {
-        <li><i [style.background]="'#3cafb9'"></i>frontier</li>
-        <li><i [style.background]="'#4669c8'"></i>visited</li>
+        <li><app-swatch role="frontier" />frontier</li>
+        <li><app-swatch role="visited" />visited</li>
       }
       @if (algorithm().id === 'beam') {
-        <li><i [style.background]="'#7d87af'"></i>dropped from the beam</li>
+        <li><app-swatch role="scanned" />dropped from the beam</li>
       }
-      <li><i [style.background]="'#e69646'"></i>frontier (goal side)</li>
-      <li><i [style.background]="'#af5f3c'"></i>visited (goal side)</li>
-      <li><i [style.background]="'#7d87af'"></i>scanned (JPS)</li>
+      <li><app-swatch role="frontierB" />frontier (goal side)</li>
+      <li><app-swatch role="visitedB" />visited (goal side)</li>
+      <li><app-swatch role="scanned" />scanned (JPS)</li>
       @if (algorithm().dynamic && view() === 'animation') {
-        <li><i [style.outline]="'2px solid #50d26e'"></i>g &gt; rhs (frame)</li>
-        <li><i [style.outline]="'2px solid #eb5a50'"></i>g &lt; rhs (frame)</li>
+        <li><app-swatch role="start" shape="frame" />g &gt; rhs (frame)</li>
+        <li><app-swatch role="swap" shape="frame" />g &lt; rhs (frame)</li>
       }
       @if (algorithm().walks && view() === 'animation') {
-        <li><i [style.background]="'#be6eeb'"></i>agent, walked</li>
+        <li><app-swatch role="pivot" />agent, walked</li>
       }
       @if (!algorithm().cellGraph) {
-        <li><i [style.background]="'#fad750'"></i>path</li>
+        <li><app-swatch role="path" />path</li>
       }
-      <li><i [style.background]="'#966937'"></i>heavy cell</li>
-      <li><i [style.background]="'#0e0f13'" style="outline: 1px solid #444"></i>wall</li>
+      <li><app-swatch role="cellHeavy" />heavy cell</li>
+      <li><app-swatch role="cellWall" />wall</li>
     </ul>
   </app-section>
 
@@ -279,7 +279,14 @@
 <main class="stage">
   @if (view() === 'race') {
     <div class="caption"><app-caption [parts]="raceModel.caption()" /></div>
-    <app-stage-canvas #raceStage class="canvas" [draw]="raceDraw" [ctrl]="raceModel.ctrl" />
+    <app-stage-canvas
+      #raceStage
+      class="canvas"
+      [draw]="raceDraw"
+      [ctrl]="raceModel.ctrl"
+      label="Path finding race: each racer's grid"
+      [caption]="raceModel.caption()"
+    />
     <app-race-bar [ctrl]="$any(raceModel.ctrl)" />
   } @else {
     <div class="caption"><app-caption [parts]="caption()" /></div>
@@ -288,6 +295,8 @@
       class="canvas editable"
       [draw]="drawFn"
       [ctrl]="ctrl"
+      label="Grid: walls, start, goal and the search"
+      [caption]="caption()"
       (pointerdown)="pointerDown($event)"
       (pointermove)="pointerMove($event)"
       (pointerup)="pointerUp()"
@@ -329,7 +338,7 @@
               <td [class.gold]="row.gold">{{ row.place }}</td>
               <td [class.gold]="row.gold">{{ row.name }}</td>
               <td
-                [style.color]="row.cheapest ? '#73cc80' : null"
+                [style.color]="row.cheapest ? 'var(--success)' : null"
                 [title]="row.cheapest ? 'The cheapest path among the racers' : ''"
               >
                 {{ row.path }}
@@ -381,6 +390,14 @@
     </app-section>
     <app-section title="Export">
       <app-export-panel [stage]="stage()!" [stepLog]="stepLog" [name]="shown().id" [link]="link" />
+    </app-section>
+    <app-section title="Scenario">
+      <app-scenario-panel
+        tab="grid"
+        [scenario]="scenario"
+        [load]="loadScenario"
+        [notice]="scenarioNotice()"
+      />
     </app-section>
   </aside>
 }

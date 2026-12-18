@@ -51,9 +51,10 @@ public:
 
 	// Runs until the window is closed, or renders a few frames, saves a screenshot and returns.
 	// Settings are loaded from and saved to settingsFile (none when empty); screenshots ignore them.
+	// scenario: a scenario file, JSON text or code to open (--scenario; its tab is shown).
 	// Returns the exit code.
 	int run(const std::optional<Screenshot>& screenshot = std::nullopt,
-	        const std::filesystem::path& settingsFile = {});
+	        const std::filesystem::path& settingsFile = {}, const std::string& scenario = {});
 
 private:
 	void loadFonts();
@@ -88,8 +89,17 @@ private:
 	std::vector<std::uint8_t> capture(sf::IntRect rect);
 	// For --screenshot, --record and --step-log: renders the frames and writes the file
 	int headlessFrame(const Screenshot& screenshot, int frame);
-	// A new file name in the export folder: algoviz-<algorithm>-<date and time>.<extension>
-	std::filesystem::path exportFile(std::string_view extension);
+	// A new file name in the export folder: algoviz-<name>-<date and time>.<extension>; the name is the
+	// algorithm id unless given
+	std::filesystem::path exportFile(std::string_view extension, std::string_view name = {});
+	// The Scenario section below Export: save the tab's input as a file, copy it as a code, load a
+	// file, code or link, or pasted JSON
+	void scenarioSection();
+	void saveScenario();
+	void copyScenarioCode();
+	// Loads a scenario file, JSON text, code or link into its tab. switchTab: show that tab (else a
+	// scenario of another tab is an error). Returns what to tell the user; false when nothing loaded.
+	bool openScenario(std::string_view source, bool switchTab, std::string& message);
 
 	sf::RenderWindow window_;
 	std::vector<std::unique_ptr<Mode>> modes_;
@@ -113,7 +123,10 @@ private:
 	};
 	std::optional<Recording> recording_;
 	sf::Texture captureTexture_;
-	std::string exportMessage_; // "Saved ..." after an export
+	std::string exportMessage_;   // "Saved ..." after an export
+	std::string scenarioSource_;  // the Load field: a file, code or link
+	std::string scenarioJson_;    // the Paste JSON box
+	std::string scenarioMessage_; // what the last save, copy or load did
 	// --record: the steps to capture
 	std::vector<std::size_t> recordSteps_;
 	std::unique_ptr<GifWriter> headlessGif_;

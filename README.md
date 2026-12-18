@@ -53,7 +53,8 @@ for the panels.
 - **Python code:** switch *Pseudocode | Python* in the info panel to see a short, working Python
   implementation of the algorithm, with the lines of the current step highlighted. Clicking a code
   line sets a breakpoint on its pseudocode line. The snippets are in [`code/`](code/) and are tested
-  by running them (`tests/code_snippets_test.py`).
+  by running them (`tests/code_snippets_test.py`). The data structures have one too: a short Python
+  class each. While the Python view is on, the info panel scrolls the highlighted line into view.
 - Everything can be switched off under **View**; the info panel keeps the pseudocode and counters.
 
 ## Sorting algorithms
@@ -181,6 +182,30 @@ you play, step or edit; click *Stop* to save it. Files go to `Pictures/Algorithm
 home folder. The GIF encoder is the app's own (`core/gif_writer`): each frame gets its own palette and
 only the part that changed is stored.
 
+**Scenarios:** the *Scenario* section (below Export) saves the tab's input, algorithm and step as a
+JSON file (`algoviz-<tab>-<date>.json` in the same folder) or copies it as a short code that fits in
+a link. *Load* takes a file path, a code or a web app link, and *Paste JSON* takes the text itself;
+files and codes work in both the desktop app and the web version. Loading a grid or graph is one undo
+step. Broken input gives a clear message; an unknown algorithm keeps the current one, with a note.
+In grid rows, `#` is a wall, `.` an open cell and `2`-`9` a weight. From the command line:
+`algoviz --scenario FILE|CODE|LINK` opens the scenario's tab at its step.
+
+## Accessibility
+
+*About → View* (desktop) or the *View* menu (web) has:
+- **Theme:** dark (the default) or light; the web version follows the system's setting on a first
+  visit.
+- **Palette:** standard or colour-blind safe (Okabe-Ito colours; the marks stay apart under
+  protanopia, deuteranopia and tritanopia, which a test checks).
+- **Patterns as well as colours:** hatching and dots inside marked bars, cells and nodes, dashed and
+  dotted edges for candidate and rejected edges; the legend shows the same.
+- **Text size:** 100, 125 or 150 %.
+
+All text meets WCAG AA contrast in every theme. In the web version the playback buttons are labelled
+for screen readers, the canvas has a text description, and the step caption is announced (at most
+every 1.5 s). On the desktop, Tab starts keyboard navigation of the panels; until then the keys stay
+the tab's shortcuts.
+
 ## Build
 
 ```sh
@@ -279,4 +304,6 @@ picture of a tab (0 sorting, 1 grid, 2 graph) with an input preset at a given st
 [docs/make_gifs.py](docs/make_gifs.py). The same options work with `--record out.gif` (an animated GIF
 from `--step` to `--to`, with `--frames`, `--delay` and `--motion K` to draw each step's animation in
 K frames) and `--step-log out.txt` (every step in words),
-and `--option quiz=on` shows a quiz question.
+and `--option quiz=on` shows a quiz question. `--scenario S` opens a saved scenario (with
+`--step N` overriding its step), and `--option theme=light`, `palette=colour-blind`, `patterns=on`
+and `text_size=150` pick the View settings.

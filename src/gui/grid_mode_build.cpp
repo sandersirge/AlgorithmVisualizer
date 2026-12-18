@@ -16,7 +16,7 @@
 
 namespace {
 
-const sf::Color MUTED{150, 158, 180};
+const sf::Color& MUTED = theme::MUTED;
 
 sf::Color markColor(NodeMark mark) {
 	switch (mark) {

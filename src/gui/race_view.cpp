@@ -1,5 +1,6 @@
 #include "gui/race_view.hpp"
 
+#include "gui/patterns.hpp"
 #include "gui/scale.hpp"
 #include "gui/theme.hpp"
 #include "gui/ui.hpp"
@@ -19,11 +20,12 @@ namespace {
 
 constexpr const char* DEFAULT_RACERS[] = {"bubble", "insertion", "merge", "quick"};
 
-const sf::Color LANE{38, 42, 52};
-const sf::Color LANE_DONE{34, 48, 42};
-const sf::Color TEXT{225, 228, 238};
-const sf::Color MUTED{150, 158, 180};
-const sf::Color GOLD{246, 200, 80};
+// Colours of the active theme
+const sf::Color& LANE = theme::active.lane;
+const sf::Color& LANE_DONE = theme::active.laneDone;
+const sf::Color& TEXT = theme::active.text;
+const sf::Color& MUTED = theme::active.muted;
+const sf::Color& GOLD = theme::active.gold;
 
 ImU32 toU32(sf::Color color, std::uint8_t alpha = 255) {
 	return IM_COL32(color.r, color.g, color.b, alpha);
@@ -212,7 +214,7 @@ void RaceView::info() {
 			ImGui::TableNextColumn();
 			int place = race_.place(i);
 			if (place > 0) {
-				ImGui::TextColored(place == 1 ? ImVec4{0.96f, 0.78f, 0.31f, 1.f} : ui::MUTED, "%s",
+				ImGui::TextColored(place == 1 ? ui::markText(GOLD) : ui::MUTED, "%s",
 				                   race_playback::ordinal(place).c_str());
 			} else {
 				ImGui::TextDisabled("...");
@@ -282,7 +284,7 @@ void RaceView::draw(sf::RenderTarget& target, sf::FloatRect area) {
 		float pad = px(10.f);
 		labels.push_back({{box.position.x + pad, box.position.y + px(5.f)},
 		                  std::string(lane.name),
-		                  toU32(place == 1 ? GOLD : TEXT),
+		                  toU32(place == 1 ? theme::readable(GOLD, place > 0 ? LANE_DONE : LANE) : TEXT),
 		                  false});
 		std::string status;
 		if (race_.limitReached(i) && race_.finished(i)) {
@@ -320,10 +322,12 @@ void RaceView::draw(sf::RenderTarget& target, sf::FloatRect area) {
 		for (std::size_t k = 0; k < values.size(); k++) {
 			float height =
 			    std::max(1.f, static_cast<float>(values[k]) / static_cast<float>(maxValue) * bars.size.y);
-			addRect(shapes,
-			        {{bars.position.x + static_cast<float>(k) * slot, bars.position.y + bars.size.y - height},
-			         {slot - barGap, height}},
-			        barColor(state, event, static_cast<int>(k)));
+			sf::FloatRect bar{
+			    {bars.position.x + static_cast<float>(k) * slot, bars.position.y + bars.size.y - height},
+			    {slot - barGap, height}};
+			sf::Color color = barColor(state, event, static_cast<int>(k));
+			addRect(shapes, bar, color);
+			patterns::addRect(shapes, bar, color, color);
 		}
 	}
 	target.draw(shapes);

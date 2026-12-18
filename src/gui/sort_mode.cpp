@@ -2,6 +2,7 @@
 
 #include "core/number_input.hpp"
 #include "gui/motion.hpp"
+#include "gui/patterns.hpp"
 #include "gui/playback.hpp"
 #include "gui/scale.hpp"
 #include "gui/theme.hpp"
@@ -25,8 +26,8 @@ namespace {
 // Largest value accepted in typed input (counting sort keeps one counter per value)
 constexpr int MAX_CUSTOM_VALUE = 999;
 
-const sf::Color TEXT{225, 228, 238};
-const sf::Color MUTED{150, 158, 180};
+const sf::Color& TEXT = theme::TEXT;
+const sf::Color& MUTED = theme::MUTED;
 
 ImU32 toU32(sf::Color color, std::uint8_t alpha = 255) {
 	return IM_COL32(color.r, color.g, color.b, alpha);
@@ -150,6 +151,46 @@ bool SortMode::selectAlgorithm(std::string_view id) {
 		}
 	}
 	return false;
+}
+
+std::optional<Scenario> SortMode::scenario() const {
+	std::size_t step = view_ == View::Animation ? player_.cursor() : 0;
+	return Scenario{std::string(algorithm().id), step, SortInput{input_, showValues_}};
+}
+
+std::string SortMode::loadScenario(const Scenario& scenario, std::vector<std::string>& notes) {
+	const auto* input = std::get_if<SortInput>(&scenario.input);
+	if (!input) {
+		return "Not a sorting scenario.";
+	}
+	auto all = sortAlgorithms();
+	auto found = std::ranges::find(all, std::string_view{scenario.algorithm}, &SortAlgorithm::id);
+	if (found != all.end()) {
+		algorithmIndex_ = static_cast<int>(found - all.begin());
+	} else if (!scenario.algorithm.empty()) {
+		notes.push_back(
+		    std::format("Unknown algorithm \"{}\": kept {}.", scenario.algorithm, algorithm().name));
+	}
+	// The values become typed numbers (the text box shows them when they fit)
+	customValues_ = input->values;
+	customInput_ = true;
+	std::string text;
+	for (int value : input->values) {
+		text += std::format("{}{}", text.empty() ? "" : " ", value);
+	}
+	customText_.fill('\0');
+	if (text.size() < customText_.size()) {
+		std::ranges::copy(text, customText_.begin());
+	}
+	customMessage_.clear();
+	if (std::ssize(input->values) > algorithm().maxSize) {
+		notes.push_back(std::format("{} uses the first {} numbers.", algorithm().name, algorithm().maxSize));
+	}
+	showValues_ = input->showNumbers;
+	view_ = View::Animation;
+	regenerate();
+	seek(scenario.step);
+	return {};
 }
 
 void SortMode::regenerate() {
@@ -279,7 +320,7 @@ void SortMode::controls() {
 
 	ui::section("Input");
 	if (customInput_) {
-		ImGui::TextColored(ImVec4{0.55f, 0.8f, 1.f, 1.f}, "Sorting your %zu numbers",
+		ImGui::TextColored(ui::ACCENT, "Sorting your %zu numbers",
 		                   view_ == View::Race ? raceInput().size() : input_.size());
 		if (ImGui::Button("Back to random input", ImVec2{-1.f, 0.f})) {
 			customInput_ = false;
@@ -321,7 +362,7 @@ void SortMode::controls() {
 	}
 	if (!customMessage_.empty()) {
 		ImGui::PushTextWrapPos(0.f);
-		ImGui::TextColored(ImVec4{0.95f, 0.7f, 0.35f, 1.f}, "%s", customMessage_.c_str());
+		ImGui::TextColored(ui::WARNING, "%s", customMessage_.c_str());
 		ImGui::PopTextWrapPos();
 	}
 
@@ -852,12 +893,14 @@ void SortMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 			if (inFlight[i]) {
 				addGlow(flying, rect, color, 0.8f);
 				addRect(flying, rect, color);
+				patterns::addRect(flying, rect, color, color);
 				continue;
 			}
 			if (highlight && movingIs(EventType::Compare) && strip != Strip::Counts) {
 				addGlow(bars, rect, *highlight, 1.f - out); // a flash as the two are compared
 			}
 			addRect(bars, rect, color);
+			patterns::addRect(bars, rect, color, color);
 		}
 		target.draw(bars);
 
@@ -927,7 +970,8 @@ void SortMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 			float x = row.centerX(position);
 			addTriangle(shapes, {x, base + px(25.f)}, px(8.f), color);
 			if (!label.empty()) {
-				caption::label({x, base + px(42.f)}, label, toU32(color), fontSize * 0.8f, false);
+				caption::label({x, base + px(42.f)}, label, toU32(theme::readable(color, theme::CANVAS)),
+				               fontSize * 0.8f, false);
 			}
 		};
 		if (state.rangeLo >= 0) {

@@ -6,23 +6,10 @@ import {
   shortCount,
 } from '../core/benchmark';
 import { distributionName } from '../core/random';
-import { THEME, easeOut, withAlpha } from '../shared/theme';
+import { THEME, easeOut, font, readable, textScale, withAlpha } from '../shared/theme';
 
-/** Series colours, in the order the algorithms are listed (as the desktop app) */
-export const SERIES_COLOURS = [
-  '#eb6e5a',
-  '#f0c846',
-  '#5abe78',
-  '#46b9c3',
-  '#788ceb',
-  '#c878e6',
-  '#e69646',
-  '#96c85a',
-  '#dc5a8c',
-  '#6eaaaa',
-];
-const GRID = 'rgba(255,255,255,0.09)';
-const REFERENCE = 'rgba(200,205,220,0.45)';
+/** Series colours, in the order the algorithms are listed (the active theme's, as the desktop app) */
+export const SERIES_COLOURS = THEME.series;
 const POINT_FADE = 350;
 
 /** The comparison curves: n, n log2 n and n² */
@@ -33,7 +20,7 @@ export const REFERENCES: { label: string; value: (n: number) => number }[] = [
 ];
 
 export function seriesColour(index: number): string {
-  return SERIES_COLOURS[index % SERIES_COLOURS.length];
+  return THEME.series[index % THEME.series.length];
 }
 
 export interface ChartHover {
@@ -86,13 +73,13 @@ export class BenchmarkChart {
 
     // Title
     const title = `${metricName(metric)} by input size  ·  ${distributionName(benchmark.distribution)} input`;
-    ctx.font = '600 15px system-ui';
+    ctx.font = font(15, '600');
     ctx.fillStyle = THEME.text;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
     ctx.fillText(title[0].toUpperCase() + title.slice(1), 14, 10);
 
-    ctx.font = '13px system-ui';
+    ctx.font = font(13);
     let legendWidth = 130;
     for (const s of series)
       legendWidth = Math.max(legendWidth, ctx.measureText(s.algorithm.name).width + 44);
@@ -126,9 +113,9 @@ export class BenchmarkChart {
     this.sizeX = sizes.map((size) => ({ size, x: toX(size) }));
 
     // Grid and axis labels
-    ctx.font = '11px system-ui';
+    ctx.font = font(11);
     ctx.lineWidth = 1;
-    ctx.strokeStyle = GRID;
+    ctx.strokeStyle = withAlpha(THEME.ink, 0.09);
     ctx.fillStyle = THEME.muted;
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'right';
@@ -145,7 +132,7 @@ export class BenchmarkChart {
       line(ctx, x, plot.top, x, plot.bottom);
       ctx.fillText(String(n), x, plot.bottom + 6);
     }
-    ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+    ctx.strokeStyle = withAlpha(THEME.ink, 0.16);
     ctx.strokeRect(plot.left, plot.top, plot.right - plot.left, plot.bottom - plot.top);
     ctx.fillText('n (input size)', (plot.left + plot.right) / 2, plot.bottom + 24);
 
@@ -155,11 +142,11 @@ export class BenchmarkChart {
     ctx.clip();
     // Reference curves, labelled where they leave the plot
     ctx.setLineDash([6, 5]);
-    ctx.strokeStyle = REFERENCE;
+    ctx.strokeStyle = withAlpha(THEME.muted, 0.7);
     ctx.lineWidth = 1.5;
     ctx.textAlign = 'right';
     ctx.textBaseline = 'bottom';
-    ctx.fillStyle = REFERENCE;
+    ctx.fillStyle = THEME.muted;
     for (const reference of REFERENCES) {
       ctx.beginPath();
       let label = { x: plot.left, y: plot.bottom };
@@ -237,7 +224,7 @@ export class BenchmarkChart {
     // Hover column
     if (hover && hover.size > 0) {
       const x = toX(hover.size);
-      ctx.strokeStyle = 'rgba(255,255,255,0.3)';
+      ctx.strokeStyle = withAlpha(THEME.ink, 0.3);
       ctx.lineWidth = 1;
       line(ctx, x, plot.top, x, plot.bottom);
     }
@@ -253,8 +240,8 @@ export class BenchmarkChart {
       ctx.strokeStyle = seriesColour(i);
       ctx.lineWidth = strong ? 3.5 : 2;
       line(ctx, lx, y + 8, lx + 18, y + 8);
-      ctx.font = strong ? '600 13px system-ui' : '13px system-ui';
-      ctx.fillStyle = strong ? '#ffffff' : '#d2d6e2';
+      ctx.font = strong ? font(13, '600') : font(13);
+      ctx.fillStyle = THEME.text;
       ctx.fillText(s.algorithm.name, lx + 24, y);
       y += 18;
       let note = '';
@@ -262,7 +249,7 @@ export class BenchmarkChart {
       else if (s.points.length && metricValue(s.points[s.points.length - 1].counts, metric) === 0)
         note = `no ${metricName(metric)}`;
       if (note) {
-        ctx.font = '11px system-ui';
+        ctx.font = font(11);
         ctx.fillStyle = THEME.muted;
         ctx.fillText(note, lx + 24, y);
         y += 15;
@@ -270,7 +257,7 @@ export class BenchmarkChart {
       y += 4;
     });
     if (!series.length) {
-      ctx.font = '14px system-ui';
+      ctx.font = font(14);
       ctx.fillStyle = THEME.muted;
       ctx.fillText('Tick some algorithms under Compare (left).', plot.left + 20, plot.top + 20);
     }
@@ -310,26 +297,27 @@ export class BenchmarkChart {
         colour: THEME.muted,
       });
     }
-    ctx.font = '12px system-ui';
-    const width = 250;
-    const height = lines.length * 17 + 12;
+    ctx.font = font(12);
+    const width = 250 * textScale();
+    const step = 17 * textScale();
+    const height = lines.length * step + 12;
     let x = hover.x + 16;
     let y = hover.y + 12;
     if (x + width > w - 4) x = hover.x - width - 16;
     if (y + height > h - 4) y = h - height - 4;
-    ctx.fillStyle = 'rgba(24,26,32,0.94)';
-    ctx.strokeStyle = 'rgba(255,255,255,0.15)';
+    ctx.fillStyle = withAlpha(THEME.captionBg, 0.94);
+    ctx.strokeStyle = withAlpha(THEME.ink, 0.15);
     ctx.beginPath();
     ctx.roundRect(x, y, width, height, 6);
     ctx.fill();
     ctx.stroke();
     ctx.textBaseline = 'top';
     lines.forEach((l, k) => {
-      ctx.fillStyle = l.colour;
+      ctx.fillStyle = readable(l.colour, THEME.captionBg);
       ctx.textAlign = 'left';
-      ctx.fillText(l.left, x + 10, y + 7 + k * 17);
+      ctx.fillText(l.left, x + 10, y + 7 + k * step);
       ctx.textAlign = 'right';
-      ctx.fillText(l.right, x + width - 10, y + 7 + k * 17);
+      ctx.fillText(l.right, x + width - 10, y + 7 + k * step);
     });
   }
 }

@@ -7,10 +7,30 @@
 #include <numeric>
 
 std::string Graph::nodeName(int node) {
-	if (node >= 0 && node < 26) {
-		return std::string(1, static_cast<char>('A' + node));
+	if (node < 0) {
+		return std::to_string(node);
 	}
-	return std::to_string(node);
+	// Spreadsheet columns: A..Z, AA..AZ, BA, ... (bijective base 26)
+	std::string name;
+	for (int n = node + 1; n > 0; n = (n - 1) / 26) {
+		name.insert(name.begin(), static_cast<char>('A' + (n - 1) % 26));
+	}
+	return name;
+}
+
+int Graph::nodeIndex(std::string_view name) {
+	if (name.empty() || name.size() > 4) {
+		return -1;
+	}
+	int n = 0;
+	for (char c : name) {
+		char upper = c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c;
+		if (upper < 'A' || upper > 'Z') {
+			return -1;
+		}
+		n = n * 26 + (upper - 'A' + 1);
+	}
+	return n - 1;
 }
 
 int Graph::addNode(float x, float y) {
@@ -153,6 +173,10 @@ std::string_view presetName(GraphPreset preset) {
 		return "Bipartite (two columns)";
 	case GraphPreset::Euler:
 		return "Euler (a closed walk)";
+	case GraphPreset::LargeRandom:
+		return "Large random (60+ nodes)";
+	case GraphPreset::GridMesh:
+		return "Grid mesh (a lattice)";
 	}
 	return "?";
 }
@@ -605,6 +629,37 @@ Graph makeGraph(GraphPreset preset, int nodes, bool directed, std::uint64_t seed
 		placeNodes(g, nodes, rng, 0.05f, 0.95f);
 		closedWalk(g, rng);
 		break;
+	case GraphPreset::LargeRandom:
+		placeNodes(g, std::max(nodes, LARGE_RANDOM_NODES), rng, 0.03f, 0.97f);
+		connectNearest(g, allNodes(g), 2);
+		if (directed) {
+			orient(g, rng);
+		}
+		break;
+	case GraphPreset::GridMesh: {
+		// Positions in double, rounded to float once (the web version does the same)
+		int columns = static_cast<int>(std::ceil(std::sqrt(static_cast<double>(nodes))));
+		int rows = (nodes + columns - 1) / columns;
+		for (int i = 0; i < nodes; i++) {
+			double c = i % columns;
+			double r = i / columns;
+			double x = 0.05 + 0.9 * c / (columns - 1);
+			double y = rows > 1 ? 0.05 + 0.9 * r / (rows - 1) : 0.5;
+			g.addNode(static_cast<float>(x), static_cast<float>(y));
+		}
+		for (int i = 0; i < nodes; i++) {
+			if (i % columns + 1 < columns && i + 1 < nodes) {
+				g.addEdge(i, i + 1, rng.uniform(1, 9));
+			}
+			if (i + columns < nodes) {
+				g.addEdge(i, i + columns, rng.uniform(1, 9));
+			}
+		}
+		if (directed) {
+			orient(g, rng);
+		}
+		break;
+	}
 	}
 	setEnds(g);
 	return g;

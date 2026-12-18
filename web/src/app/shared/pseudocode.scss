@@ -51,3 +51,56 @@ code {
   font-size: 12px;
   margin: 6px 0 0;
 }
+
+// The "Pseudocode | Python" switch above the box
+.views {
+  display: flex;
+  gap: 2px;
+  margin-bottom: 6px;
+
+  button {
+    font-size: 12px;
+    padding: 2px 10px;
+    border: none;
+    border-radius: 4px;
+    background: var(--panel-2);
+    color: var(--muted);
+    cursor: pointer;
+
+    &.on {
+      background: #455c94;
+      color: #fff;
+    }
+  }
+}
+
+// The Python code: scrolls inside the box when long, keeps the highlighted lines in view
+ol.python {
+  max-height: 480px;
+  overflow-y: auto;
+
+  li.plain {
+    cursor: default;
+  }
+
+  code {
+    color: #ccd1e0;
+    overflow-wrap: anywhere;
+  }
+
+  .keyword {
+    color: #be6eeb;
+  }
+  .builtin {
+    color: #3cafb9;
+  }
+  .string {
+    color: var(--sorted);
+  }
+  .number {
+    color: var(--write);
+  }
+  .comment {
+    color: var(--muted);
+  }
+}

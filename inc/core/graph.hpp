@@ -20,16 +20,19 @@ struct GraphEdge {
 	bool operator==(const GraphEdge&) const = default;
 };
 
-// A graph of up to 26 nodes (named A..Z) with weighted edges, directed or undirected. Implements
-// SearchSpace so the path searches of the grid also run on it.
+// A graph of up to 200 nodes (named A..Z, then AA, AB, ... as spreadsheet columns) with weighted edges,
+// directed or undirected. Implements SearchSpace so the path searches of the grid also run on it.
 class Graph : public SearchSpace {
 public:
-	static constexpr int MAX_NODES = 26;
+	// At most 254: the all-pairs events keep a next hop + 1 in a byte (Event::flags)
+	static constexpr int MAX_NODES = 200;
 
 	const std::vector<GraphNode>& nodes() const { return nodes_; }
 	const std::vector<GraphEdge>& edges() const { return edges_; }
 	int edgeCount() const { return static_cast<int>(edges_.size()); }
 	static std::string nodeName(int node);
+	// The node of a name (any letter case), or -1: the inverse of nodeName
+	static int nodeIndex(std::string_view name);
 
 	bool directed() const { return directed_; }
 	void setDirected(bool directed) { directed_ = directed; }
@@ -88,12 +91,19 @@ enum class GraphPreset {
 	FlowNetwork,   // directed, layers from the source (left) to the sink (right), weights = capacities
 	Bipartite,     // undirected, two columns with edges only between them
 	Euler,         // a random closed walk (every edge once): every degree even, or in = out when directed
+	// Appended later (the order above keeps the parity fixture's preset numbers)
+	LargeRandom, // like Random, with at least LARGE_RANDOM_NODES nodes
+	GridMesh,    // a square lattice without jitter, edges to the right and down, random weights
 };
+
+// The fewest nodes of the LargeRandom preset
+inline constexpr int LARGE_RANDOM_NODES = 60;
 
 inline constexpr GraphPreset ALL_PRESETS[] = {
     GraphPreset::Random,        GraphPreset::Mesh,          GraphPreset::Dag,
     GraphPreset::NegativeEdges, GraphPreset::NegativeCycle, GraphPreset::TwoParts,
-    GraphPreset::FlowNetwork,   GraphPreset::Bipartite,     GraphPreset::Euler};
+    GraphPreset::FlowNetwork,   GraphPreset::Bipartite,     GraphPreset::Euler,
+    GraphPreset::LargeRandom,   GraphPreset::GridMesh};
 
 std::string_view presetName(GraphPreset preset);
 // directed is used where the preset does not decide it (Dag, the negative presets and the flow network

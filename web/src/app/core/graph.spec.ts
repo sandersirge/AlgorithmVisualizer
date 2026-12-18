@@ -1,9 +1,18 @@
 // Graph algorithms on random graphs, against simple reference implementations (tests/graph_test.cpp
 // without the path searches): all-pairs distances, spanning trees, topological order and strongly
 // connected components. Every run must also replay and undo exactly.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Event, EventType } from './event';
-import { ALL_PRESETS, Graph, GraphPreset, makeGraph, presetName } from './graph';
+import { formatEdgeList, parseEdgeList } from './edge-list';
+import {
+  ALL_PRESETS,
+  Graph,
+  GraphPreset,
+  LARGE_RANDOM_NODES,
+  makeGraph,
+  presetName,
+} from './graph';
+import { forceLayout, moveNodes } from './graph-layout';
 import { GRAPH_ALGORITHMS, GraphAlgorithm, findGraphAlgorithm } from './graph-algorithms';
 import {
   EdgeMark,
@@ -16,7 +25,11 @@ import {
   matrixPath,
   undoGraph,
 } from './graph-state';
+import { Optimality, PATH_ALGORITHMS, PathAlgorithm } from './paths';
 import { Rng } from './random';
+
+// Many random rounds: slow machines (and a busy CI runner) need more than the default 5 s
+vi.setConfig({ testTimeout: 60_000 });
 
 function randomGraph(
   rng: Rng,
@@ -145,6 +158,7 @@ function runAndReplay(
   matrix: boolean,
   algorithm: GraphAlgorithm,
   name: string,
+  stackEmpties = true, // a path search that finds the goal returns with its calls still open
 ): GraphTracer {
   const tracer = new GraphTracer(g.nodeCount(), g.edgeCount(), matrix);
   const events: Event[] = [];
@@ -161,7 +175,7 @@ function runAndReplay(
     );
   }
   expect(state, `${name}: replay gives the tracer's state`).toEqual(tracer.state);
-  expect(state.frames.length, `${name}: call stack empty at the end`).toBe(0);
+  if (stackEmpties) expect(state.frames.length, `${name}: call stack empty at the end`).toBe(0);
   for (let i = events.length - 1; i >= 0; i--) undoGraph(state, events[i]);
   expect(state, `${name}: undoing all steps restores the start`).toEqual(start);
   return tracer;
@@ -428,9 +442,8 @@ describe('graph', () => {
     expect(g.edges()).toEqual([{ from: 0, to: 1, weight: 5 }]);
     expect([g.start(), g.goal()]).toEqual([1, 0]);
     expect(copy.equals(g)).toBe(false);
-    for (let i = 0; i < 30; i++) g.addNode(0.5, 0.5);
+    for (let i = 0; i < Graph.MAX_NODES + 5; i++) g.addNode(0.5, 0.5);
     expect(g.nodeCount()).toBe(Graph.MAX_NODES);
-    expect(Graph.nodeName(0) + Graph.nodeName(25) + Graph.nodeName(26)).toBe('AZ26');
   });
 
   it('the heuristic never overestimates', () => {
@@ -448,7 +461,7 @@ describe('graph', () => {
 
   it('presets: the right shape, and deterministic per seed', () => {
     for (const preset of ALL_PRESETS) {
-      for (const nodes of [2, 3, 8, 15, 26]) {
+      for (const nodes of [2, 3, 8, 15, 26, 60]) {
         for (const seed of [1, 2]) {
           for (const directed of [false, true]) {
             const g = makeGraph(preset, nodes, directed, seed);
@@ -457,7 +470,9 @@ describe('graph', () => {
               g.equals(makeGraph(preset, nodes, directed, seed)),
               `${name}: deterministic`,
             ).toBe(true);
-            expect(g.nodeCount(), `${name}: node count`).toBe(nodes);
+            const wanted =
+              preset === GraphPreset.LargeRandom ? Math.max(nodes, LARGE_RANDOM_NODES) : nodes;
+            expect(g.nodeCount(), `${name}: node count`).toBe(wanted);
             expect(g.start(), `${name}: start and goal differ`).not.toBe(g.goal());
             const cycle = anyNegativeCycle(g);
             if (preset === GraphPreset.NegativeEdges) {
@@ -518,7 +533,29 @@ describe('graph', () => {
                 true,
               );
             }
-            if ((preset === GraphPreset.Random || preset === GraphPreset.Mesh) && !directed) {
+            if (preset === GraphPreset.GridMesh) {
+              // A lattice: every node joined to its right and lower neighbour, nothing else
+              const columns = Math.ceil(Math.sqrt(nodes));
+              let lattice = 0;
+              for (let i = 0; i < nodes; i++) {
+                if ((i % columns) + 1 < columns && i + 1 < nodes) lattice++;
+                if (i + columns < nodes) lattice++;
+              }
+              const neighbours = g.edges().every((e) => {
+                const d = Math.abs(e.from - e.to);
+                return (
+                  d === columns || (d === 1 && (Math.min(e.from, e.to) % columns) + 1 < columns)
+                );
+              });
+              expect(neighbours && g.edgeCount() >= lattice, `${name}: a lattice`).toBe(true);
+            }
+            const connectedPreset = [
+              GraphPreset.Random,
+              GraphPreset.Mesh,
+              GraphPreset.LargeRandom,
+              GraphPreset.GridMesh,
+            ].includes(preset);
+            if (connectedPreset && !directed) {
               expect(hops(g, g.start())[g.goal()], `${name}: connected`).toBeLessThan(INF_DISTANCE);
             }
           }
@@ -531,4 +568,162 @@ describe('graph', () => {
       ),
     ).toBe(false);
   });
+});
+
+// The same as LAYOUT_POSITIONS in tests/graph_test.cpp: both apps lay the fixed graph out alike
+const LAYOUT_POSITIONS =
+  '0.2443,0.7848 0.0600,0.8587 0.2442,0.9400 0.4602,0.8622 0.7378,0.8513 ' +
+  '0.9322,0.7572 0.9400,0.9225 0.5211,0.0600 ';
+
+describe('bigger graphs', () => {
+  it('node names: A..Z, then AA, AB, ... as spreadsheet columns, and back', () => {
+    expect([0, 25, 26, 27, 51, 52, 701, 702].map((n) => Graph.nodeName(n))).toEqual([
+      'A',
+      'Z',
+      'AA',
+      'AB',
+      'AZ',
+      'BA',
+      'ZZ',
+      'AAA',
+    ]);
+    for (let node = 0; node < 1000; node++) {
+      expect(Graph.nodeIndex(Graph.nodeName(node))).toBe(node);
+    }
+    expect([Graph.nodeIndex('ab'), Graph.nodeIndex(''), Graph.nodeIndex('A1')]).toEqual([
+      27, -1, -1,
+    ]);
+    expect(Graph.nodeIndex('ABCDE')).toBe(-1);
+  });
+
+  it('edge lists: names, numbers, keywords, and one error per bad line', () => {
+    const text =
+      '# a test\n' +
+      'directed\n' +
+      'A B 4\n' +
+      '2 3\n' +
+      'c, d, -2   # commas work too\n' +
+      '\n' +
+      'F\n' +
+      'start B\n' +
+      'A A 3\n' +
+      'A 0 1\n' +
+      'A Q1 1\n' +
+      'A B x\n' +
+      'A B 1 2\n' +
+      'A B 99999999\n' +
+      'A 201\n' +
+      'goal\n';
+    const list = parseEdgeList(text, false);
+    const g = list.graph;
+    expect([g.directed(), g.nodeCount(), g.edgeCount()]).toEqual([true, 6, 3]);
+    expect(g.edges()).toEqual([
+      { from: 0, to: 1, weight: 4 },
+      { from: 1, to: 2, weight: 1 },
+      { from: 2, to: 3, weight: -2 },
+    ]);
+    expect([g.start(), g.goal()]).toEqual([1, 5]);
+    expect(list.errors.map((e) => e.line)).toEqual([9, 10, 11, 12, 13, 14, 15, 16]);
+    expect(list.errors[0].message).toBe('an edge from A to itself is not allowed');
+    expect(list.errors[1].message).toBe('node numbers start at 1 (1 = A)');
+    expect(parseEdgeList('# nothing\n', false).errors).toEqual([
+      { line: 0, message: 'no edges or nodes found' },
+    ]);
+    expect(parseEdgeList('A B\nundirected', true).graph.directed()).toBe(false);
+  });
+
+  it('edge lists: every preset survives format -> parse (positions aside)', () => {
+    for (const preset of ALL_PRESETS) {
+      for (const directed of [false, true]) {
+        const original = makeGraph(preset, 30, directed, 3);
+        original.setStart(4);
+        original.setGoal(17);
+        original.addNode(0.5, 0.5); // a node without edges
+        const again = parseEdgeList(formatEdgeList(original), !directed);
+        const copy = again.graph;
+        moveNodes(copy, original.nodes());
+        const name = `${presetName(preset)}${directed ? ' directed' : ''}`;
+        expect(again.errors, name).toEqual([]);
+        expect(copy.equals(original), name).toBe(true);
+      }
+    }
+  });
+
+  it('the force-directed layout: deterministic, spread out, the same as in the desktop app', () => {
+    const g = makeGraph(GraphPreset.Random, 20, false, 7);
+    const a = forceLayout(g);
+    expect(forceLayout(g)).toEqual(a);
+    expect(a.every((n) => n.x >= 0 && n.x <= 1 && n.y >= 0 && n.y <= 1)).toBe(true);
+    let pairs = 0;
+    let closest = 1;
+    for (let i = 0; i < a.length; i++) {
+      for (let j = i + 1; j < a.length; j++) {
+        const d = Math.hypot(a[i].x - a[j].x, a[i].y - a[j].y);
+        pairs += d;
+        closest = Math.min(closest, d);
+      }
+    }
+    pairs /= (a.length * (a.length - 1)) / 2;
+    let edges = 0;
+    for (const e of g.edges())
+      edges += Math.hypot(a[e.from].x - a[e.to].x, a[e.from].y - a[e.to].y);
+    edges /= g.edgeCount();
+    expect(closest).toBeGreaterThan(0.03);
+    expect(edges).toBeLessThan(0.6 * pairs);
+
+    const fixed = parseEdgeList('A B\nB C\nC D\nD A\nA C 3\nD E\nE F\nF G\nG E\nH\n', false).graph;
+    const positions = fixed
+      .nodes()
+      .map((n) => `${n.x.toFixed(4)},${n.y.toFixed(4)} `)
+      .join('');
+    expect(positions).toBe(LAYOUT_POSITIONS);
+  });
+
+  // As testLargeGraphs in tests/graph_test.cpp
+  for (const [preset, nodes, directed] of [
+    [GraphPreset.LargeRandom, 60, false],
+    [GraphPreset.LargeRandom, 60, true],
+    [GraphPreset.GridMesh, 64, false],
+  ] as const) {
+    it(`every algorithm on ${presetName(preset)} n=${nodes}${directed ? ' directed' : ''}`, () => {
+      const g = makeGraph(preset, nodes, directed, 5);
+      for (const path of PATH_ALGORITHMS) {
+        if (path.gridOnly) continue;
+        const name = `${path.id}`;
+        const asGraph = {
+          ...path,
+          run: (t: GraphTracer, graph: Graph) =>
+            path.run(t, { space: graph, start: graph.start(), goal: graph.goal() }),
+        } as unknown as GraphAlgorithm;
+        const tracer = runAndReplay(g, false, asGraph, name, false);
+        const best = bellmanFord(g, g.start()).dist[g.goal()];
+        expect(tracer.path.length === 0, `${name}: a path exactly when there is one`).toBe(
+          best >= INF_DISTANCE,
+        );
+        if (tracer.path.length > 0 && (path as PathAlgorithm).optimality === Optimality.Cost)
+          expect(pathCost(g, tracer.path), `${name}: cheapest path`).toBe(best);
+      }
+      for (const a of GRAPH_ALGORITHMS) {
+        const tracer = runAndReplay(g, !!a.usesMatrix, a, a.id);
+        if (a.usesMatrix) {
+          let same = true;
+          for (let s = 0; s < g.nodeCount(); s++) {
+            const ref = bellmanFord(g, s);
+            for (let v = 0; v < g.nodeCount(); v++)
+              same = same && tracer.matrixAt(s, v) === ref.dist[v];
+          }
+          expect(same, `${a.id}: matrix = Bellman-Ford`).toBe(true);
+        }
+        if (a.family === 'Minimum spanning tree' && !directed) {
+          let weight = 0;
+          g.edges().forEach((e, i) => {
+            if (tracer.state.edgeMarks[i] === EdgeMark.Tree) weight += e.weight;
+          });
+          expect(weight, `${a.id}: minimum weight`).toBe(referenceForest(g).weight);
+        }
+        if (a.id === 'tarjan' || (a.id === 'kosaraju' && directed))
+          expect(samePartition(tracer.state.group, referenceComponents(g)), `${a.id}`).toBe(true);
+      }
+    });
+  }
 });

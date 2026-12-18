@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/sandersirge/AlgorithmVisualizer/actions/workflows/ci.yml/badge.svg)](https://github.com/sandersirge/AlgorithmVisualizer/actions/workflows/ci.yml)
 
-A desktop app that shows sorting and pathfinding/graph algorithms step by step: play, pause, step
+A desktop app that shows sorting, pathfinding, graph algorithms and data structures step by step: play, pause, step
 forward and back, scrub to any step and change the speed, with live counters and the pseudocode line
 that produced each step.
 
@@ -50,6 +50,10 @@ for the panels.
   cell or node). Merge sort's copies to and from `aux` fly between the two strips.
 - **Whole steps:** `<<` and `>>` (or Shift+arrows) jump a whole pass, merge, partition or node
   expansion at a time; the tooltip says what one step is for the selected algorithm.
+- **Python code:** switch *Pseudocode | Python* in the info panel to see a short, working Python
+  implementation of the algorithm, with the lines of the current step highlighted. Clicking a code
+  line sets a breakpoint on its pseudocode line. The snippets are in [`code/`](code/) and are tested
+  by running them (`tests/code_snippets_test.py`).
 - Everything can be switched off under **View**; the info panel keeps the pseudocode and counters.
 
 ## Sorting algorithms
@@ -119,8 +123,12 @@ and Dijkstra with the same path, while greedy best-first is quick but may take a
 Build graphs with the mouse (click: node, right-drag: edge, click an edge: weight, right-click a
 node: start/goal/delete, Delete: remove) or start from a preset: random nearest-neighbour graph,
 mesh, DAG, negative weights (no negative cycle), a negative cycle, two components, a flow network,
-a bipartite graph, a graph with an Euler circuit. Up to 26 nodes
-(A-Z); edges can be directed and have negative weights.
+a bipartite graph, a graph with an Euler circuit, a large random graph (60+ nodes) and a grid mesh.
+Up to 200 nodes (A-Z, then AA, AB, ...); edges can be directed and have negative weights. Zoom with
+the mouse wheel, move the view with the middle button, **Fit view** (F) frames the graph and
+**Layout** (L) arranges it with a force-directed layout. The **Edge list** section imports a pasted
+list or a file (`A B 4` or `1 2 4` per line, weight optional, `#` comments, `directed`, `start A`,
+`goal B`) and copies or saves the current graph in the same format.
 
 | Family | Algorithms |
 |---|---|
@@ -140,6 +148,25 @@ shows the best route known so far, and says when a route is still being updated 
 
 On graphs A* uses the straight-line distance times the smallest weight per length of any edge, so
 its estimate never overestimates.
+
+## Data structures
+
+The fourth tab runs operations on classic data structures step by step:
+
+| Structure | Shows |
+|---|---|
+| Binary min-heap | insert (sift up), extract-min (sift down), linear-time build-heap; tree and array side by side |
+| Binary search tree | insert, find, delete with its three cases |
+| AVL tree | heights and balance factors under every node, LL/RR/LR/RL rotations |
+| Red-black tree | recolouring and rotations on insert and delete |
+| Hash table | separate chaining, and linear probing with tombstones; load factor, growing and rehashing |
+| Union-find | union by rank and path compression, a forest above its parent and rank arrays |
+
+The operations are random (size and seed, R for a new list) or typed, e.g.
+`insert 50 30 70, delete 30, find 70`, `build 9 4 7 1, extract` or `union 1 2, find 2`. Click an
+operation in the list to jump to it; Shift+arrows step a whole operation. Nodes glide to their new
+places during rotations, rehashing and path compression. Captions, pseudocode, counters, the quiz,
+the step log and export work as in the other tabs.
 
 ## Quiz mode and export
 

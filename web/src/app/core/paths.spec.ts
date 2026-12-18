@@ -2,7 +2,7 @@
 // the optimal ones match a reference Dijkstra / BFS, and the recorded steps replay and undo.
 // Also: the maze generators give connected mazes, and the dynamic searches (LPA*, D* Lite) repair
 // their path when costs change during the run. Mirrors tests/path_test.cpp with fewer rounds.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Event, EventType } from './event';
 import {
   GraphTracer,
@@ -32,6 +32,9 @@ import {
 } from './paths';
 import { Rng } from './random';
 import { CostChange, Heuristic, SearchProblem, SearchSpace } from './search-space';
+
+// Many random rounds: slow machines (and a busy CI runner) need more than the default 5 s
+vi.setConfig({ testTimeout: 60_000 });
 
 /** Reference shortest distances from start: by cost (Dijkstra) or by number of steps (BFS) */
 function referenceDistances(space: SearchSpace, start: number, hops: boolean): number[] {

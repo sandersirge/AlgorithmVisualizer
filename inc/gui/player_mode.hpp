@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/call_stack.hpp"
+#include "core/code.hpp"
 #include "core/player.hpp"
 #include "core/random.hpp"
 #include "core/settings.hpp"
@@ -33,8 +34,16 @@ public:
 		player_.holdAtGate();
 	}
 	// quiz=on: quiz mode; progress=F: the step shown is drawn F (0..1) of the way through its animation
-	// (used by --screenshot --option)
+	// (used by --screenshot --option); code=python|pseudocode: what the code box shows (all tabs)
 	bool setOption(std::string_view name, std::string_view value) override {
+		if (name == "code") {
+			ui::CodeView view{};
+			if (!ui::codeViewFromId(value, view)) {
+				return false;
+			}
+			ui::setCodeView(view);
+			return true;
+		}
 		if (name == "progress") {
 			// strtod, not from_chars: floating-point from_chars needs macOS 26 (the package targets older)
 			std::string text(value);
@@ -233,13 +242,22 @@ protected:
 			hoveredFrame_ = ui::callStack(rows);
 		}
 
+		// The pseudocode, or (when the algorithm has one) its Python code with the same step highlighted
 		ui::section("Pseudocode");
-		if (ui::pseudocode(pseudocode(), player_.current() ? player_.current()->line : -1, &breakpoints_)) {
+		const CodeSnippet* code = findCode(algorithmId());
+		if (code) {
+			ui::codeViewToggle();
+		}
+		int line = player_.current() ? player_.current()->line : -1;
+		bool python = code && ui::codeView() == ui::CodeView::Python;
+		if (python ? ui::pythonCode(*code, line, &breakpoints_)
+		           : ui::pseudocode(pseudocode(), line, &breakpoints_)) {
 			player_.setBreakpoints(breakpoints_);
 		}
 		int count = static_cast<int>(std::ranges::count(breakpoints_, true));
 		if (count == 0) {
-			ImGui::TextDisabled("Click a line to pause there while playing.");
+			ImGui::TextDisabled(python ? "Click a line to pause at its pseudocode line."
+			                           : "Click a line to pause there while playing.");
 		} else {
 			ImGui::TextDisabled("%d breakpoint%s: playing pauses there.", count, count == 1 ? "" : "s");
 			ImGui::SameLine();
@@ -301,11 +319,16 @@ protected:
 	void saveSpeed(Settings& settings) const {
 		settings.setDouble(prefix_ + ".speed", player_.speed());
 		settings.setBool(prefix_ + ".smooth_motion", smoothMotion_);
+		settings.set("app.code_view", ui::codeViewId(ui::codeView()));
 	}
 	void loadSpeed(const Settings& settings) {
 		player_.setSpeed(settings.getDouble(prefix_ + ".speed", player_.speed(), Player<State>::MIN_SPEED,
 		                                    Player<State>::MAX_SPEED));
 		smoothMotion_ = settings.getBool(prefix_ + ".smooth_motion", smoothMotion_);
+		ui::CodeView view{};
+		if (ui::codeViewFromId(settings.getString("app.code_view", "pseudocode"), view)) {
+			ui::setCodeView(view);
+		}
 	}
 
 	Player<State> player_;

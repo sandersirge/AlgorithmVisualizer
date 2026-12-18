@@ -64,7 +64,20 @@ private:
 	void undoEdit(bool redo);
 	// Where the graph is drawn: the drawing area below the caption, with a margin
 	static sf::FloatRect graphArea(sf::FloatRect area);
+	// A node's position on the screen: its place in the unit square scaled to graphArea, then the
+	// zoom and pan of the view (and while a layout animates, on the way from its old place)
 	sf::Vector2f positionOf(int node, sf::FloatRect area) const;
+	// The inverse: a point on the screen in the unit square of node positions
+	sf::Vector2f toGraph(sf::Vector2f point, sf::FloatRect area) const;
+	// Zoom by factor around a point on the screen (positions scale, node sizes and text do not)
+	void zoomAt(sf::Vector2f point, float factor, sf::FloatRect area);
+	// Zoom and pan so the nodes fill the view
+	void fitView();
+	// Arranges the graph with the force-directed layout (an undo step), animated
+	void layoutGraph();
+	// Replaces the graph with the edge list in importText_ (an undo step); errors go to importErrors_
+	void importEdgeList();
+	void importExportPanel();
 	std::optional<int> nodeAt(sf::Vector2f point, sf::FloatRect area) const;
 	std::optional<int> edgeAt(sf::Vector2f point, sf::FloatRect area) const;
 	// The edge drawn between u and v in the run's state (path searches: the parent link)
@@ -95,6 +108,24 @@ private:
 	int seed_ = 4;
 	bool showWeights_ = true;
 	bool showValues_ = true;
+
+	// The view: positions scale by zoom_ around the middle of graphArea, then move by pan_ pixels
+	float zoom_ = 1.f;
+	sf::Vector2f pan_;
+	bool panning_ = false; // dragging with the middle mouse button
+	sf::Vector2f panFrom_;
+	// A layout moves the nodes from these positions over LAYOUT_SECONDS (empty: no animation)
+	std::vector<GraphNode> layoutFrom_;
+	double layoutStart_ = 0.0;
+	double clock_ = 0.0; // seconds since the tab started (update)
+	// Import and export of edge lists
+	std::string importText_;
+	std::string importPath_;
+	bool importDirected_ = false;
+	std::vector<std::string> importErrors_;
+	std::string exportNote_;
+	// The TSP tour cost needs all-pairs distances of the run's graph: computed once per run
+	std::vector<long long> tourDistances_;
 
 	// Editing
 	int dragNode_ = -1;

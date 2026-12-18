@@ -20,11 +20,13 @@ const clamp = (v: number, lo: number, hi: number): number => Math.min(Math.max(v
 const clampFloat = (v: number): number => f(clamp(f(v), 0, 1));
 
 /**
- * A graph of up to 26 nodes (named A..Z) with weighted edges, directed or undirected. Implements
- * SearchSpace so the path searches of the grid also run on it.
+ * A graph of up to 200 nodes (named A..Z, then AA, AB, ... as spreadsheet columns) with weighted
+ * edges, directed or undirected. Implements SearchSpace so the path searches of the grid also run on
+ * it.
  */
 export class Graph implements SearchSpace {
-  static readonly MAX_NODES = 26;
+  /** At most 254: the all-pairs events keep a next hop + 1 in a byte (Event.flags) */
+  static readonly MAX_NODES = 200;
 
   private nodes_: GraphNode[] = [];
   private edges_: GraphEdge[] = [];
@@ -43,8 +45,24 @@ export class Graph implements SearchSpace {
   }
 
   static nodeName(node: number): string {
-    if (node >= 0 && node < 26) return String.fromCharCode(65 + node);
-    return String(node);
+    if (node < 0) return String(node);
+    // Spreadsheet columns: A..Z, AA..AZ, BA, ... (bijective base 26)
+    let name = '';
+    for (let n = node + 1; n > 0; n = Math.trunc((n - 1) / 26)) {
+      name = String.fromCharCode(65 + ((n - 1) % 26)) + name;
+    }
+    return name;
+  }
+
+  /** The node of a name (any letter case), or -1: the inverse of nodeName */
+  static nodeIndex(name: string): number {
+    if (name.length === 0 || name.length > 4) return -1;
+    let n = 0;
+    for (const c of name.toUpperCase()) {
+      if (c < 'A' || c > 'Z') return -1;
+      n = n * 26 + (c.charCodeAt(0) - 64);
+    }
+    return n - 1;
   }
 
   directed(): boolean {
@@ -237,7 +255,13 @@ export enum GraphPreset {
   FlowNetwork, // directed, layers from the source (left) to the sink (right), weights = capacities
   Bipartite, // undirected, two columns with edges only between them
   Euler, // a random closed walk (every edge once): every degree even, or in = out when directed
+  // Appended later (the order above keeps the parity fixture's preset numbers)
+  LargeRandom, // like Random, with at least LARGE_RANDOM_NODES nodes
+  GridMesh, // a square lattice without jitter, edges to the right and down, random weights
 }
+
+/** The fewest nodes of the LargeRandom preset */
+export const LARGE_RANDOM_NODES = 60;
 
 export const ALL_PRESETS: readonly GraphPreset[] = [
   GraphPreset.Random,
@@ -249,6 +273,8 @@ export const ALL_PRESETS: readonly GraphPreset[] = [
   GraphPreset.FlowNetwork,
   GraphPreset.Bipartite,
   GraphPreset.Euler,
+  GraphPreset.LargeRandom,
+  GraphPreset.GridMesh,
 ];
 
 export function presetName(preset: GraphPreset): string {
@@ -271,6 +297,10 @@ export function presetName(preset: GraphPreset): string {
       return 'Bipartite (two columns)';
     case GraphPreset.Euler:
       return 'Euler (a closed walk)';
+    case GraphPreset.LargeRandom:
+      return 'Large random (60+ nodes)';
+    case GraphPreset.GridMesh:
+      return 'Grid mesh (a lattice)';
   }
   return '?';
 }
@@ -649,6 +679,29 @@ export function makeGraph(
       placeNodes(g, nodes, rng, f(0.05), f(0.95));
       closedWalk(g, rng);
       break;
+    case GraphPreset.LargeRandom:
+      placeNodes(g, Math.max(nodes, LARGE_RANDOM_NODES), rng, f(0.03), f(0.97));
+      connectNearest(g, range(0, g.nodeCount()), 2);
+      if (directed) orient(g, rng);
+      break;
+    case GraphPreset.GridMesh: {
+      // Positions in double, rounded to float once (as in the desktop app)
+      const columns = Math.ceil(Math.sqrt(nodes));
+      const rows = Math.trunc((nodes + columns - 1) / columns);
+      for (let i = 0; i < nodes; i++) {
+        const c = i % columns;
+        const r = Math.trunc(i / columns);
+        const x = 0.05 + (0.9 * c) / (columns - 1);
+        const y = rows > 1 ? 0.05 + (0.9 * r) / (rows - 1) : 0.5;
+        g.addNode(f(x), f(y));
+      }
+      for (let i = 0; i < nodes; i++) {
+        if ((i % columns) + 1 < columns && i + 1 < nodes) g.addEdge(i, i + 1, rng.uniform(1, 9));
+        if (i + columns < nodes) g.addEdge(i, i + columns, rng.uniform(1, 9));
+      }
+      if (directed) orient(g, rng);
+      break;
+    }
   }
   setEnds(g);
   return g;

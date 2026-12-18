@@ -1,0 +1,143 @@
+<aside class="controls">
+  <app-section title="Structure">
+    <select (change)="selectStructure($any($event.target).value)" aria-label="Structure">
+      @for (family of families; track family) {
+        <optgroup [label]="family">
+          @for (s of structures; track s.id) {
+            @if (s.family === family) {
+              <option [value]="s.id" [selected]="s.id === structure().id">{{ s.name }}</option>
+            }
+          }
+        </optgroup>
+      }
+    </select>
+  </app-section>
+
+  <app-section title="Operations">
+    @if (typed()) {
+      <p class="note">Running your {{ typedCount() }} operations</p>
+      <div class="segmented">
+        <button (click)="backToRandom()">Back to random operations</button>
+      </div>
+    } @else {
+      <label class="field">
+        <span>{{ kind() === Kind.UnionFind ? 'Elements' : 'Keys' }}</span>
+        <input
+          type="range"
+          [min]="minSize"
+          [max]="maxSize"
+          [value]="size()"
+          (change)="setSize($any($event.target).valueAsNumber)"
+        />
+        <output>{{ size() }}</output>
+      </label>
+      <label class="field">
+        <span>Seed</span>
+        <input
+          type="number"
+          min="1"
+          [value]="seed()"
+          (change)="setSeed($any($event.target).valueAsNumber)"
+        />
+      </label>
+      <div class="segmented">
+        <button (click)="newRandom()" title="R">New random operations (R)</button>
+      </div>
+    }
+    <p class="hint">Or type your own ({{ structure().operations }}):</p>
+    <form class="custom" (submit)="$event.preventDefault(); applyTyped(typedInput.value)">
+      <input
+        #typedInput
+        [placeholder]="hint()"
+        [value]="typedText()"
+        aria-label="Your operations"
+      />
+      <button type="submit">Run</button>
+    </form>
+    @if (typedMessage()) {
+      <p [class]="typedError() ? 'warning' : 'note'">{{ typedMessage() }}</p>
+    }
+  </app-section>
+
+  <app-section title="Operation list">
+    <div class="op-list">
+      @for (row of operationRows(); track row.index) {
+        <button
+          [class.done]="row.index < current()"
+          [class.current]="row.index === current()"
+          (click)="seekOperation(row.index)"
+        >
+          <span class="number">{{ row.index + 1 }}</span>{{ row.text }}
+        </button>
+      }
+    </div>
+  </app-section>
+
+  <app-section title="Colours">
+    <ul class="legend">
+      @if (kind() === Kind.RedBlack) {
+        <li><i [style.background]="'#c83e3e'"></i>red node</li>
+        <li><i [style.background]="'#282a34'" style="outline: 1px solid #555"></i>black node</li>
+      }
+      <li><i [style.background]="theme.compare"></i>compared / walked past</li>
+      <li><i [style.background]="theme.sorted"></i>found</li>
+      <li><i [style.background]="theme.frontier"></i>being worked on</li>
+      @if (kind() === Kind.Avl || kind() === Kind.RedBlack) {
+        <li><i [style.background]="theme.pivot"></i>rotation pivot</li>
+      }
+      <li><i [style.background]="theme.write"></i>just written</li>
+      @if (kind() === Kind.HashProbing) {
+        <li><i [style.background]="theme.barDimmed"></i>× tombstone (deleted)</li>
+      }
+    </ul>
+  </app-section>
+
+  <app-section title="Keys">
+    <dl class="keys">
+      <dt>Space</dt>
+      <dd>play / pause</dd>
+      <dt>← →</dt>
+      <dd>step back / forward</dd>
+      <dt>Shift+← →</dt>
+      <dd>a whole operation</dd>
+      <dt>R</dt>
+      <dd>new random operations</dd>
+    </dl>
+  </app-section>
+</aside>
+
+<main class="stage">
+  <div class="caption"><app-caption [parts]="caption()" /></div>
+  <app-stage-canvas #canvas class="canvas" [draw]="drawFn" [ctrl]="ctrl" />
+  <app-playback-bar [ctrl]="ctrl" unit="operation" />
+</main>
+
+<aside class="info">
+  <h2>{{ structure().name }}</h2>
+  <span class="chip">{{ structure().family }}</span>
+  <p class="description">{{ structure().description }}</p>
+
+  <app-section title="Complexity"><app-stats [items]="properties()" /></app-section>
+  <app-section title="Counters"><app-stats [items]="counters()" /></app-section>
+  <app-section title="Quiz"><app-quiz [ctrl]="ctrl" /></app-section>
+  <app-section title="Current step"
+    ><div class="step-card"><app-caption [parts]="caption()" /></div
+  ></app-section>
+  <app-section title="Pseudocode">
+    <app-pseudocode
+      [lines]="structure().pseudocode"
+      [current]="currentLine()"
+      [breakpoints]="ctrl.breakpoints()"
+      (toggle)="ctrl.toggleBreakpoint($event)"
+      (clear)="ctrl.clearBreakpoints()"
+    />
+  </app-section>
+  <app-section title="Export">
+    <app-export-panel
+      [stage]="stage()!"
+      [stepLog]="stepLog"
+      [name]="structure().id"
+      [link]="link"
+    />
+  </app-section>
+</aside>

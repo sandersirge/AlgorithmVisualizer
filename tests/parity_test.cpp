@@ -7,6 +7,7 @@
 //   parity_test FIXTURE           compare with the fixture (the ctest run)
 //   parity_test FIXTURE --write   write the fixture from the C++ runs
 #include "check.hpp"
+#include "core/edge_list.hpp"
 #include "core/graph.hpp"
 #include "core/graph_algorithms.hpp"
 #include "core/graph_state.hpp"
@@ -18,6 +19,7 @@
 #include "core/random.hpp"
 #include "core/sort_tracer.hpp"
 #include "core/sorts.hpp"
+#include "core/structures.hpp"
 
 #include <cstdint>
 #include <format>
@@ -173,6 +175,40 @@ std::map<std::string, std::string> runAll() {
 					    run(algorithm, Heuristic::Default, 20);
 				}
 			}
+		}
+	}
+	// Data structures: random operation lists of three sizes
+	for (const DataStructure& structure : dataStructures()) {
+		for (int size : {6, 16, 24}) {
+			StructureTracer tracer;
+			std::vector<Operation> ops = randomOperations(structure.kind, size, 3);
+			result[std::format("structure {} size{}", structure.id, size)] =
+			    summary(structure.run(tracer, ops));
+		}
+	}
+	// Bigger graphs: 60 and 49 nodes, and an imported edge list with its force-directed layout (A*
+	// reads the positions, so the layouts must agree too)
+	std::string list = "start A\ngoal M\n";
+	for (int i = 0; i < 24; i++) {
+		list += std::format("{} {} {}\n", Graph::nodeName(i), Graph::nodeName((i + 1) % 24), 1 + i * 7 % 5);
+		if (i % 3 == 0) {
+			list += std::format("{} {} {}\n", i + 1, (i + 9) % 24 + 1, 3 + i % 4);
+		}
+	}
+	Graph large = makeGraph(GraphPreset::LargeRandom, 60, false, 3);
+	Graph mesh = makeGraph(GraphPreset::GridMesh, 49, true, 3);
+	Graph imported = parseEdgeList(list, false).graph;
+	for (auto [label, graph] :
+	     {std::pair{"large60", &large}, std::pair{"mesh49", &mesh}, std::pair{"imported", &imported}}) {
+		for (const char* id : {"dijkstra", "astar", "bfs"}) {
+			GraphTracer tracer(graph->nodeCount(), graph->edgeCount(), false);
+			SearchProblem problem{*graph, nullptr, graph->start(), graph->goal()};
+			result[std::format("big {} {}", label, id)] = summary(findPath(id)->run(tracer, problem));
+		}
+		for (const char* id : {"kruskal", "prim", "tarjan", "floyd_warshall"}) {
+			const GraphAlgorithm& algorithm = *findGraphAlgorithm(id);
+			GraphTracer tracer(graph->nodeCount(), graph->edgeCount(), algorithm.usesMatrix);
+			result[std::format("big {} {}", label, id)] = summary(algorithm.run(tracer, *graph));
 		}
 	}
 	return result;

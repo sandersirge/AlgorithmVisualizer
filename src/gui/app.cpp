@@ -7,6 +7,7 @@
 #include "gui/grid_mode.hpp"
 #include "gui/scale.hpp"
 #include "gui/sort_mode.hpp"
+#include "gui/structures_mode.hpp"
 #include "gui/theme.hpp"
 #include "gui/ui.hpp"
 #include "gui/window_icon.hpp"
@@ -107,6 +108,7 @@ App::App() : window_(sf::VideoMode(scaledSize(DESIGN_SIZE, 1.f)), "Algorithm Vis
 	modes_.push_back(std::make_unique<SortMode>());
 	modes_.push_back(std::make_unique<GridMode>());
 	modes_.push_back(std::make_unique<GraphMode>());
+	modes_.push_back(std::make_unique<StructuresMode>());
 }
 
 App::~App() {
@@ -282,13 +284,14 @@ void App::leftPanel(float height) {
 		if (fonts.small) {
 			ImGui::PushFont(fonts.small);
 		}
-		static constexpr const char* SHORT_NAMES[] = {"Sort", "Grid", "Graph"};
+		static constexpr const char* SHORT_NAMES[] = {"Sort", "Grid", "Graph", "Data"};
 		for (int i = 0; i < static_cast<int>(modes_.size()); i++) {
 			bool selected = i == active_;
 			if (selected) {
 				ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyle().Colors[ImGuiCol_TabSelected]);
 			}
-			if (ImGui::Button(SHORT_NAMES[i % 3], ImVec2{width, 0.f})) {
+			if (ImGui::Button(SHORT_NAMES[static_cast<size_t>(i) % std::size(SHORT_NAMES)],
+			                  ImVec2{width, 0.f})) {
 				active_ = i;
 				forcedTab_ = i;
 			}

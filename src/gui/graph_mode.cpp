@@ -3,6 +3,8 @@
 
 #include "graph_mode_shared.hpp"
 
+#include "core/edge_list.hpp"
+#include "core/graph_layout.hpp"
 #include "core/random.hpp"
 #include "gui/playback.hpp"
 #include "gui/scale.hpp"
@@ -64,6 +66,7 @@ void GraphMode::forgetPointers() {
 	dragNode_ = edgeFrom_ = -1;
 	dragged_ = false;
 	popupNode_ = popupEdge_ = -1; // an open popup closes instead of editing another node or edge
+	layoutFrom_.clear();
 }
 
 void GraphMode::commitEdits(bool force) {
@@ -120,8 +123,37 @@ bool GraphMode::selectPreset(int index) {
 	return true;
 }
 
+void GraphMode::layoutGraph() {
+	if (dragNode_ != -1 || edgeFrom_ != -1 || graph_.nodeCount() == 0) {
+		return;
+	}
+	layoutFrom_ = graph_.nodes();
+	layoutStart_ = clock_;
+	moveNodes(graph_, forceLayout(graph_));
+	restartRun(); // positions change the A* heuristic
+}
+
+void GraphMode::importEdgeList() {
+	EdgeList list = parseEdgeList(importText_, importDirected_);
+	importErrors_.clear();
+	for (const EdgeListError& error : list.errors) {
+		importErrors_.push_back(error.line > 0 ? std::format("line {}: {}", error.line, error.message)
+		                                       : error.message);
+	}
+	if (list.graph.nodeCount() == 0) {
+		return;
+	}
+	graph_ = std::move(list.graph);
+	layoutFrom_.clear();
+	zoom_ = 1.f;
+	pan_ = {};
+	forgetPointers();
+	restartRun();
+}
+
 void GraphMode::restartRun() {
 	stopRun(); // the old generator reads the old graph, problem and tracer: drop it first
+	tourDistances_.clear();
 	runGraph_ = std::make_unique<Graph>(graph_);
 	problem_ = std::make_unique<SearchProblem>(*runGraph_, nullptr, runGraph_->start(), runGraph_->goal());
 	bool matrix = entry().graph && entry().graph->usesMatrix;
@@ -157,6 +189,14 @@ bool GraphMode::keyPressed(const sf::Event::KeyPressed& key) {
 		generate(true);
 		return true;
 	}
+	if (key.code == Key::F && !key.control) {
+		fitView();
+		return true;
+	}
+	if (key.code == Key::L && !key.control && !busy) {
+		layoutGraph();
+		return true;
+	}
 	if ((key.code == Key::Delete || key.code == Key::Backspace) && !busy) {
 		if (hoverNode_ >= 0 && hoverNode_ < graph_.nodeCount()) {
 			graph_.removeNode(hoverNode_);
@@ -173,6 +213,10 @@ bool GraphMode::keyPressed(const sf::Event::KeyPressed& key) {
 }
 
 void GraphMode::update(double seconds) {
+	clock_ += seconds;
+	if (!layoutFrom_.empty() && clock_ - layoutStart_ >= LAYOUT_SECONDS) {
+		layoutFrom_.clear();
+	}
 	commitEdits();
 	updatePlayer(seconds);
 }

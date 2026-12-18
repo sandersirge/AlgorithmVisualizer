@@ -1,5 +1,21 @@
-import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  ElementRef,
+  afterRenderEffect,
+  computed,
+  input,
+  output,
+  signal,
+  viewChild,
+} from '@angular/core';
+import { findCode } from '../core/code';
+import { GRAPH_ALGORITHMS } from '../core/graph-algorithms';
+import { ALL_MAZES, mazeInfo } from '../core/mazes';
+import { GRID_ALGORITHMS } from '../core/paths';
+import { SORT_ALGORITHMS } from '../core/sorts';
 import { Caption, RunController } from './run-controller';
+import { Settings, urlOptions } from './settings';
 
 /** The caption: what the current step does, with coloured parts */
 @Component({
@@ -81,26 +97,122 @@ export class Stats {
   readonly items = input.required<[string, string][]>();
 }
 
-/** The pseudocode with the current line highlighted; click a line to toggle a breakpoint */
+/** What the code box shows: the pseudocode or a Python implementation (setting app.code_view) */
+export type CodeView = 'pseudocode' | 'python';
+
+function startCodeView(): CodeView {
+  const options = urlOptions();
+  const value =
+    options.get('code') ??
+    options.get('app.code_view') ??
+    Settings.shared.getString('app.code_view', 'pseudocode');
+  return value === 'python' ? 'python' : 'pseudocode';
+}
+
+/** Shared by every tab, as in the desktop app; the address can set it (?code=python) */
+export const codeView = signal<CodeView>(startCodeView());
+
+export function setCodeView(view: CodeView): void {
+  codeView.set(view);
+  Settings.shared.set('app.code_view', view);
+}
+
+let pseudocodeIds: Map<readonly string[], string> | null = null;
+let pseudocodeTexts: Map<string, string> | null = null;
+
+/** The algorithm whose pseudocode this is (the registries' arrays, or one with the same lines) */
+export function algorithmOfPseudocode(lines: readonly string[]): string | undefined {
+  if (!pseudocodeIds || !pseudocodeTexts) {
+    pseudocodeIds = new Map();
+    pseudocodeTexts = new Map();
+    const all: { id: string; pseudocode: readonly string[] }[] = [
+      ...SORT_ALGORITHMS,
+      ...GRID_ALGORITHMS,
+      ...GRAPH_ALGORITHMS,
+      ...ALL_MAZES.map((kind) => mazeInfo(kind)),
+    ];
+    for (const entry of all) {
+      if (!pseudocodeIds.has(entry.pseudocode)) pseudocodeIds.set(entry.pseudocode, entry.id);
+      const text = entry.pseudocode.join('\n');
+      if (!pseudocodeTexts.has(text)) pseudocodeTexts.set(text, entry.id);
+    }
+  }
+  return pseudocodeIds.get(lines) ?? pseudocodeTexts.get(lines.join('\n'));
+}
+
+interface CodeRow {
+  pseudocode: number[];
+  parts: { text: string; kind: string }[];
+}
+
+/**
+ * The pseudocode with the current line highlighted; click a line to toggle a breakpoint. When the
+ * algorithm has a Python snippet (core/code.ts), a "Pseudocode | Python" switch shows that instead,
+ * with the lines of the current pseudocode line highlighted; clicking a code line toggles the
+ * breakpoint of its pseudocode line. `algorithm` names the algorithm; without it, it is found from
+ * the pseudocode lines.
+ */
 @Component({
   selector: 'app-pseudocode',
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <ol>
-      @for (line of lines(); track $index) {
-        <li
-          [class.current]="$index === current()"
-          [class.breakpoint]="breakpoints()[$index]"
-          (click)="toggle.emit($index)"
-          [title]="breakpoints()[$index] ? 'Remove the breakpoint' : 'Pause here while playing'"
+    @if (snippet()) {
+      <div class="views">
+        <button
+          [class.on]="!python()"
+          (click)="setView('pseudocode')"
+          title="The algorithm's steps, the current one highlighted"
         >
-          <span class="number">{{ $index + 1 }}</span><code>{{ line }}</code>
-        </li>
-      }
-    </ol>
+          Pseudocode
+        </button>
+        <button
+          [class.on]="python()"
+          (click)="setView('python')"
+          title="A Python implementation, the current lines highlighted"
+        >
+          Python
+        </button>
+      </div>
+    }
+    @if (python()) {
+      <ol class="python" #box>
+        @for (row of rows(); track $index) {
+          <li
+            [class.current]="row.pseudocode.includes(current())"
+            [class.breakpoint]="marked(row)"
+            [class.plain]="row.pseudocode.length === 0"
+            (click)="row.pseudocode.length && toggle.emit(row.pseudocode[0])"
+            [title]="rowTitle(row)"
+          >
+            <span class="number">{{ $index + 1 }}</span><code>
+              @for (part of row.parts; track $index) {
+                <span [class]="part.kind">{{ part.text }}</span>
+              }
+            </code>
+          </li>
+        }
+      </ol>
+    } @else {
+      <ol>
+        @for (line of lines(); track $index) {
+          <li
+            [class.current]="$index === current()"
+            [class.breakpoint]="breakpoints()[$index]"
+            (click)="toggle.emit($index)"
+            [title]="breakpoints()[$index] ? 'Remove the breakpoint' : 'Pause here while playing'"
+          >
+            <span class="number">{{ $index + 1 }}</span><code>{{ line }}</code>
+          </li>
+        }
+      </ol>
+    }
     <p class="hint">
       @if (count() === 0) {
-        Click a line to pause there while playing.
+        {{
+          python()
+            ? 'Click a line to pause at its pseudocode line.'
+            : 'Click a line to pause there while playing.'
+        }}
       } @else {
         {{ count() }} breakpoint{{ count() === 1 ? '' : 's' }}: playing pauses there.
         <button class="link" (click)="clear.emit()">Clear</button>
@@ -113,9 +225,64 @@ export class Pseudocode {
   readonly lines = input.required<readonly string[]>();
   readonly current = input<number>(-1);
   readonly breakpoints = input<boolean[]>([]);
+  /** The algorithm's id (optional: found from the lines otherwise) */
+  readonly algorithm = input<string>('');
   readonly toggle = output<number>();
   readonly clear = output<void>();
   protected readonly count = computed(() => this.breakpoints().filter(Boolean).length);
+  protected readonly snippet = computed(() => {
+    const id = this.algorithm() || algorithmOfPseudocode(this.lines());
+    return id ? findCode(id) : undefined;
+  });
+  protected readonly python = computed(() => !!this.snippet() && codeView() === 'python');
+  /** The snippet's lines cut into coloured parts */
+  protected readonly rows = computed<CodeRow[]>(() =>
+    (this.snippet()?.lines ?? []).map((line) => {
+      const parts: CodeRow['parts'] = [];
+      let at = 0;
+      for (const span of line.spans) {
+        if (span.begin > at) parts.push({ text: line.text.slice(at, span.begin), kind: '' });
+        parts.push({ text: line.text.slice(span.begin, span.end), kind: span.kind });
+        at = span.end;
+      }
+      if (at < line.text.length || parts.length === 0) {
+        parts.push({ text: line.text.slice(at), kind: '' });
+      }
+      return { pseudocode: line.pseudocode, parts };
+    }),
+  );
+  private readonly box = viewChild<ElementRef<HTMLElement>>('box');
+
+  constructor() {
+    // Keep the highlighted code lines in view when they change (scrolls the box only, not the page)
+    afterRenderEffect(() => {
+      this.current();
+      const box = this.box()?.nativeElement;
+      const first = box?.querySelector<HTMLElement>('li.current');
+      if (!box || !first) return;
+      const all = box.querySelectorAll<HTMLElement>('li.current');
+      const last = all[all.length - 1];
+      const top = first.offsetTop - box.offsetTop;
+      const bottom = last.offsetTop - box.offsetTop + last.offsetHeight;
+      if (top < box.scrollTop || bottom > box.scrollTop + box.clientHeight) {
+        box.scrollTop = Math.max(0, top - box.clientHeight * 0.25);
+      }
+    });
+  }
+
+  protected setView(view: CodeView): void {
+    setCodeView(view);
+  }
+  protected marked(row: CodeRow): boolean {
+    return row.pseudocode.some((k) => this.breakpoints()[k]);
+  }
+  protected rowTitle(row: CodeRow): string {
+    if (row.pseudocode.length === 0) return '';
+    const k = row.pseudocode[0];
+    return this.breakpoints()[k]
+      ? `Pseudocode line ${k + 1}: remove its breakpoint`
+      : `Pseudocode line ${k + 1}: click for a breakpoint`;
+  }
 }
 
 /** The active calls of a recursive algorithm, outermost first */

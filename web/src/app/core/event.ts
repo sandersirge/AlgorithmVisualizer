@@ -28,6 +28,17 @@ export enum EventType {
   EdgeLabel, // edge a shows the number value (the flow through it); old = previous
   // Maze generation, appended later
   CellWeight, // grid cell a gets weight value (0 = wall); old = previous weight (see mazes.ts)
+  // Data structures, appended later (see structure-state.ts)
+  StructOp, // an operation starts: a = StructOpKind, value = key (or count), b = second argument
+  StructNew, // node a (always the next id) is created with key value, height 1, red
+  StructFree, // node a is removed (nothing links to it any more); value = its key
+  StructKey, // node a's key = value; old = previous
+  StructLink, // node a's link b (StructLinkKind) = c; a = -1: the root; old = previous
+  StructInfo, // node a's label b (0 height, 1 colour) = value; old = previous
+  StructCell, // cell a of array b = value; old = previous; c = source cell or -1; flags = swap half
+  StructResize, // array a has value cells now (new cells = c); old = previous size
+  StructCompare, // key value compared with node a (b = -1) or cell a of array b; old = sign; c = old mark
+  StructMark, // node a (b = -1) or cell a of array b gets mark value (StructMark); old = previous
 }
 
 /** Flags for Compare: which array each side refers to (sorting) */

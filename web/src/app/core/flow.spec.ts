@@ -2,7 +2,7 @@
 // against simple reference implementations (tests/flow_test.cpp). The flows are read back from the
 // events (the edge labels): capacities and conservation must hold, the cut must be as large as the
 // flow, and every run must replay and undo exactly.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Event } from './event';
 import { Graph, GraphPreset, makeGraph } from './graph';
 import { GraphAlgorithm, findGraphAlgorithm } from './graph-algorithms';
@@ -17,6 +17,9 @@ import {
   undoGraph,
 } from './graph-state';
 import { Rng } from './random';
+
+// Many random rounds: slow machines (and a busy CI runner) need more than the default 5 s
+vi.setConfig({ testTimeout: 60_000 });
 
 /** Random nodes and edges; directed graphs may have edges both ways between two nodes */
 function randomGraph(

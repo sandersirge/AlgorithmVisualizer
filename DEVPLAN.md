@@ -7,7 +7,8 @@ item says what to do, why, roughly how big it is (**S** = an evening, **M** = a 
 ## Progress
 
 Items marked **done** below are released: phase 1 in v1.1.0, 2.1, 2.2, 2.4 and 2.5 in v1.2.0, and
-2.3, 2.6, 2.7, 2.9, 2.10, all of phase 3 and the web version (4.4) in v1.3.0. Notes:
+2.3, 2.6, 2.7, 2.9, 2.10, all of phase 3 and the web version (4.4) in v1.3.0. 2.8, 4.1 and 4.3 are
+done and not released yet. Notes:
 
 - 1.2: `cppcoreguidelines-avoid-reference-coroutine-parameters` is *not* enabled. Every algorithm
   takes its long-lived tracer (and graph or problem) by reference, so the check would flag ~60
@@ -88,7 +89,20 @@ Items marked **done** below are released: phase 1 in v1.1.0, 2.1, 2.2, 2.4 and 2
   against the old output's hashes).
 - 3.6: `GridGraph` (open cells as nodes, an edge per move, weight = mean of both directions) with
   grid versions of Prim, Kruskal, Borůvka and connected components; the graph tab's own algorithms
-  stop at 26 nodes (4.3).
+  stop at 200 nodes (4.3).
+- 2.8: Python only. Each snippet is `code/<id>.py` with `# @k` markers on the lines that carry out
+  pseudocode line k (`# also: ids` lets one file serve several entries). CMake compiles them into
+  the app (`cmake/code_snippets.cmake`); `npm run code` writes the committed
+  `web/src/app/core/code-snippets.ts`, and `code_test` fails when the two differ.
+  `tests/code_snippets_test.py` runs every snippet against references (skipped without Python).
+  The data structures have no snippets yet.
+- 4.1: seven structures (binary heap, BST, AVL, red-black with insert and delete, hash tables with
+  chaining and with linear probing, union-find), each a registry entry whose coroutine runs a random
+  or typed operation list; new `Struct*` events with `StructureState` apply/undo in both versions.
+- 4.3: at most 200 nodes (the all-pairs events keep the next hop + 1 in a byte, so 254 is the hard
+  limit); names go on as AA, AB, ...; the distance matrix shows the first 30 rows and columns. The
+  layout is Fruchterman-Reingold from the current positions, rounded every round so both versions
+  give the same positions.
 - Exports: the web race and benchmark views got the Export section; `--record --motion K` draws each
   step's animation in K frames.
 - Also fixed on the way: grid drags could get stuck when the mouse was released over a panel;
@@ -127,7 +141,7 @@ Features that help a learner follow what happens, not just watch it.
 | 2.5 | **done** **Benchmark chart**: comparisons/swaps/visited for n = 8…2000 per algorithm, plotted on log axes next to n, n log n, n² | Turns the counters into the complexity classes from the info panel | M | runs the generators without a GUI (they are already headless), ImGui plot or ImPlot |
 | 2.6 | **done** **Sound** (optional): a tone per compare/write, pitch = value | A well-loved feature of sorting visualizers; makes patterns audible | M | SFML Audio (`SFML_BUILD_AUDIO ON`), a synthesizer of short sine buffers |
 | 2.7 | **done** **Quiz mode**: pause before a step and ask "which two indices are compared next?" / "which cell is visited next?" | Active recall instead of passive watching | M | uses the recorded history: the next event is the answer |
-| 2.8 | **Real code view**: show the C++ (or Python) implementation next to the pseudocode, with the same line highlighted | Bridges pseudocode and code students write | M | per-algorithm source snippets with a line map in the registries |
+| 2.8 | **done** (Python) **Real code view**: show the C++ (or Python) implementation next to the pseudocode, with the same line highlighted | Bridges pseudocode and code students write | M | per-algorithm source snippets with a line map in the registries |
 | 2.9 | **done** **Floyd-Warshall next-hop matrix and path query**: click a matrix cell to show its shortest path on the graph | The matrix gives distances but not the routes | S | a second matrix in `GraphState`, click handling in `matrixTable()` |
 | 2.10 | **done** (GIF and step log; no MP4) **Export**: GIF/MP4 of a run (frames via the existing screenshot path) and a text log of all steps | Useful for slides, reports and sharing | M | `--record` option, `sf::Texture::copyToImage` per frame, an encoder (gif.h) |
 
@@ -146,9 +160,9 @@ Features that help a learner follow what happens, not just watch it.
 
 | # | Item | Size | Notes |
 |---|---|---|---|
-| 4.1 | **Data structures tab**: binary heap, BST / AVL / red-black tree insert and delete with rotations, hash table with chaining and probing, union-find | L | a tree layout view; the event/player core is reused unchanged |
+| 4.1 | **done** **Data structures tab**: binary heap, BST / AVL / red-black tree insert and delete with rotations, hash table with chaining and probing, union-find | L | a tree layout view; the event/player core is reused unchanged |
 | 4.2 | **Save and load** inputs: arrays, grids and graphs as JSON; share a scenario as a file or a short code | M | a tiny JSON writer/reader; also used for presets and tests |
-| 4.3 | **Larger graphs** than 26 nodes: names beyond A–Z, zoom and pan, force-directed layout, import of edge lists | M | `Graph::nodeName`, a view transform in `GraphMode` |
+| 4.3 | **done** **Larger graphs** than 26 nodes: names beyond A–Z, zoom and pan, force-directed layout, import of edge lists | M | `Graph::nodeName`, a view transform in `GraphMode` |
 | 4.4 | **done** **Web version** so it runs in a browser without installing | L | done as a TypeScript port of the core with an Angular UI in `web/` instead of WebAssembly; see the note above |
 | 4.5 | **Estonian translation** (and a language switch) | M | all UI strings and descriptions through one table; the algorithm texts are the bulk |
 | 4.6 | **Accessibility**: a colour-blind-safe palette, a light theme, larger-text option, patterns as well as colours for marks | M | `theme.hpp`, `ui::applyTheme` |

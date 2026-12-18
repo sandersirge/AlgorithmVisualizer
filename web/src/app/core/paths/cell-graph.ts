@@ -1,5 +1,5 @@
 // Graph algorithms on the grid's cells (GridGraph): minimum spanning trees and connected components
-// (src/core/paths/cell_graph.cpp). The graph view's algorithms take a Graph of at most 26 nodes, so
+// (src/core/paths/cell_graph.cpp). The graph view's algorithms take a Graph of at most 200 nodes, so
 // these are their own versions for thousands of cells; the union-find is the graph algorithms'
 // Components.
 import { Components } from '../graph-algorithms/common';

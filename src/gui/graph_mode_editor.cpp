@@ -27,8 +27,60 @@ sf::FloatRect GraphMode::graphArea(sf::FloatRect area) {
 
 sf::Vector2f GraphMode::positionOf(int node, sf::FloatRect area) const {
 	sf::FloatRect box = graphArea(area);
-	const GraphNode& n = graph_.nodes()[static_cast<size_t>(node)];
-	return {box.position.x + n.x * box.size.x, box.position.y + n.y * box.size.y};
+	auto i = static_cast<size_t>(node);
+	sf::Vector2f n{graph_.nodes()[i].x, graph_.nodes()[i].y};
+	if (layoutFrom_.size() == graph_.nodes().size()) {
+		auto t = static_cast<float>(std::clamp((clock_ - layoutStart_) / LAYOUT_SECONDS, 0.0, 1.0));
+		t = t * t * (3.f - 2.f * t); // ease in and out
+		n = sf::Vector2f{layoutFrom_[i].x, layoutFrom_[i].y} * (1.f - t) + n * t;
+	}
+	sf::Vector2f centre = box.getCenter();
+	return {centre.x + (n.x - 0.5f) * box.size.x * zoom_ + pan_.x,
+	        centre.y + (n.y - 0.5f) * box.size.y * zoom_ + pan_.y};
+}
+
+sf::Vector2f GraphMode::toGraph(sf::Vector2f point, sf::FloatRect area) const {
+	sf::FloatRect box = graphArea(area);
+	sf::Vector2f centre = box.getCenter();
+	return {(point.x - centre.x - pan_.x) / (box.size.x * zoom_) + 0.5f,
+	        (point.y - centre.y - pan_.y) / (box.size.y * zoom_) + 0.5f};
+}
+
+void GraphMode::zoomAt(sf::Vector2f point, float factor, sf::FloatRect area) {
+	sf::Vector2f at = toGraph(point, area);
+	zoom_ = std::clamp(zoom_ * factor, MIN_ZOOM, MAX_ZOOM);
+	// The point under the mouse stays where it is
+	sf::FloatRect box = graphArea(area);
+	sf::Vector2f centre = box.getCenter();
+	pan_ = {point.x - centre.x - (at.x - 0.5f) * box.size.x * zoom_,
+	        point.y - centre.y - (at.y - 0.5f) * box.size.y * zoom_};
+}
+
+void GraphMode::fitView() {
+	zoom_ = 1.f;
+	pan_ = {};
+	if (graph_.nodeCount() == 0) {
+		return;
+	}
+	sf::FloatRect box = graphArea(lastArea_);
+	float minX = 1.f;
+	float maxX = 0.f;
+	float minY = 1.f;
+	float maxY = 0.f;
+	for (const GraphNode& n : graph_.nodes()) {
+		minX = std::min(minX, n.x);
+		maxX = std::max(maxX, n.x);
+		minY = std::min(minY, n.y);
+		maxY = std::max(maxY, n.y);
+	}
+	// Room for the node circles: their radius in the unit square
+	float padX = nodeRadius() / std::max(1.f, box.size.x);
+	float padY = nodeRadius() / std::max(1.f, box.size.y);
+	zoom_ = std::clamp(std::min(1.f / (maxX - minX + 2 * padX), 1.f / (maxY - minY + 2 * padY)), MIN_ZOOM,
+	                   MAX_ZOOM);
+	// The middle of the nodes in the middle of the view
+	pan_ = {-((minX + maxX) / 2.f - 0.5f) * box.size.x * zoom_,
+	        -((minY + maxY) / 2.f - 0.5f) * box.size.y * zoom_};
 }
 
 std::optional<int> GraphMode::nodeAt(sf::Vector2f point, sf::FloatRect area) const {
@@ -69,6 +121,26 @@ std::string GraphMode::edgeName(int edge) const {
 void GraphMode::mouseEvent(const sf::Event& event, sf::Vector2f mouse, sf::FloatRect area) {
 	mouse_ = mouse;
 	lastArea_ = area;
+	if (const auto* wheel = event.getIf<sf::Event::MouseWheelScrolled>()) {
+		if (wheel->wheel == sf::Mouse::Wheel::Vertical && area.contains(mouse)) {
+			zoomAt(mouse, std::pow(1.15f, wheel->delta), area);
+		}
+		return;
+	}
+	if (const auto* pressed = event.getIf<sf::Event::MouseButtonPressed>();
+	    pressed && pressed->button == sf::Mouse::Button::Middle) {
+		panning_ = true;
+		panFrom_ = mouse - pan_;
+		return;
+	}
+	if (const auto* released = event.getIf<sf::Event::MouseButtonReleased>();
+	    released && released->button == sf::Mouse::Button::Middle) {
+		panning_ = false;
+		return;
+	}
+	if (panning_ && event.is<sf::Event::MouseMoved>()) {
+		pan_ = mouse - panFrom_;
+	}
 	if (const auto* pressed = event.getIf<sf::Event::MouseButtonPressed>()) {
 		if (dragNode_ != -1 || edgeFrom_ != -1) {
 			return; // one thing at a time
@@ -81,10 +153,10 @@ void GraphMode::mouseEvent(const sf::Event& event, sf::Vector2f mouse, sf::Float
 			} else if (auto edge = edgeAt(mouse, area)) {
 				popupEdge_ = *edge;
 				openEdgePopup_ = true;
-			} else if (graphArea(area).contains(mouse)) {
-				sf::FloatRect box = graphArea(area);
-				graph_.addNode((mouse.x - box.position.x) / box.size.x,
-				               (mouse.y - box.position.y) / box.size.y);
+			} else if (sf::Vector2f at = toGraph(mouse, area); graphArea(area).contains(mouse) &&
+			                                                   at.x >= 0.f && at.x <= 1.f && at.y >= 0.f &&
+			                                                   at.y <= 1.f) {
+				graph_.addNode(at.x, at.y);
 				restartRun();
 			}
 		} else if (pressed->button == sf::Mouse::Button::Right) {
@@ -100,9 +172,8 @@ void GraphMode::mouseEvent(const sf::Event& event, sf::Vector2f mouse, sf::Float
 		hoverNode_ = node.value_or(-1);
 		hoverEdge_ = node ? -1 : edgeAt(mouse, area).value_or(-1);
 		if (dragNode_ != -1) {
-			sf::FloatRect box = graphArea(area);
-			graph_.moveNode(dragNode_, (mouse.x - box.position.x) / box.size.x,
-			                (mouse.y - box.position.y) / box.size.y);
+			sf::Vector2f at = toGraph(mouse, area);
+			graph_.moveNode(dragNode_, at.x, at.y);
 			dragged_ = true;
 		}
 	} else if (const auto* released = event.getIf<sf::Event::MouseButtonReleased>()) {
@@ -130,6 +201,7 @@ void GraphMode::mouseEvent(const sf::Event& event, sf::Vector2f mouse, sf::Float
 			restartRun();
 		}
 		dragNode_ = edgeFrom_ = -1;
+		panning_ = false;
 	}
 }
 

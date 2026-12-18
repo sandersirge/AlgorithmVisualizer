@@ -12,6 +12,7 @@ import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
         <a routerLink="/sorting" routerLinkActive="active">Sorting</a>
         <a routerLink="/grid" routerLinkActive="active">Grid</a>
         <a routerLink="/graph" routerLinkActive="active">Graph</a>
+        <a routerLink="/structures" routerLinkActive="active">Data structures</a>
       </nav>
       <a
         class="source"

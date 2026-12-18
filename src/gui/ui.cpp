@@ -1,6 +1,7 @@
 #include "gui/ui.hpp"
 
 #include "gui/scale.hpp"
+#include "gui/theme.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -322,6 +323,246 @@ bool pseudocode(const std::vector<std::string_view>& lines, int current, std::ve
 		}
 	}
 	endCard();
+	return changed;
+}
+
+namespace {
+
+CodeView currentCodeView = CodeView::Pseudocode;
+
+// The syntax colours, from the theme's palette
+ImVec4 tokenColour(CodeToken kind) {
+	switch (kind) {
+	case CodeToken::Keyword:
+		return toVec4(theme::PIVOT);
+	case CodeToken::Builtin:
+		return toVec4(theme::FRONTIER);
+	case CodeToken::String:
+		return toVec4(theme::SORTED);
+	case CodeToken::Number:
+		return toVec4(theme::WRITE);
+	case CodeToken::Comment:
+		return MUTED;
+	case CodeToken::Plain:
+		break;
+	}
+	return {0.80f, 0.82f, 0.88f, 1.f};
+}
+
+// Where a code line wraps when `columns` characters fit: [begin, end) of each row. Rows after the
+// first are drawn indented (see pythonCode); they break after a space when there is one.
+std::vector<std::pair<int, int>> wrapRows(std::string_view text, int columns, int indent) {
+	std::vector<std::pair<int, int>> rows;
+	int n = static_cast<int>(text.size());
+	int begin = 0;
+	while (true) {
+		int room = rows.empty() ? columns : std::max(8, columns - indent);
+		if (n - begin <= room) {
+			rows.emplace_back(begin, n);
+			return rows;
+		}
+		int end = begin + room;
+		std::size_t space = text.rfind(' ', static_cast<std::size_t>(end - 1));
+		if (space != std::string_view::npos && static_cast<int>(space) > begin + room / 4) {
+			end = static_cast<int>(space) + 1;
+		}
+		rows.emplace_back(begin, end);
+		begin = end;
+	}
+}
+
+} // namespace
+
+CodeView codeView() {
+	return currentCodeView;
+}
+
+void setCodeView(CodeView view) {
+	currentCodeView = view;
+}
+
+std::string_view codeViewId(CodeView view) {
+	return view == CodeView::Python ? "python" : "pseudocode";
+}
+
+bool codeViewFromId(std::string_view id, CodeView& out) {
+	if (id == "python" || id == "pseudocode") {
+		out = id == "python" ? CodeView::Python : CodeView::Pseudocode;
+		return true;
+	}
+	return false;
+}
+
+bool codeViewToggle() {
+	bool changed = false;
+	FontScope font(currentFonts.small);
+	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2{px(2.f), px(4.f)});
+	for (CodeView view : {CodeView::Pseudocode, CodeView::Python}) {
+		bool active = view == currentCodeView;
+		ImGui::PushStyleColor(ImGuiCol_Button,
+		                      active ? ImVec4{0.27f, 0.36f, 0.58f, 1.f} : ImVec4{0.16f, 0.18f, 0.23f, 1.f});
+		ImGui::PushStyleColor(ImGuiCol_Text, active ? ImVec4{1.f, 1.f, 1.f, 1.f} : MUTED);
+		if (view == CodeView::Python) {
+			ImGui::SameLine();
+		}
+		if (ImGui::SmallButton(view == CodeView::Python ? "Python" : "Pseudocode") && !active) {
+			currentCodeView = view;
+			changed = true;
+		}
+		ImGui::SetItemTooltip(view == CodeView::Python
+		                          ? "A Python implementation, the current lines highlighted"
+		                          : "The algorithm's steps, the current one highlighted");
+		ImGui::PopStyleColor(2);
+	}
+	ImGui::PopStyleVar();
+	return changed;
+}
+
+bool pythonCode(const CodeSnippet& snippet, int current, std::vector<bool>* breakpoints) {
+	bool changed = false;
+	FontScope font(currentFonts.mono);
+	float lineHeight = ImGui::GetTextLineHeight();
+	float charWidth = ImGui::CalcTextSize("M").x;
+	float numberWidth = ImGui::CalcTextSize("00").x + px(10.f);
+	const ImVec4 tint{0.5f, 0.55f, 0.7f, 1.f};
+	const float rowGap = px(3.f);
+	const float padding = px(10.f);
+	const ImU32 breakColour = IM_COL32(220, 70, 80, 255);
+
+	// Lay the lines out first: the box is as tall as the code, at most about 24 rows
+	float width = ImGui::GetContentRegionAvail().x - 2.f * px(12.f) - ImGui::GetStyle().ScrollbarSize;
+	int columns = std::max(16, static_cast<int>((width - numberWidth) / charWidth));
+	std::vector<std::vector<std::pair<int, int>>> rows;
+	float total = 0.f;
+	for (const CodeLine& line : snippet.lines) {
+		int indent = static_cast<int>(std::min(line.text.find_first_not_of(' '), line.text.size())) + 4;
+		rows.push_back(wrapRows(line.text, columns, std::min(indent, columns / 2)));
+		total += static_cast<float>(rows.back().size()) * lineHeight + rowGap;
+	}
+	float maxHeight = 24.f * (lineHeight + rowGap);
+	float height = std::min(total, maxHeight) + 2.f * padding;
+
+	ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4{tint.x, tint.y, tint.z, 0.10f});
+	ImGui::PushStyleColor(ImGuiCol_Border, ImVec4{tint.x, tint.y, tint.z, 0.25f});
+	ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, px(8.f));
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2{px(12.f), padding});
+	ImGui::PushID(snippet.name.c_str());
+	if (ImGui::BeginChild("python", ImVec2{0.f, height},
+	                      ImGuiChildFlags_AlwaysUseWindowPadding | ImGuiChildFlags_Borders)) {
+		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2{0.f, rowGap});
+		ImDrawList* draw = ImGui::GetWindowDrawList();
+		float boxWidth = ImGui::GetContentRegionAvail().x;
+		float firstTop = -1.f;
+		float lastBottom = -1.f;
+		std::vector<ImVec4> colours;
+		for (std::size_t i = 0; i < snippet.lines.size(); i++) {
+			const CodeLine& line = snippet.lines[i];
+			ImVec2 p = ImGui::GetCursorScreenPos();
+			float top = ImGui::GetCursorPosY();
+			float lineBottom = static_cast<float>(rows[i].size()) * lineHeight;
+			ImVec2 rowMin{p.x - px(6.f), p.y - px(1.f)};
+			ImVec2 rowMax{p.x + boxWidth + px(6.f), p.y + lineBottom + px(1.f)};
+			bool active = std::ranges::find(line.pseudocode, current) != line.pseudocode.end();
+			bool marked = false;
+			for (int k : line.pseudocode) {
+				marked =
+				    marked || (breakpoints && k >= 0 && static_cast<std::size_t>(k) < breakpoints->size() &&
+				               (*breakpoints)[static_cast<std::size_t>(k)]);
+			}
+			if (active) {
+				draw->AddRectFilled(rowMin, rowMax, u32(ACCENT, 0.22f), px(4.f));
+				draw->AddRectFilled(rowMin, {p.x - px(3.f), rowMax.y}, u32(ACCENT), px(2.f));
+				if (firstTop < 0.f) {
+					firstTop = top;
+				}
+				lastBottom = top + lineBottom;
+			}
+			if (ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(rowMin, rowMax) &&
+			    !line.pseudocode.empty()) {
+				if (!active) {
+					draw->AddRectFilled(rowMin, rowMax, u32(MUTED, 0.10f), px(4.f));
+				}
+				int target = line.pseudocode.front();
+				if (breakpoints) {
+					bool on = static_cast<std::size_t>(target) < breakpoints->size() &&
+					          (*breakpoints)[static_cast<std::size_t>(target)];
+					ImGui::SetTooltip(on ? "Pseudocode line %d: remove its breakpoint"
+					                     : "Pseudocode line %d: click for a breakpoint",
+					                  target + 1);
+					if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+						breakpoints->resize(
+						    std::max(breakpoints->size(), static_cast<std::size_t>(target) + 1), false);
+						(*breakpoints)[static_cast<std::size_t>(target)] = !on;
+						changed = true;
+					}
+				} else {
+					ImGui::SetTooltip("Pseudocode line %d", target + 1);
+				}
+			}
+			if (marked) {
+				float r = lineHeight * 0.5f;
+				draw->AddCircleFilled({p.x + numberWidth / 2.f - px(4.f), p.y + r}, r, breakColour);
+			}
+			ImVec4 numberColour = marked   ? ImVec4{1.f, 1.f, 1.f, 1.f}
+			                      : active ? ACCENT
+			                               : ImVec4{0.42f, 0.45f, 0.53f, 1.f};
+			std::string number = std::format("{:>2}", i + 1);
+			draw->AddText({p.x, p.y}, u32(numberColour), number.c_str());
+			// One colour per character, then runs of equal colour per row
+			colours.assign(line.text.size(), tokenColour(CodeToken::Plain));
+			for (const CodeSpan& span : line.spans) {
+				for (int c = span.begin; c < span.end; c++) {
+					colours[static_cast<std::size_t>(c)] = tokenColour(span.kind);
+				}
+			}
+			if (active) {
+				for (ImVec4& c : colours) {
+					c = ImVec4{c.x + (1.f - c.x) * 0.35f, c.y + (1.f - c.y) * 0.35f,
+					           c.z + (1.f - c.z) * 0.35f, 1.f};
+				}
+			}
+			int indent = static_cast<int>(std::min(line.text.find_first_not_of(' '), line.text.size())) + 4;
+			indent = std::min(indent, columns / 2);
+			for (std::size_t r = 0; r < rows[i].size(); r++) {
+				auto [begin, end] = rows[i][r];
+				float x = p.x + numberWidth + (r == 0 ? 0.f : static_cast<float>(indent) * charWidth);
+				float y = p.y + static_cast<float>(r) * lineHeight;
+				int run = begin;
+				while (run < end) {
+					int stop = run;
+					ImVec4 colour = colours[static_cast<std::size_t>(run)];
+					while (stop < end && colours[static_cast<std::size_t>(stop)].x == colour.x &&
+					       colours[static_cast<std::size_t>(stop)].y == colour.y &&
+					       colours[static_cast<std::size_t>(stop)].z == colour.z) {
+						stop++;
+					}
+					// Measured, not counted: the mono font's advance need not be exactly that of "M"
+					const char* text = line.text.c_str();
+					float offset = ImGui::CalcTextSize(text + begin, text + run).x;
+					draw->AddText({x + offset, y}, u32(colour), text + run, text + stop);
+					run = stop;
+				}
+			}
+			ImGui::Dummy(ImVec2{boxWidth, lineBottom});
+		}
+		// Scroll the highlighted lines into view when they change (the reader may scroll meanwhile)
+		static const CodeSnippet* shownSnippet = nullptr;
+		static int shownLine = -2;
+		if ((&snippet != shownSnippet || current != shownLine) && firstTop >= 0.f) {
+			float view = ImGui::GetWindowHeight() - 2.f * padding;
+			float scroll = ImGui::GetScrollY();
+			if (firstTop - padding < scroll || lastBottom - padding > scroll + view) {
+				ImGui::SetScrollY(std::max(0.f, firstTop - padding - view * 0.25f));
+			}
+		}
+		shownSnippet = &snippet;
+		shownLine = current;
+		ImGui::PopStyleVar();
+	}
+	ImGui::EndChild();
+	ImGui::PopID();
+	ImGui::PopStyleVar(2);
+	ImGui::PopStyleColor(2);
 	return changed;
 }
 

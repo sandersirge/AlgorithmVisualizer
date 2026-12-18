@@ -2,12 +2,15 @@
 // (including Bellman-Ford with negative weights), all-pairs distances, spanning trees, topological
 // order and strongly connected components. Every run must also replay and undo exactly.
 #include "check.hpp"
+#include "core/edge_list.hpp"
 #include "core/graph.hpp"
 #include "core/graph_algorithms.hpp"
+#include "core/graph_layout.hpp"
 #include "core/paths.hpp"
 #include "core/random.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <deque>
 #include <format>
 #include <functional>
@@ -15,6 +18,8 @@
 #include <memory>
 #include <numeric>
 #include <string>
+#include <string_view>
+#include <tuple>
 #include <vector>
 
 using test::check;
@@ -462,13 +467,16 @@ void testDirected() {
 
 void testPresets() {
 	for (GraphPreset preset : ALL_PRESETS) {
-		for (int nodes : {2, 3, 8, 15, 26}) {
+		for (int nodes : {2, 3, 8, 15, 26, 60}) {
 			for (std::uint64_t seed : {1u, 2u}) {
 				for (bool directed : {false, true}) {
 					Graph g = makeGraph(preset, nodes, directed, seed);
 					std::string name = std::format("{} n={} seed {}{}", presetName(preset), nodes, seed,
 					                               directed ? " directed" : "");
-					check(g.nodeCount() == nodes, name + ": node count");
+					int wanted =
+					    preset == GraphPreset::LargeRandom ? std::max(nodes, LARGE_RANDOM_NODES) : nodes;
+					check(g.nodeCount() == wanted, name + ": node count");
+					check(makeGraph(preset, nodes, directed, seed) == g, name + ": the same again");
 					check(g.start() != g.goal(), name + ": start and goal differ");
 					bool cycle = anyNegativeCycle(g);
 					if (preset == GraphPreset::NegativeEdges) {
@@ -522,13 +530,200 @@ void testPresets() {
 						check(nodes != 2 || g.edgeCount() == 1, name + ": two nodes, one edge");
 						check(connected, name + ": the walk's nodes can be reached from the first");
 					}
-					if (preset == GraphPreset::Random || preset == GraphPreset::Mesh) {
+					if (preset == GraphPreset::GridMesh) {
+						// A lattice: every node joined to its right and lower neighbour, nothing else
+						int columns = static_cast<int>(std::ceil(std::sqrt(static_cast<double>(nodes))));
+						int lattice = 0;
+						for (int i = 0; i < nodes; i++) {
+							lattice += (i % columns + 1 < columns && i + 1 < nodes) + (i + columns < nodes);
+						}
+						bool neighbours = std::ranges::all_of(g.edges(), [&](const GraphEdge& e) {
+							int d = std::abs(e.from - e.to);
+							return d == columns || (d == 1 && std::min(e.from, e.to) % columns + 1 < columns);
+						});
+						check(neighbours && g.edgeCount() >= lattice, name + ": a lattice");
+					}
+					if (preset == GraphPreset::Random || preset == GraphPreset::Mesh ||
+					    preset == GraphPreset::LargeRandom || preset == GraphPreset::GridMesh) {
 						if (!directed) {
 							check(hops(g, g.start())[static_cast<size_t>(g.goal())] < INF_DISTANCE,
 							      name + ": connected");
 						}
 					}
 				}
+			}
+		}
+	}
+}
+
+void testNodeNames() {
+	check(Graph::nodeName(0) == "A" && Graph::nodeName(25) == "Z" && Graph::nodeName(26) == "AA" &&
+	          Graph::nodeName(27) == "AB" && Graph::nodeName(51) == "AZ" && Graph::nodeName(52) == "BA" &&
+	          Graph::nodeName(701) == "ZZ" && Graph::nodeName(702) == "AAA",
+	      "node names: A..Z, then AA, AB, ... as spreadsheet columns");
+	bool roundTrip = true;
+	for (int node = 0; node < 1000; node++) {
+		roundTrip = roundTrip && Graph::nodeIndex(Graph::nodeName(node)) == node;
+	}
+	check(roundTrip, "node names round-trip for 0..999");
+	check(Graph::nodeIndex("ab") == 27 && Graph::nodeIndex("") == -1 && Graph::nodeIndex("A1") == -1 &&
+	          Graph::nodeIndex("ABCDE") == -1,
+	      "node names: any letter case, nothing else");
+}
+
+void testEdgeLists() {
+	// Names, numbers, comments, keywords, a lone node, and one error of each kind
+	std::string text = "# a test\n"
+	                   "directed\n"
+	                   "A B 4\n"
+	                   "2 3\n"
+	                   "c, d, -2   # commas work too\n"
+	                   "\n"
+	                   "F\n"
+	                   "start B\n"
+	                   "A A 3\n"
+	                   "A 0 1\n"
+	                   "A Q1 1\n"
+	                   "A B x\n"
+	                   "A B 1 2\n"
+	                   "A B 99999999\n"
+	                   "A 201\n"
+	                   "goal\n";
+	EdgeList list = parseEdgeList(text, false);
+	const Graph& g = list.graph;
+	check(g.directed() && g.nodeCount() == 6 && g.edgeCount() == 3, "edge list: nodes A..F, three edges");
+	check(g.edges()[0] == GraphEdge{0, 1, 4} && g.edges()[1] == GraphEdge{1, 2, 1} &&
+	          g.edges()[2] == GraphEdge{2, 3, -2},
+	      "edge list: names and numbers (1 = A), default weight 1");
+	check(g.start() == 1 && g.goal() == 5, "edge list: start as given, goal the last node");
+	std::vector<int> lines;
+	for (const EdgeListError& e : list.errors) {
+		lines.push_back(e.line);
+	}
+	check(lines == std::vector<int>{9, 10, 11, 12, 13, 14, 15, 16},
+	      std::format("edge list: one error per bad line ({} errors)", lines.size()));
+	check(list.errors[0].message == "an edge from A to itself is not allowed" &&
+	          list.errors[1].message == "node numbers start at 1 (1 = A)",
+	      "edge list: the errors say what is wrong");
+	check(parseEdgeList("# nothing\n", false).errors.size() == 1 &&
+	          parseEdgeList("# nothing\n", false).errors[0].line == 0,
+	      "edge list: an empty list is an error");
+	check(parseEdgeList("A B\nundirected", true).graph.directed() == false,
+	      "edge list: the keyword wins over the setting");
+
+	// Every preset survives format -> parse (positions aside)
+	for (GraphPreset preset : ALL_PRESETS) {
+		for (bool directed : {false, true}) {
+			Graph original = makeGraph(preset, 30, directed, 3);
+			original.setStart(4);
+			original.setGoal(17);
+			original.addNode(0.5f, 0.5f); // a node without edges
+			EdgeList again = parseEdgeList(formatEdgeList(original), !directed);
+			Graph copy = again.graph;
+			moveNodes(copy, original.nodes());
+			check(again.errors.empty() && copy == original,
+			      std::format("edge list round trip: {}{}", presetName(preset), directed ? " directed" : ""));
+		}
+	}
+}
+
+constexpr std::string_view LAYOUT_POSITIONS =
+    "0.2443,0.7848 0.0600,0.8587 0.2442,0.9400 0.4602,0.8622 0.7378,0.8513 "
+    "0.9322,0.7572 0.9400,0.9225 0.5211,0.0600 ";
+
+// The fixed graph the C++ and the web tests lay out: positions rounded to 1e-4 must agree
+Graph layoutGraph() {
+	return parseEdgeList("A B\nB C\nC D\nD A\nA C 3\nD E\nE F\nF G\nG E\nH\n", false).graph;
+}
+
+void testLayout() {
+	Graph g = makeGraph(GraphPreset::Random, 20, false, 7);
+	std::vector<GraphNode> a = forceLayout(g);
+	check(a == forceLayout(g), "layout: deterministic");
+	check(std::ranges::all_of(
+	          a, [](const GraphNode& n) { return n.x >= 0.f && n.x <= 1.f && n.y >= 0.f && n.y <= 1.f; }),
+	      "layout: inside the view");
+	// Every pair apart, edges shorter than the average pair
+	double pairs = 0;
+	double closest = 1;
+	for (std::size_t i = 0; i < a.size(); i++) {
+		for (std::size_t j = i + 1; j < a.size(); j++) {
+			double d = std::hypot(a[i].x - a[j].x, a[i].y - a[j].y);
+			pairs += d;
+			closest = std::min(closest, d);
+		}
+	}
+	pairs /= static_cast<double>(a.size() * (a.size() - 1) / 2);
+	double edges = 0;
+	for (const GraphEdge& e : g.edges()) {
+		edges += std::hypot(a[static_cast<size_t>(e.from)].x - a[static_cast<size_t>(e.to)].x,
+		                    a[static_cast<size_t>(e.from)].y - a[static_cast<size_t>(e.to)].y);
+	}
+	edges /= g.edgeCount();
+	check(closest > 0.03 && edges < 0.6 * pairs,
+	      std::format("layout: nodes apart ({:.3f}), edges short ({:.3f} vs {:.3f})", closest, edges, pairs));
+
+	Graph fixed = layoutGraph();
+	std::string positions;
+	for (const GraphNode& n : fixed.nodes()) {
+		positions += std::format("{:.4f},{:.4f} ", n.x, n.y);
+	}
+	// The same string is in the web test (graph.spec.ts)
+	check(positions == LAYOUT_POSITIONS, "layout: the positions of the fixed graph: " + positions);
+}
+
+// Every algorithm on bigger graphs: the path searches and the all-pairs matrix against Bellman-Ford,
+// spanning trees against Kruskal, components against Kosaraju, and every run replays and undoes
+void testLargeGraphs() {
+	for (auto [preset, nodes, directed] :
+	     {std::tuple{GraphPreset::LargeRandom, 60, false}, std::tuple{GraphPreset::LargeRandom, 60, true},
+	      std::tuple{GraphPreset::GridMesh, 64, false}}) {
+		Graph g = makeGraph(preset, nodes, directed, 5);
+		std::string where =
+		    std::format("{} n={}{}", presetName(preset), g.nodeCount(), directed ? " directed" : "");
+		for (const PathAlgorithm& algorithm : pathAlgorithms()) {
+			if (algorithm.gridOnly) {
+				continue;
+			}
+			std::string name = std::format("{} on {}", algorithm.id, where);
+			SearchProblem problem{g, nullptr, g.start(), g.goal()};
+			auto tracer = runAndReplay(
+			    g, false, [&] ALGOVIZ_CORO_WRAPPER(GraphTracer & t) { return algorithm.run(t, problem); },
+			    name, algorithm.pseudocode.size());
+			long long best = bellmanFord(g, g.start()).dist[static_cast<size_t>(g.goal())];
+			const std::vector<int>& path = tracer->path();
+			check(path.empty() == (best >= INF_DISTANCE), name + ": a path exactly when there is one");
+			if (!path.empty() && algorithm.optimality == Optimality::Cost) {
+				check(pathCost(g, path) == best, name + ": cheapest path");
+			}
+		}
+		for (const GraphAlgorithm& algorithm : graphAlgorithms()) {
+			std::string name = std::format("{} on {}", algorithm.id, where);
+			auto tracer = runAndReplay(
+			    g, algorithm.usesMatrix,
+			    [&] ALGOVIZ_CORO_WRAPPER(GraphTracer & t) { return algorithm.run(t, g); }, name,
+			    algorithm.pseudocode.size());
+			if (algorithm.usesMatrix) {
+				bool same = true;
+				for (int s = 0; s < g.nodeCount(); s++) {
+					Distances ref = bellmanFord(g, s);
+					for (int v = 0; v < g.nodeCount(); v++) {
+						same = same && tracer->matrixAt(s, v) == ref.dist[static_cast<size_t>(v)];
+					}
+				}
+				check(same, name + ": matrix = Bellman-Ford");
+			}
+			if (algorithm.family == "Minimum spanning tree" && !directed) {
+				long long weight = 0;
+				for (int e = 0; e < g.edgeCount(); e++) {
+					weight += tracer->edgeMarkOf(e) == EdgeMark::Tree
+					              ? g.edges()[static_cast<size_t>(e)].weight
+					              : 0;
+				}
+				check(weight == referenceForest(g).first, name + ": minimum weight");
+			}
+			if (algorithm.id == "tarjan" || (algorithm.id == "kosaraju" && directed)) {
+				check(samePartition(tracer->state().group, referenceComponents(g)), name + ": components");
 			}
 		}
 	}
@@ -553,5 +748,9 @@ int main() {
 	testSpanningTrees();
 	testDirected();
 	testPresets();
+	testNodeNames();
+	testEdgeLists();
+	testLayout();
+	testLargeGraphs();
 	return test::report("graph_test");
 }

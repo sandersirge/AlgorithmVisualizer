@@ -2,10 +2,33 @@
 // and an FNV-1a hash of them for every algorithm on fixed inputs, from the desktop app.
 // parity.spec.ts checks that the web version produces the same events.
 export const PARITY_FIXTURE = `
+big imported astar: 46 ed0f8b3f
+big imported bfs: 53 653c1469
+big imported dijkstra: 53 3b6a7bfe
+big imported floyd_warshall: 925 4bc12929
+big imported kruskal: 116 5c8afe48
+big imported prim: 89 a8a7ac04
+big imported tarjan: 189 e3805a19
+big large60 astar: 52 436ce9fd
+big large60 bfs: 85 44460bca
+big large60 dijkstra: 99 0c3eb373
+big large60 floyd_warshall: 5329 cdbc4a8a
+big large60 kruskal: 318 65537509
+big large60 prim: 215 f6d92774
+big large60 tarjan: 446 286de777
+big mesh49 astar: 46 d3dd1cb6
+big mesh49 bfs: 45 52cfda02
+big mesh49 dijkstra: 46 fbff257a
+big mesh49 floyd_warshall: 1165 69d1e447
+big mesh49 kruskal: 303 2d48e8f7
+big mesh49 prim: 262 dc1d362a
+big mesh49 tarjan: 326 ed9869d3
 graph articulation preset0 directed: 63 0ff37646
 graph articulation preset0 undirected: 62 87dd5f40
 graph articulation preset1 directed: 65 5626692f
 graph articulation preset1 undirected: 64 bae333fa
+graph articulation preset10 directed: 65 c14c6cb6
+graph articulation preset10 undirected: 63 40a80131
 graph articulation preset2 directed: 56 54302b63
 graph articulation preset3 directed: 63 0ff37646
 graph articulation preset4 directed: 63 0ff37646
@@ -15,10 +38,14 @@ graph articulation preset6 directed: 63 dc2a82b6
 graph articulation preset7 undirected: 60 d2399d60
 graph articulation preset8 directed: 64 1d26843a
 graph articulation preset8 undirected: 64 1d26843a
+graph articulation preset9 directed: 488 9e7406c2
+graph articulation preset9 undirected: 482 c94a9c08
 graph astar preset0 directed: 16 dfbf012d
 graph astar preset0 undirected: 17 411a9fe1
 graph astar preset1 directed: 21 2c19c7b9
 graph astar preset1 undirected: 18 f9174cbe
+graph astar preset10 directed: 11 29656468
+graph astar preset10 undirected: 12 632e2281
 graph astar preset2 directed: 8 3a7744cc
 graph astar preset3 directed: 17 82a5f373
 graph astar preset4 directed: 16 e1bb7f11
@@ -28,10 +55,14 @@ graph astar preset6 directed: 18 ee28169d
 graph astar preset7 undirected: 14 ad0fceb5
 graph astar preset8 directed: 21 9d0e07c3
 graph astar preset8 undirected: 19 e2900ca2
+graph astar preset9 directed: 11 08235679
+graph astar preset9 undirected: 102 2cbb06cc
 graph bellman_ford preset0 directed: 19 8e723ea0
 graph bellman_ford preset0 undirected: 18 ebc8b379
 graph bellman_ford preset1 directed: 19 bdd96e32
 graph bellman_ford preset1 undirected: 21 0c3a5dd7
+graph bellman_ford preset10 directed: 12 3d36015b
+graph bellman_ford preset10 undirected: 16 9f7365d8
 graph bellman_ford preset2 directed: 10 83431563
 graph bellman_ford preset3 directed: 19 450350dc
 graph bellman_ford preset4 directed: 28 5a6dcb58
@@ -41,10 +72,14 @@ graph bellman_ford preset6 directed: 17 e4dbd5c3
 graph bellman_ford preset7 undirected: 18 546c8ac6
 graph bellman_ford preset8 directed: 19 91951e0c
 graph bellman_ford preset8 undirected: 20 6c46f420
+graph bellman_ford preset9 directed: 11 84f7f393
+graph bellman_ford preset9 undirected: 93 69fd0a32
 graph bfs preset0 directed: 17 6cc8d47a
 graph bfs preset0 undirected: 20 1cc11fd9
 graph bfs preset1 directed: 22 2ff98302
 graph bfs preset1 undirected: 22 80397c45
+graph bfs preset10 directed: 11 bd3cc00a
+graph bfs preset10 undirected: 14 7246ccd5
 graph bfs preset2 directed: 10 e33a7208
 graph bfs preset3 directed: 17 6cc8d47a
 graph bfs preset4 directed: 17 6cc8d47a
@@ -54,10 +89,14 @@ graph bfs preset6 directed: 21 153e7f88
 graph bfs preset7 undirected: 14 47f630d6
 graph bfs preset8 directed: 22 09cb4ccc
 graph bfs preset8 undirected: 21 d56873ac
+graph bfs preset9 directed: 11 3d82845f
+graph bfs preset9 undirected: 122 b8f10ec2
 graph bidijkstra preset0 directed: 18 96b40502
 graph bidijkstra preset0 undirected: 21 50094330
 graph bidijkstra preset1 directed: 22 989b90ad
 graph bidijkstra preset1 undirected: 23 102a06db
+graph bidijkstra preset10 directed: 12 56b126ca
+graph bidijkstra preset10 undirected: 13 6ea16fd9
 graph bidijkstra preset2 directed: 9 865cee82
 graph bidijkstra preset3 directed: 18 f42802a6
 graph bidijkstra preset4 directed: 18 8bcd3af3
@@ -67,10 +106,14 @@ graph bidijkstra preset6 directed: 20 6723ccda
 graph bidijkstra preset7 undirected: 16 7c81fc8c
 graph bidijkstra preset8 directed: 22 b5c7a29a
 graph bidijkstra preset8 undirected: 22 e23078cb
+graph bidijkstra preset9 directed: 6 2cb9ffa9
+graph bidijkstra preset9 undirected: 116 4d53fc79
 graph bidirectional_astar preset0 directed: 18 dd1e7dc1
 graph bidirectional_astar preset0 undirected: 19 b1ed7aac
 graph bidirectional_astar preset1 directed: 22 989b90ad
 graph bidirectional_astar preset1 undirected: 21 5a0a8840
+graph bidirectional_astar preset10 directed: 12 56b126ca
+graph bidirectional_astar preset10 undirected: 13 6ea16fd9
 graph bidirectional_astar preset2 directed: 9 865cee82
 graph bidirectional_astar preset3 directed: 18 f42802a6
 graph bidirectional_astar preset4 directed: 18 8bcd3af3
@@ -80,10 +123,14 @@ graph bidirectional_astar preset6 directed: 19 e456b6e5
 graph bidirectional_astar preset7 undirected: 16 7c81fc8c
 graph bidirectional_astar preset8 directed: 21 71ee9754
 graph bidirectional_astar preset8 undirected: 21 060c7456
+graph bidirectional_astar preset9 directed: 6 2cb9ffa9
+graph bidirectional_astar preset9 undirected: 101 85c2ec4c
 graph bidirectional_bfs preset0 directed: 16 413b5b9e
 graph bidirectional_bfs preset0 undirected: 17 f0a2264d
 graph bidirectional_bfs preset1 directed: 20 9d3dbfb7
 graph bidirectional_bfs preset1 undirected: 21 8bf3319c
+graph bidirectional_bfs preset10 directed: 11 be910980
+graph bidirectional_bfs preset10 undirected: 12 ac88b907
 graph bidirectional_bfs preset2 directed: 8 887953de
 graph bidirectional_bfs preset3 directed: 16 413b5b9e
 graph bidirectional_bfs preset4 directed: 16 413b5b9e
@@ -93,10 +140,14 @@ graph bidirectional_bfs preset6 directed: 19 b850e046
 graph bidirectional_bfs preset7 undirected: 14 b467fd80
 graph bidirectional_bfs preset8 directed: 20 1f0f06a9
 graph bidirectional_bfs preset8 undirected: 18 b541c7b7
+graph bidirectional_bfs preset9 directed: 12 0de09f04
+graph bidirectional_bfs preset9 undirected: 91 6077289c
 graph bipartite preset0 directed: 32 83499375
 graph bipartite preset0 undirected: 32 31ec8d59
 graph bipartite preset1 directed: 32 751ef6af
 graph bipartite preset1 undirected: 32 751ef6af
+graph bipartite preset10 directed: 32 d1ffd808
+graph bipartite preset10 undirected: 32 99ff74ae
 graph bipartite preset2 directed: 31 ec0a5012
 graph bipartite preset3 directed: 32 83499375
 graph bipartite preset4 directed: 32 83499375
@@ -106,10 +157,14 @@ graph bipartite preset6 directed: 27 732f3f1d
 graph bipartite preset7 undirected: 32 e68ab9d9
 graph bipartite preset8 directed: 23 2e4971cf
 graph bipartite preset8 undirected: 23 2e4971cf
+graph bipartite preset9 directed: 89 9817b2b3
+graph bipartite preset9 undirected: 89 768d1d70
 graph boruvka preset0 directed: 33 59867cb8
 graph boruvka preset0 undirected: 33 208e1e1f
 graph boruvka preset1 directed: 33 1fa51624
 graph boruvka preset1 undirected: 33 cb08fcc0
+graph boruvka preset10 directed: 33 d9f0989d
+graph boruvka preset10 undirected: 33 743165dc
 graph boruvka preset2 directed: 31 be64199a
 graph boruvka preset3 directed: 30 65c7adbd
 graph boruvka preset4 directed: 30 1a4145bd
@@ -119,10 +174,14 @@ graph boruvka preset6 directed: 34 ae7c8dc2
 graph boruvka preset7 undirected: 33 aafe57bd
 graph boruvka preset8 directed: 34 f55a8de4
 graph boruvka preset8 undirected: 34 f55a8de4
+graph boruvka preset9 directed: 320 3ceb8a8c
+graph boruvka preset9 undirected: 309 221f6dd5
 graph dfs preset0 directed: 18 3801edb7
 graph dfs preset0 undirected: 25 d56cfff2
 graph dfs preset1 directed: 18 c0aa9208
 graph dfs preset1 undirected: 19 fd041267
+graph dfs preset10 directed: 11 7df5b562
+graph dfs preset10 undirected: 12 f39b8c12
 graph dfs preset2 directed: 11 5d35ea0e
 graph dfs preset3 directed: 18 3801edb7
 graph dfs preset4 directed: 18 3801edb7
@@ -132,10 +191,14 @@ graph dfs preset6 directed: 15 2dba5305
 graph dfs preset7 undirected: 14 de0fd3b2
 graph dfs preset8 directed: 18 f3bd0740
 graph dfs preset8 undirected: 29 0b883da4
+graph dfs preset9 directed: 11 c313e23d
+graph dfs preset9 undirected: 158 fd45f39d
 graph dijkstra preset0 directed: 17 a8b41e07
 graph dijkstra preset0 undirected: 21 b27ed264
 graph dijkstra preset1 directed: 24 ba50c9e2
 graph dijkstra preset1 undirected: 19 9867d57b
+graph dijkstra preset10 directed: 11 29656468
+graph dijkstra preset10 undirected: 12 632e2281
 graph dijkstra preset2 directed: 8 3a7744cc
 graph dijkstra preset3 directed: 17 82a5f373
 graph dijkstra preset4 directed: 16 e1bb7f11
@@ -145,10 +208,14 @@ graph dijkstra preset6 directed: 20 466afe42
 graph dijkstra preset7 undirected: 14 ad0fceb5
 graph dijkstra preset8 directed: 21 0152f147
 graph dijkstra preset8 undirected: 22 dc4182c6
+graph dijkstra preset9 directed: 11 08235679
+graph dijkstra preset9 undirected: 129 7ce5ad37
 graph dinic preset0 directed: 67 600ed52a
 graph dinic preset0 undirected: 1 3deb9165
 graph dinic preset1 directed: 105 03cd96b9
 graph dinic preset1 undirected: 1 3deb9165
+graph dinic preset10 directed: 56 0d74dcfb
+graph dinic preset10 undirected: 1 3deb9165
 graph dinic preset2 directed: 45 72e4f0fd
 graph dinic preset3 directed: 72 9ae05bff
 graph dinic preset4 directed: 33 be548226
@@ -158,10 +225,14 @@ graph dinic preset6 directed: 106 62ff72b8
 graph dinic preset7 undirected: 1 3deb9165
 graph dinic preset8 directed: 141 3a2071c9
 graph dinic preset8 undirected: 1 3deb9165
+graph dinic preset9 directed: 165 7722f9a9
+graph dinic preset9 undirected: 1 3deb9165
 graph dsatur preset0 directed: 42 ca5dec15
 graph dsatur preset0 undirected: 42 ba937405
 graph dsatur preset1 directed: 40 c8b597d1
 graph dsatur preset1 undirected: 40 aad3d596
+graph dsatur preset10 directed: 40 c593bc66
+graph dsatur preset10 undirected: 40 f785d2c3
 graph dsatur preset2 directed: 39 195ddc6a
 graph dsatur preset3 directed: 42 ca5dec15
 graph dsatur preset4 directed: 42 ca5dec15
@@ -171,10 +242,14 @@ graph dsatur preset6 directed: 42 f7704252
 graph dsatur preset7 undirected: 40 a226bb35
 graph dsatur preset8 directed: 45 7433356c
 graph dsatur preset8 undirected: 45 7433356c
+graph dsatur preset9 directed: 310 3e7b59d0
+graph dsatur preset9 undirected: 308 009ff462
 graph dstar_lite preset0 directed: 33 20acae07
 graph dstar_lite preset0 undirected: 39 6ea99c82
 graph dstar_lite preset1 directed: 47 dfdc5d34
 graph dstar_lite preset1 undirected: 47 d8c6eafc
+graph dstar_lite preset10 directed: 26 9d2c34d9
+graph dstar_lite preset10 undirected: 32 8bd577e0
 graph dstar_lite preset2 directed: 15 cb1a9a1c
 graph dstar_lite preset3 directed: 33 8b0876df
 graph dstar_lite preset4 directed: 34 1d88f10b
@@ -184,10 +259,14 @@ graph dstar_lite preset6 directed: 41 8fd873f9
 graph dstar_lite preset7 undirected: 45 b5b024d0
 graph dstar_lite preset8 directed: 42 8c7561c1
 graph dstar_lite preset8 undirected: 37 d7ec1b23
+graph dstar_lite preset9 directed: 6 e2618a62
+graph dstar_lite preset9 undirected: 205 ee707380
 graph edmonds_karp preset0 directed: 57 dee27f2d
 graph edmonds_karp preset0 undirected: 1 3deb9165
 graph edmonds_karp preset1 directed: 116 c315c0b4
 graph edmonds_karp preset1 undirected: 1 3deb9165
+graph edmonds_karp preset10 directed: 48 28462d4b
+graph edmonds_karp preset10 undirected: 1 3deb9165
 graph edmonds_karp preset2 directed: 36 40989b02
 graph edmonds_karp preset3 directed: 59 c7bf3343
 graph edmonds_karp preset4 directed: 33 e9607189
@@ -197,10 +276,14 @@ graph edmonds_karp preset6 directed: 165 464540f0
 graph edmonds_karp preset7 undirected: 1 3deb9165
 graph edmonds_karp preset8 directed: 118 203cd88f
 graph edmonds_karp preset8 undirected: 1 3deb9165
+graph edmonds_karp preset9 directed: 165 e257eb9b
+graph edmonds_karp preset9 undirected: 1 3deb9165
 graph floyd_warshall preset0 directed: 68 3a914e21
 graph floyd_warshall preset0 undirected: 97 ce783e59
 graph floyd_warshall preset1 directed: 79 ad72e171
 graph floyd_warshall preset1 undirected: 135 4314dddf
+graph floyd_warshall preset10 directed: 56 8e2d2ab5
+graph floyd_warshall preset10 undirected: 105 1fcf832d
 graph floyd_warshall preset2 directed: 43 8bc1a9e4
 graph floyd_warshall preset3 directed: 68 1b6d04fb
 graph floyd_warshall preset4 directed: 95 52e0279d
@@ -210,10 +293,14 @@ graph floyd_warshall preset6 directed: 53 41284168
 graph floyd_warshall preset7 undirected: 89 51af32f2
 graph floyd_warshall preset8 directed: 99 a5541f87
 graph floyd_warshall preset8 undirected: 105 ad827ef2
+graph floyd_warshall preset9 directed: 652 af05ff32
+graph floyd_warshall preset9 undirected: 4887 934056f5
 graph greedy preset0 directed: 15 a40c520c
 graph greedy preset0 undirected: 16 fb028fef
 graph greedy preset1 directed: 18 6905d842
 graph greedy preset1 undirected: 19 5a43ffbf
+graph greedy preset10 directed: 11 1d8057bd
+graph greedy preset10 undirected: 12 c005f2de
 graph greedy preset2 directed: 10 504e12a9
 graph greedy preset3 directed: 17 8e1ef752
 graph greedy preset4 directed: 17 5ac424da
@@ -223,10 +310,14 @@ graph greedy preset6 directed: 15 1209a90f
 graph greedy preset7 undirected: 14 9c8858a2
 graph greedy preset8 directed: 21 c3237519
 graph greedy preset8 undirected: 18 2ba3d218
+graph greedy preset9 directed: 11 c40e814c
+graph greedy preset9 undirected: 62 d0261826
 graph greedy_colouring preset0 directed: 51 08524244
 graph greedy_colouring preset0 undirected: 45 3ed5f007
 graph greedy_colouring preset1 directed: 49 5c028586
 graph greedy_colouring preset1 undirected: 45 b30f3566
+graph greedy_colouring preset10 directed: 49 2fb05b26
+graph greedy_colouring preset10 undirected: 45 5c2412e6
 graph greedy_colouring preset2 directed: 39 9fb51f95
 graph greedy_colouring preset3 directed: 51 08524244
 graph greedy_colouring preset4 directed: 51 08524244
@@ -236,10 +327,14 @@ graph greedy_colouring preset6 directed: 47 0460bc46
 graph greedy_colouring preset7 undirected: 43 bdfd9b25
 graph greedy_colouring preset8 directed: 51 671e3447
 graph greedy_colouring preset8 undirected: 51 671e3447
+graph greedy_colouring preset9 directed: 369 8d81bde7
+graph greedy_colouring preset9 undirected: 331 96c07ec4
 graph hierholzer preset0 directed: 13 6bb936db
 graph hierholzer preset0 undirected: 90 a609fc43
 graph hierholzer preset1 directed: 14 1902ee7c
 graph hierholzer preset1 undirected: 13 d4ca2435
+graph hierholzer preset10 directed: 11 310a547e
+graph hierholzer preset10 undirected: 90 fc543e27
 graph hierholzer preset2 directed: 11 c99a32b2
 graph hierholzer preset3 directed: 13 6bb936db
 graph hierholzer preset4 directed: 13 6bb936db
@@ -249,10 +344,14 @@ graph hierholzer preset6 directed: 13 e671b93d
 graph hierholzer preset7 undirected: 13 208f6da7
 graph hierholzer preset8 directed: 93 ccc5714d
 graph hierholzer preset8 undirected: 106 28304a0a
+graph hierholzer preset9 directed: 95 91f12a99
+graph hierholzer preset9 undirected: 75 2589377e
 graph hopcroft_karp preset0 directed: 8 c70152ba
 graph hopcroft_karp preset0 undirected: 8 4546a3bb
 graph hopcroft_karp preset1 directed: 41 49a1c17e
 graph hopcroft_karp preset1 undirected: 41 4b3c49be
+graph hopcroft_karp preset10 directed: 41 54058e62
+graph hopcroft_karp preset10 undirected: 41 3b819142
 graph hopcroft_karp preset2 directed: 66 5f8d75b1
 graph hopcroft_karp preset3 directed: 8 c70152ba
 graph hopcroft_karp preset4 directed: 8 c70152ba
@@ -262,10 +361,14 @@ graph hopcroft_karp preset6 directed: 8 ebea5156
 graph hopcroft_karp preset7 undirected: 41 86e1a8f2
 graph hopcroft_karp preset8 directed: 5 f735704d
 graph hopcroft_karp preset8 undirected: 5 f735704d
+graph hopcroft_karp preset9 directed: 20 dc94be1b
+graph hopcroft_karp preset9 undirected: 20 5fd55327
 graph idastar preset0 directed: 68 591680f4
 graph idastar preset0 undirected: 68 591680f4
 graph idastar preset1 directed: 84 22f82963
 graph idastar preset1 undirected: 59 c678392f
+graph idastar preset10 directed: 28 60f49415
+graph idastar preset10 undirected: 28 60f49415
 graph idastar preset2 directed: 14 4a0f6d31
 graph idastar preset3 directed: 108 cec5e6aa
 graph idastar preset4 directed: 36 79ef3816
@@ -275,10 +378,14 @@ graph idastar preset6 directed: 62 7d996976
 graph idastar preset7 undirected: 47 5b05656b
 graph idastar preset8 directed: 107 c42c85a1
 graph idastar preset8 undirected: 127 7f505842
+graph idastar preset9 directed: 97 6ea36bd4
+graph idastar preset9 undirected: 2130 a0fb9383
 graph johnson preset0 directed: 69 e0341f7c
 graph johnson preset0 undirected: 91 d64599a7
 graph johnson preset1 directed: 72 b2e01bae
 graph johnson preset1 undirected: 91 c4887401
+graph johnson preset10 directed: 58 fd258a16
+graph johnson preset10 undirected: 91 e7d568d9
 graph johnson preset2 directed: 44 a75edb54
 graph johnson preset3 directed: 70 fb2d2182
 graph johnson preset4 directed: 52 70ee9322
@@ -288,10 +395,14 @@ graph johnson preset6 directed: 54 c7bfd8d2
 graph johnson preset7 undirected: 91 04f2fa46
 graph johnson preset8 directed: 91 31b2ab7d
 graph johnson preset8 undirected: 91 4e04f862
+graph johnson preset9 directed: 642 dca4a885
+graph johnson preset9 undirected: 3783 bdf670cc
 graph kosaraju preset0 directed: 69 35fd2a09
 graph kosaraju preset0 undirected: 73 7b79802f
 graph kosaraju preset1 directed: 71 09aca7e8
 graph kosaraju preset1 undirected: 73 23c55f1b
+graph kosaraju preset10 directed: 68 a7f7fa56
+graph kosaraju preset10 undirected: 73 7226458e
 graph kosaraju preset2 directed: 66 916d3bbb
 graph kosaraju preset3 directed: 69 35fd2a09
 graph kosaraju preset4 directed: 69 35fd2a09
@@ -301,10 +412,14 @@ graph kosaraju preset6 directed: 66 a73501e7
 graph kosaraju preset7 undirected: 73 8ccdf00a
 graph kosaraju preset8 directed: 73 47020bc3
 graph kosaraju preset8 undirected: 73 fbf6c8da
+graph kosaraju preset9 directed: 506 a895894d
+graph kosaraju preset9 undirected: 541 a23c39cb
 graph kruskal preset0 directed: 36 13ce317f
 graph kruskal preset0 undirected: 34 b22ee9d9
 graph kruskal preset1 directed: 34 13ff81bc
 graph kruskal preset1 undirected: 30 78a8a45c
+graph kruskal preset10 directed: 39 64eece01
+graph kruskal preset10 undirected: 35 b2dcab23
 graph kruskal preset2 directed: 30 cdb72878
 graph kruskal preset3 directed: 34 3d7a547b
 graph kruskal preset4 directed: 36 d0c5897f
@@ -314,10 +429,14 @@ graph kruskal preset6 directed: 35 05e79426
 graph kruskal preset7 undirected: 35 61564b01
 graph kruskal preset8 directed: 32 127f60d8
 graph kruskal preset8 undirected: 32 127f60d8
+graph kruskal preset9 directed: 351 6830fde6
+graph kruskal preset9 undirected: 317 6c5f5ec6
 graph lpastar preset0 directed: 29 7b582ed2
 graph lpastar preset0 undirected: 29 f84f382b
 graph lpastar preset1 directed: 37 9e4e41e5
 graph lpastar preset1 undirected: 35 c60dc245
+graph lpastar preset10 directed: 20 9d341091
+graph lpastar preset10 undirected: 22 6298e600
 graph lpastar preset2 directed: 13 884ec062
 graph lpastar preset3 directed: 31 1bb78a36
 graph lpastar preset4 directed: 200000 60b26068
@@ -327,10 +446,14 @@ graph lpastar preset6 directed: 31 021a0f20
 graph lpastar preset7 undirected: 27 22aef057
 graph lpastar preset8 directed: 36 afced178
 graph lpastar preset8 undirected: 33 c7a85873
+graph lpastar preset9 directed: 21 f0d4ce4c
+graph lpastar preset9 undirected: 190 e946a6af
 graph prim preset0 directed: 35 87aff11d
 graph prim preset0 undirected: 29 7427ac1d
 graph prim preset1 directed: 33 4ea60c7b
 graph prim preset1 undirected: 29 d68fcb93
+graph prim preset10 directed: 33 557c2c95
+graph prim preset10 undirected: 29 c00e6389
 graph prim preset2 directed: 24 3a0d1181
 graph prim preset3 directed: 35 c2de262f
 graph prim preset4 directed: 35 5385fa74
@@ -340,10 +463,14 @@ graph prim preset6 directed: 31 821e8664
 graph prim preset7 undirected: 27 3d2f3651
 graph prim preset8 directed: 35 0bbc6675
 graph prim preset8 undirected: 35 0bbc6675
+graph prim preset9 directed: 249 fc5ed367
+graph prim preset9 undirected: 211 ddf51867
 graph tarjan preset0 directed: 52 ec69ac14
 graph tarjan preset0 undirected: 59 60f5131a
 graph tarjan preset1 directed: 54 a044f61b
 graph tarjan preset1 undirected: 61 61b112a0
+graph tarjan preset10 directed: 51 24238b87
+graph tarjan preset10 undirected: 60 ddfeab34
 graph tarjan preset2 directed: 49 0e2bfcfa
 graph tarjan preset3 directed: 52 ec69ac14
 graph tarjan preset4 directed: 52 ec69ac14
@@ -353,10 +480,14 @@ graph tarjan preset6 directed: 49 7c4faed1
 graph tarjan preset7 undirected: 57 41e8b014
 graph tarjan preset8 directed: 59 1ac05863
 graph tarjan preset8 undirected: 63 c60958f4
+graph tarjan preset9 directed: 385 68609ac5
+graph tarjan preset9 undirected: 452 a6615a14
 graph topological preset0 directed: 15 3bc3593d
 graph topological preset0 undirected: 1 3deb9165
 graph topological preset1 directed: 9 8348e12a
 graph topological preset1 undirected: 1 3deb9165
+graph topological preset10 directed: 29 86c8e00e
+graph topological preset10 undirected: 1 3deb9165
 graph topological preset2 directed: 39 37ac3a8f
 graph topological preset3 directed: 15 3bc3593d
 graph topological preset4 directed: 15 3bc3593d
@@ -366,10 +497,14 @@ graph topological preset6 directed: 47 685d90a0
 graph topological preset7 undirected: 1 3deb9165
 graph topological preset8 directed: 9 d8956093
 graph topological preset8 undirected: 1 3deb9165
+graph topological preset9 directed: 137 ac01121e
+graph topological preset9 undirected: 1 3deb9165
 graph tsp_2opt preset0 directed: 30 0a108c35
 graph tsp_2opt preset0 undirected: 30 8d96c0bc
 graph tsp_2opt preset1 directed: 20 f0479192
 graph tsp_2opt preset1 undirected: 20 5d1f557f
+graph tsp_2opt preset10 directed: 20 11f5d66d
+graph tsp_2opt preset10 undirected: 20 4d5d126a
 graph tsp_2opt preset2 directed: 1 3deb9165
 graph tsp_2opt preset3 directed: 1 3deb9165
 graph tsp_2opt preset4 directed: 1 3deb9165
@@ -379,10 +514,14 @@ graph tsp_2opt preset6 directed: 30 e42edc55
 graph tsp_2opt preset7 undirected: 20 1a446453
 graph tsp_2opt preset8 directed: 20 c2d473f4
 graph tsp_2opt preset8 undirected: 20 c2d473f4
+graph tsp_2opt preset9 directed: 290 ebef538a
+graph tsp_2opt preset9 undirected: 290 a11385f9
 graph tsp_nearest preset0 directed: 18 4f66f4d1
 graph tsp_nearest preset0 undirected: 18 911e58e5
 graph tsp_nearest preset1 directed: 18 6c8be9a4
 graph tsp_nearest preset1 undirected: 18 5751b6a9
+graph tsp_nearest preset10 directed: 18 17377617
+graph tsp_nearest preset10 undirected: 18 dab654f0
 graph tsp_nearest preset2 directed: 1 3deb9165
 graph tsp_nearest preset3 directed: 1 3deb9165
 graph tsp_nearest preset4 directed: 1 3deb9165
@@ -392,10 +531,14 @@ graph tsp_nearest preset6 directed: 18 e03a4584
 graph tsp_nearest preset7 undirected: 18 0cf5f789
 graph tsp_nearest preset8 directed: 18 ece10ff6
 graph tsp_nearest preset8 undirected: 18 ece10ff6
+graph tsp_nearest preset9 directed: 130 535e3e26
+graph tsp_nearest preset9 undirected: 130 3a9efe05
 graph weighted_astar preset0 directed: 15 6be93d15
 graph weighted_astar preset0 undirected: 16 5029f9a4
 graph weighted_astar preset1 directed: 21 2c19c7b9
 graph weighted_astar preset1 undirected: 18 f9174cbe
+graph weighted_astar preset10 directed: 11 29656468
+graph weighted_astar preset10 undirected: 12 632e2281
 graph weighted_astar preset2 directed: 8 3a7744cc
 graph weighted_astar preset3 directed: 17 82a5f373
 graph weighted_astar preset4 directed: 16 e1bb7f11
@@ -405,6 +548,8 @@ graph weighted_astar preset6 directed: 15 8a337b36
 graph weighted_astar preset7 undirected: 14 ad0fceb5
 graph weighted_astar preset8 directed: 21 a80eadbf
 graph weighted_astar preset8 undirected: 18 9d7b717a
+graph weighted_astar preset9 directed: 11 08235679
+graph weighted_astar preset9 undirected: 62 18c17cac
 grid astar h=chebyshev backtracker diagonal: 174 e490fd76
 grid astar h=chebyshev backtracker straight: 174 e490fd76
 grid astar h=chebyshev walls diagonal: 95 354bb9db
@@ -1111,4 +1256,25 @@ sort tim nearly: 85 bea6223d
 sort tim random: 141 cdf5f657
 sort tim reversed: 40 24aa0bba
 sort tim sorted: 32 46729a43
+structure avl size16: 323 5338c307
+structure avl size24: 520 0616019f
+structure avl size6: 87 693c7e5e
+structure binary_heap size16: 129 7cb9f9cb
+structure binary_heap size24: 199 1b2b36e2
+structure binary_heap size6: 67 6c0336ea
+structure bst size16: 186 a4070f23
+structure bst size24: 287 0f90b98f
+structure bst size6: 58 b71c7289
+structure hash_chaining size16: 169 11190a59
+structure hash_chaining size24: 232 821d65e9
+structure hash_chaining size6: 74 8bd80d4c
+structure hash_probing size16: 137 a51fa9f1
+structure hash_probing size24: 243 7d438d8d
+structure hash_probing size6: 61 759ea784
+structure red_black size16: 275 4ffa1a37
+structure red_black size24: 471 c78e2fd6
+structure red_black size6: 79 94d37fa0
+structure union_find size16: 115 54a9a403
+structure union_find size24: 175 9309d5a0
+structure union_find size6: 50 3fa692a3
 `;

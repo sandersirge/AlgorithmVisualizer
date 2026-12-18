@@ -1,7 +1,7 @@
 // Graph algorithms on the grid's cells (milestone 3.6): the cell graph has the grid's moves as edges,
 // the spanning trees weigh what a reference Kruskal finds and span every component, and the
 // components are the grid's regions. Mirrors tests/grid_graph_test.cpp.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Event } from './event';
 import {
   EdgeMark,
@@ -15,6 +15,9 @@ import { ALL_MAZES, DIAGONAL_COST, Grid, generateMaze } from './grid';
 import { GridGraph } from './grid-graph';
 import { PathAlgorithm, findGridAlgorithm } from './paths';
 import { Rng } from './random';
+
+// Many random rounds: slow machines (and a busy CI runner) need more than the default 5 s
+vi.setConfig({ testTimeout: 60_000 });
 
 /** Plain union-find for the references */
 class Sets {

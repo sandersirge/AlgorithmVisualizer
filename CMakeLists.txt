@@ -124,6 +124,15 @@ add_library(algoviz_core STATIC ${CORE_SOURCES})
 configure_file(cmake/version.hpp.in ${CMAKE_CURRENT_BINARY_DIR}/generated/core/version.hpp @ONLY)
 target_include_directories(algoviz_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/inc ${CMAKE_CURRENT_BINARY_DIR}/generated)
 algoviz_target_options(algoviz_core)
+# The code view's Python snippets (code/*.py, see core/code.hpp), compiled in as text
+file(GLOB CODE_SNIPPETS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/code/*.py)
+add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/generated/core/code_snippets.cpp
+    COMMAND ${CMAKE_COMMAND} -DCODE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/code
+            -DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/generated/core/code_snippets.cpp
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/code_snippets.cmake
+    DEPENDS ${CODE_SNIPPETS} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/code_snippets.cmake
+    COMMENT "Embedding the code view's snippets")
+target_sources(algoviz_core PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated/core/code_snippets.cpp)
 
 if(ALGOVIZ_BUILD_GUI)
     # The tabs and panels as a library, so gui_logic_test can use them without a window
@@ -175,7 +184,7 @@ endif()
 # Tests (no window needed): ctest --test-dir <build folder>
 include(CTest)
 if(BUILD_TESTING)
-    foreach(name sort_test player_test path_test graph_test editor_test benchmark_test race_test fuzz_test gif_test flow_test graph_more_test maze_test grid_graph_test)
+    foreach(name sort_test player_test path_test graph_test editor_test benchmark_test race_test fuzz_test gif_test flow_test graph_more_test maze_test grid_graph_test structures_test code_test)
         add_executable(${name} tests/${name}.cpp)
         target_link_libraries(${name} PRIVATE algoviz_core)
         algoviz_target_options(${name})
@@ -186,6 +195,17 @@ if(BUILD_TESTING)
     target_link_libraries(parity_test PRIVATE algoviz_core)
     algoviz_target_options(parity_test)
     add_test(NAME parity_test COMMAND parity_test ${CMAKE_CURRENT_SOURCE_DIR}/web/src/app/core/parity-fixture.ts)
+    # The code view: code_test also checks that the web version's copy of the snippets is up to date;
+    # the snippets themselves run on small inputs when there is a Python 3
+    target_compile_definitions(code_test PRIVATE ALGOVIZ_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+    find_package(Python3 COMPONENTS Interpreter)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME code_snippets_test
+            COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tests/code_snippets_test.py
+                    ${CMAKE_CURRENT_SOURCE_DIR}/code)
+    else()
+        message(STATUS "No Python 3: code_snippets_test is skipped")
+    endif()
     if(ALGOVIZ_BUILD_GUI)
         # The tabs' logic (captions, options) without opening a window
         add_executable(gui_logic_test tests/gui_logic_test.cpp)

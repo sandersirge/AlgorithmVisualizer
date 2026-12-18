@@ -5,8 +5,9 @@
 // after a deliberate change to an algorithm, made on both sides.
 import { describe, expect, it } from 'vitest';
 import { Event, EventType } from './event';
-import { ALL_PRESETS, makeGraph } from './graph';
-import { GRAPH_ALGORITHMS } from './graph-algorithms';
+import { parseEdgeList } from './edge-list';
+import { ALL_PRESETS, Graph, GraphPreset, makeGraph } from './graph';
+import { GRAPH_ALGORITHMS, findGraphAlgorithm } from './graph-algorithms';
 import { GraphTracer } from './graph-state';
 import { ALL_MAZES, Grid, MazeKind, generateMaze } from './grid';
 import { GridGraph } from './grid-graph';
@@ -24,6 +25,8 @@ import { ALL_DISTRIBUTIONS, makeData } from './random';
 import { Heuristic } from './search-space';
 import { SortTracer } from './sort-state';
 import { SORT_ALGORITHMS } from './sorts';
+import { StructureTracer } from './structure-state';
+import { DATA_STRUCTURES, randomOperations } from './structures';
 
 const MAX_EVENTS = 200_000;
 const INFINITE_MARK = 1_000_000_007;
@@ -179,6 +182,40 @@ function runAll(): Map<string, string> {
         if (!findPath(algorithm.id))
           result.set(`grid ${algorithm.id} ${where}`, run(algorithm, Heuristic.Default, 20));
       }
+    }
+  }
+  // Data structures: random operation lists of three sizes
+  for (const structure of DATA_STRUCTURES) {
+    for (const size of [6, 16, 24]) {
+      const ops = randomOperations(structure.kind, size, 3);
+      result.set(
+        `structure ${structure.id} size${size}`,
+        summary(structure.run(new StructureTracer(), ops)),
+      );
+    }
+  }
+  // Bigger graphs: 60 and 49 nodes, and an imported edge list with its force-directed layout (A*
+  // reads the positions, so the layouts must agree too)
+  let list = 'start A\ngoal M\n';
+  for (let i = 0; i < 24; i++) {
+    list += `${Graph.nodeName(i)} ${Graph.nodeName((i + 1) % 24)} ${1 + ((i * 7) % 5)}\n`;
+    if (i % 3 === 0) list += `${i + 1} ${((i + 9) % 24) + 1} ${3 + (i % 4)}\n`;
+  }
+  const big: [string, Graph][] = [
+    ['large60', makeGraph(GraphPreset.LargeRandom, 60, false, 3)],
+    ['mesh49', makeGraph(GraphPreset.GridMesh, 49, true, 3)],
+    ['imported', parseEdgeList(list, false).graph],
+  ];
+  for (const [label, graph] of big) {
+    for (const id of ['dijkstra', 'astar', 'bfs']) {
+      const tracer = new GraphTracer(graph.nodeCount(), graph.edgeCount(), false);
+      const problem = { space: graph, start: graph.start(), goal: graph.goal() };
+      result.set(`big ${label} ${id}`, summary(findPath(id)!.run(tracer, problem)));
+    }
+    for (const id of ['kruskal', 'prim', 'tarjan', 'floyd_warshall']) {
+      const algorithm = findGraphAlgorithm(id)!;
+      const tracer = new GraphTracer(graph.nodeCount(), graph.edgeCount(), !!algorithm.usesMatrix);
+      result.set(`big ${label} ${id}`, summary(algorithm.run(tracer, graph)));
     }
   }
   return result;

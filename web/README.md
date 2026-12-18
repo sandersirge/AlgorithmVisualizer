@@ -42,5 +42,9 @@ regenerate the fixture: `build/bin/parity_test web/src/app/core/parity-fixture.t
 
 Settings are saved in localStorage with the desktop app's keys (`sort.algorithm`, `race.speed`, ...).
 The address takes the desktop command line options: `#/sorting?algorithm=quick&view=race&step=120`,
-`#/grid?preset=3&seed=9`, `#/graph?algorithm=floyd_warshall&query=A,J`, any settings key
-(`?grid.columns=60`) and `no-settings`.
+`#/grid?preset=3&seed=9`, `#/graph?algorithm=floyd_warshall&query=A,AB&zoom=2&layout=on`,
+`#/structures?algorithm=avl&ops=insert%201%202%203`, `code=python` (the Python view), any settings
+key (`?grid.columns=60`) and `no-settings`.
+
+The Python snippets come from `../code/*.py`: after editing one, run `npm run code` to regenerate
+`src/app/core/code-snippets.ts` (the desktop `code_test` fails while the two differ).

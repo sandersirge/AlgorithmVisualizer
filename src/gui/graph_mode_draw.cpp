@@ -102,6 +102,20 @@ void GraphMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 	if (!sameShape) {
 		return; // a restart is pending
 	}
+	// Zoomed in, nodes may lie outside the drawing area: shapes and labels are clipped to it (below the
+	// caption)
+	float top = caption::height();
+	sf::FloatRect clip{{area.position.x, area.position.y + top},
+	                   {area.size.x, std::max(1.f, area.size.y - top)}};
+	sf::View previousView = target.getView();
+	sf::View clipped(clip);
+	sf::Vector2f targetSize(target.getSize());
+	clipped.setViewport({{clip.position.x / targetSize.x, clip.position.y / targetSize.y},
+	                     {clip.size.x / targetSize.x, clip.size.y / targetSize.y}});
+	target.setView(clipped);
+	ImDrawList* labels = ImGui::GetBackgroundDrawList();
+	labels->PushClipRect({clip.position.x, clip.position.y},
+	                     {clip.position.x + clip.size.x, clip.position.y + clip.size.y}, true);
 	syncMotion();
 	double now = motion_.time();
 	bool lively = motion_.enabled(); // glows and marching dashes (not when smooth motion is off)
@@ -280,6 +294,19 @@ void GraphMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 	};
 
 	sf::VertexArray shapes(sf::PrimitiveType::Triangles);
+	// Zoomed or moved: a faint frame where nodes can go (the unit square)
+	if (zoom_ != 1.f || pan_ != sf::Vector2f{}) {
+		sf::FloatRect box = graphArea(area);
+		sf::Vector2f centre = box.getCenter();
+		sf::Vector2f half = box.size * (zoom_ / 2.f);
+		sf::Vector2f corners[] = {centre - half + pan_,
+		                          {centre.x + half.x + pan_.x, centre.y - half.y + pan_.y},
+		                          centre + half + pan_,
+		                          {centre.x - half.x + pan_.x, centre.y + half.y + pan_.y}};
+		for (int i = 0; i < 4; i++) {
+			addLine(shapes, corners[i], corners[(i + 1) % 4], px(1.f), sf::Color{255, 255, 255, 28});
+		}
+	}
 	// The path glows under its edges
 	if (lively) {
 		for (auto [u, v] : glowing) {
@@ -484,4 +511,6 @@ void GraphMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 	for (const WeightLabel& label : weightLabels) {
 		caption::label(label.at, label.text, label.color, fontSize * 0.85f);
 	}
+	labels->PopClipRect();
+	target.setView(previousView);
 }

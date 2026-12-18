@@ -10,7 +10,17 @@ import {
 } from '@angular/core';
 import { CallSignature } from '../core/call-stack';
 import { Event, EventType } from '../core/event';
-import { ALL_PRESETS, Graph, GraphPreset, makeGraph, presetName } from '../core/graph';
+import { formatEdgeList, parseEdgeList } from '../core/edge-list';
+import {
+  ALL_PRESETS,
+  Graph,
+  GraphNode,
+  GraphPreset,
+  LARGE_RANDOM_NODES,
+  makeGraph,
+  presetName,
+} from '../core/graph';
+import { forceLayout, moveNodes } from '../core/graph-layout';
 import { GRAPH_ALGORITHMS, GraphAlgorithm, GraphKind } from '../core/graph-algorithms';
 import {
   EdgeMark,
@@ -34,7 +44,17 @@ import { Settings, shareLink, startSettings, urlOptions } from '../shared/settin
 import { DrawFn, StageCanvas } from '../shared/stage-canvas';
 import { THEME } from '../shared/theme';
 import { Wording, captionWords, worded } from './graph-captions';
-import { GraphRenderer, MARGIN, edgeAt, groupColour, nodeAt } from './graph-renderer';
+import {
+  GraphRenderer,
+  GraphView,
+  IDENTITY_VIEW,
+  edgeAt,
+  fitView,
+  groupColour,
+  nodeAt,
+  toGraph,
+  zoomAt,
+} from './graph-renderer';
 
 /** One entry of the algorithm list: a path search or a graph algorithm */
 interface Entry {
@@ -56,6 +76,12 @@ const UNDIRECTED_NOTE = 'This algorithm ignores directions: the edges count as u
 const EULER_HINT =
   'Try the Euler preset: a random closed walk, so every degree is even (in = out when directed).';
 const number = (v: number): string => (v >= INF_DISTANCE ? '∞' : String(v));
+/** The distance matrix shows at most this many rows and columns (bigger graphs: the first ones) */
+const MATRIX_SHOWN = 30;
+/** How long a layout takes to move the nodes (ms) */
+const LAYOUT_TIME = 600;
+/** Import errors listed at most */
+const ERRORS_SHOWN = 6;
 
 @Component({
   selector: 'app-graph-page',
@@ -72,6 +98,19 @@ const number = (v: number): string => (v >= INF_DISTANCE ? '∞' : String(v));
     ExportPanel,
   ],
   templateUrl: './graph-page.html',
+  styles: `
+    .edge-list {
+      width: 100%;
+      height: 110px;
+      resize: vertical;
+      font: 12px/1.4 var(--mono);
+      color: var(--text);
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 5px 8px;
+    }
+  `,
   host: { class: 'page-grid', '(window:keydown)': 'onKey($event)' },
 })
 export class GraphPage implements OnInit, OnDestroy {
@@ -87,6 +126,10 @@ export class GraphPage implements OnInit, OnDestroy {
   protected readonly families = [...new Set(this.entries.map((e) => e.family))];
   protected readonly presets = ALL_PRESETS.map((p) => ({ preset: p, name: presetName(p) }));
   protected readonly nodeName = Graph.nodeName;
+  protected readonly maxNodes = Graph.MAX_NODES;
+  protected readonly largeRandomNodes = LARGE_RANDOM_NODES;
+  protected readonly LargeRandom = GraphPreset.LargeRandom;
+  protected readonly errorsShown = ERRORS_SHOWN;
   protected readonly groupColour = groupColour;
 
   protected readonly entry = signal<Entry>(this.entries.find((e) => e.id === 'dijkstra')!);
@@ -104,6 +147,23 @@ export class GraphPage implements OnInit, OnDestroy {
   protected readonly canRedo = signal(false);
   /** Bumped when the edited graph changes, for the panels that show it */
   protected readonly graphVersion = signal(0);
+  protected readonly counts = computed(() => {
+    this.graphVersion();
+    return `${this.graph.nodeCount()} nodes, ${this.graph.edgeCount()} edges`;
+  });
+  /** Zoom and pan of the drawing */
+  private view: GraphView = IDENTITY_VIEW;
+  private panFrom: [number, number] | null = null;
+  /** A layout moves the nodes from these positions (null: no animation) */
+  private layoutFrom: GraphNode[] | null = null;
+  private layoutStart = 0;
+  // Import and export of edge lists
+  protected readonly importText = signal('');
+  protected readonly importDirected = signal(false);
+  protected readonly importErrors = signal<string[]>([]);
+  protected readonly exportNote = signal('');
+  /** The TSP tour cost needs all-pairs distances of the run's graph: computed once per run */
+  private tourDistances: number[] | null = null;
 
   private graph = new Graph();
   private runGraph = new Graph();
@@ -175,7 +235,8 @@ export class GraphPage implements OnInit, OnDestroy {
         ['bridges', String([...s.edgeMarks].filter((m) => m === EdgeMark.Tree).length)],
       );
     } else if (this.entry().id.startsWith('tsp_')) {
-      const [cost, closed] = tourCost(this.runGraph, s);
+      this.tourDistances ??= undirectedDistances(this.runGraph);
+      const [cost, closed] = tourCost(this.runGraph, this.tourDistances, s);
       items.push([closed ? 'tour cost' : 'cost so far', number(cost)]);
     } else if (this.isMatching()) {
       const matched = [...s.edgeMarks].filter((m) => m === EdgeMark.Tree).length;
@@ -223,21 +284,28 @@ export class GraphPage implements OnInit, OnDestroy {
   });
   protected readonly matrix = follow(this.ctrl, () => {
     const s = this.ctrl.player.state;
+    // Hundreds of rows and columns would make the panel slow and unreadable; the caption and the
+    // step log still name every entry
     const size = s.matrixSize;
+    const shown = Math.min(size, MATRIX_SHOWN);
     const current = this.ctrl.player.current();
     const changed = current?.type === EventType.MatrixSet ? current.a * size + current.b : -1;
     const k =
       current?.type === EventType.Mark && current.value === NodeMark.Frontier ? current.a : -1;
     const rows: { cells: { text: string; changed: boolean; inf: boolean }[] }[] = [];
-    for (let r = 0; r < size; r++) {
+    for (let r = 0; r < shown; r++) {
       const cells = [];
-      for (let c = 0; c < size; c++) {
+      for (let c = 0; c < shown; c++) {
         const v = matrixAt(s, r, c);
         cells.push({ text: number(v), changed: r * size + c === changed, inf: v >= INF_DISTANCE });
       }
       rows.push({ cells });
     }
-    return { size, rows, k, step: this.ctrl.player.cursor };
+    const note =
+      size > shown
+        ? `${size} nodes: showing the first ${shown} rows and columns (A to ${Graph.nodeName(shown - 1)}).`
+        : '';
+    return { size, rows, k, note, step: this.ctrl.player.cursor };
   });
   protected readonly queryText = follow(this.ctrl, () => {
     const q = this.query();
@@ -278,7 +346,7 @@ export class GraphPage implements OnInit, OnDestroy {
     else if (this.entry().path)
       highlight = this.tracer.path.filter((v) => s.marks[v] === NodeMark.Path);
     this.renderer.draw(ctx, w, h, {
-      graph: this.graph,
+      graph: this.shownGraph(),
       state: s,
       current: player.current(),
       pathSearch: !!this.entry().path,
@@ -296,8 +364,27 @@ export class GraphPage implements OnInit, OnDestroy {
       edgeFrom: this.edgeFrom,
       mouse: this.mouse,
       callNodes: this.entry().path ? s.frames.map((f) => f.args[0]) : [],
+      view: this.view,
     });
   };
+
+  /** The graph as drawn: while a layout animates, the nodes on the way from their old places */
+  private shownGraph(): Graph {
+    const from = this.layoutFrom;
+    if (!from || from.length !== this.graph.nodeCount()) return this.graph;
+    const t = Math.min(1, (performance.now() - this.layoutStart) / LAYOUT_TIME);
+    if (t >= 1) {
+      this.layoutFrom = null;
+      return this.graph;
+    }
+    const e = t * t * (3 - 2 * t); // ease in and out
+    const shown = this.graph.clone();
+    from.forEach((p, i) => {
+      const to = this.graph.nodes()[i];
+      shown.moveNode(i, p.x + (to.x - p.x) * e, p.y + (to.y - p.y) * e);
+    });
+    return shown;
+  }
 
   constructor() {
     this.ctrl.describe = (e) => this.describe(e);
@@ -329,6 +416,14 @@ export class GraphPage implements OnInit, OnDestroy {
     this.generate(false);
     // ?query=A,J: the distance matrix entry from A to J (as the desktop --option query=A,J)
     const query = (urlOptions().get('query') ?? '').split(',').map((n) => this.nodeIndex(n));
+    // ?zoom=2: zoomed around the middle (as the desktop --option zoom=2)
+    const zoom = Number(urlOptions().get('zoom'));
+    if (zoom >= 0.25 && zoom <= 12) this.view = { zoom, panX: 0, panY: 0 };
+    // ?layout=on: the force-directed layout (as the desktop --option layout=on)
+    if (urlOptions().get('layout') === 'on') {
+      this.layoutGraph();
+      this.layoutFrom = null;
+    }
     if (query.length === 2 && query.every((n) => n >= 0)) this.query.set([query[0], query[1]]);
     this.ctrl.start();
     const step = Number(urlOptions().get('step'));
@@ -336,10 +431,8 @@ export class GraphPage implements OnInit, OnDestroy {
   }
 
   private nodeIndex(name: string): number {
-    for (let n = 0; n < this.graph.nodeCount(); n++) {
-      if (Graph.nodeName(n) === name.trim().toUpperCase()) return n;
-    }
-    return -1;
+    const n = Graph.nodeIndex(name.trim());
+    return n < this.graph.nodeCount() ? n : -1;
   }
 
   // Settings (the same keys as the desktop app) and the address options ----------------------------
@@ -404,6 +497,70 @@ export class GraphPage implements OnInit, OnDestroy {
     this.directed.set(this.graph.directed());
     this.forget();
     this.changed();
+  }
+
+  /** Arranges the graph with the force-directed layout (an undo step), animated */
+  protected layoutGraph(): void {
+    if (this.graph.nodeCount() === 0 || this.dragNode >= 0 || this.edgeFrom >= 0) return;
+    this.remember();
+    this.layoutFrom = this.graph.nodes().map((p) => ({ ...p }));
+    this.layoutStart = performance.now();
+    moveNodes(this.graph, forceLayout(this.graph));
+    this.changed(); // positions change the A* heuristic
+  }
+
+  /** Zoom and pan so the nodes fill the view */
+  protected fit(): void {
+    const rect = this.stage().element.getBoundingClientRect();
+    this.view = fitView(this.graph, rect.width, rect.height);
+  }
+
+  /** Replaces the graph with the edge list in the text box (an undo step) */
+  protected importEdgeList(): void {
+    const list = parseEdgeList(this.importText(), this.importDirected());
+    this.importErrors.set(
+      list.errors.map((e) => (e.line > 0 ? `line ${e.line}: ${e.message}` : e.message)),
+    );
+    if (list.graph.nodeCount() === 0) return;
+    this.remember();
+    this.graph = list.graph;
+    this.directed.set(this.graph.directed());
+    this.view = IDENTITY_VIEW;
+    this.forget();
+    this.changed();
+  }
+
+  /** A text file into the text box */
+  protected loadFile(input: HTMLInputElement): void {
+    const file = input.files?.[0];
+    if (!file) return;
+    file.text().then(
+      (text) => {
+        this.importText.set(text);
+        this.importErrors.set([]);
+      },
+      () => this.importErrors.set([`Could not read ${file.name}`]),
+    );
+    input.value = '';
+  }
+
+  protected copyEdgeList(): void {
+    const list = formatEdgeList(this.graph);
+    this.importText.set(list);
+    navigator.clipboard?.writeText(list).then(
+      () => this.exportNote.set('Copied (and put in the box above).'),
+      () => this.exportNote.set('Put in the box above (the clipboard is not available).'),
+    );
+  }
+
+  protected saveEdgeList(): void {
+    const url = URL.createObjectURL(new Blob([formatEdgeList(this.graph)], { type: 'text/plain' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `algoviz-graph-${new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '')}.txt`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    this.exportNote.set(`Saved ${a.download}`);
   }
 
   protected clearGraph(): void {
@@ -484,7 +641,13 @@ export class GraphPage implements OnInit, OnDestroy {
   protected pointerDown(e: PointerEvent): void {
     const [x, y, w, h] = this.local(e);
     (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
-    const node = nodeAt(this.graph, w, h, x, y);
+    if (e.button === 1) {
+      // The middle button moves the view
+      this.panFrom = [x - this.view.panX, y - this.view.panY];
+      e.preventDefault();
+      return;
+    }
+    const node = nodeAt(this.graph, w, h, x, y, this.view);
     if (e.button === 2) {
       if (node >= 0) this.edgeFrom = node;
       return;
@@ -495,18 +658,17 @@ export class GraphPage implements OnInit, OnDestroy {
       this.dragged = false;
       return;
     }
-    const edge = edgeAt(this.graph, w, h, x, y);
+    const edge = edgeAt(this.graph, w, h, x, y, this.view);
     if (edge >= 0) {
       this.selectedEdge.set(edge);
       this.selectedNode.set(-1);
       return;
     }
-    if (x < MARGIN / 2 || y < MARGIN / 2 || x > w - MARGIN / 2 || y > h - MARGIN / 2) return;
+    // Nodes live in the unit square (the faint frame when zoomed out)
+    const [gx, gy] = toGraph(this.view, w, h, x, y);
+    if (gx < 0 || gy < 0 || gx > 1 || gy > 1) return;
     this.remember();
-    const added = this.graph.addNode(
-      (x - MARGIN) / (w - 2 * MARGIN),
-      (y - MARGIN) / (h - 2 * MARGIN),
-    );
+    const added = this.graph.addNode(gx, gy);
     this.selectedNode.set(added);
     this.selectedEdge.set(-1);
     this.changed();
@@ -515,21 +677,26 @@ export class GraphPage implements OnInit, OnDestroy {
   protected pointerMove(e: PointerEvent): void {
     const [x, y, w, h] = this.local(e);
     this.mouse = [x, y];
-    this.hoverNode = nodeAt(this.graph, w, h, x, y);
-    this.hoverEdge = this.hoverNode >= 0 ? -1 : edgeAt(this.graph, w, h, x, y);
+    if (this.panFrom) {
+      this.view = { ...this.view, panX: x - this.panFrom[0], panY: y - this.panFrom[1] };
+      return;
+    }
+    this.hoverNode = nodeAt(this.graph, w, h, x, y, this.view);
+    this.hoverEdge = this.hoverNode >= 0 ? -1 : edgeAt(this.graph, w, h, x, y, this.view);
     if (this.dragNode >= 0) {
       if (!this.dragged) this.remember();
       this.dragged = true;
-      this.graph.moveNode(
-        this.dragNode,
-        (x - MARGIN) / (w - 2 * MARGIN),
-        (y - MARGIN) / (h - 2 * MARGIN),
-      );
+      const [gx, gy] = toGraph(this.view, w, h, x, y);
+      this.graph.moveNode(this.dragNode, gx, gy);
     }
   }
 
   protected pointerUp(e: PointerEvent): void {
     const [x, y, w, h] = this.local(e);
+    if (this.panFrom) {
+      this.panFrom = null;
+      return;
+    }
     if (this.dragNode >= 0) {
       if (this.dragged)
         this.changed(); // positions change the A* heuristic
@@ -539,7 +706,7 @@ export class GraphPage implements OnInit, OnDestroy {
       }
       this.dragNode = -1;
     } else if (this.edgeFrom >= 0) {
-      const node = nodeAt(this.graph, w, h, x, y);
+      const node = nodeAt(this.graph, w, h, x, y, this.view);
       if (node >= 0 && node !== this.edgeFrom) {
         this.remember();
         const weight = Math.max(1, Math.round(this.graph.length(this.edgeFrom, node) / 4));
@@ -552,6 +719,21 @@ export class GraphPage implements OnInit, OnDestroy {
       }
       this.edgeFrom = -1;
     }
+  }
+
+  /** The wheel zooms around the mouse */
+  protected wheel(e: WheelEvent): void {
+    e.preventDefault();
+    const rect = this.stage().element.getBoundingClientRect();
+    const steps = -e.deltaY / (e.deltaMode === 0 ? 100 : 3);
+    this.view = zoomAt(
+      this.view,
+      rect.width,
+      rect.height,
+      e.clientX - rect.left,
+      e.clientY - rect.top,
+      Math.pow(1.15, steps),
+    );
   }
 
   protected onKey(e: KeyboardEvent): void {
@@ -576,6 +758,14 @@ export class GraphPage implements OnInit, OnDestroy {
       this.generate(true);
       return;
     }
+    if (!e.ctrlKey && !e.metaKey && (e.key === 'f' || e.key === 'F')) {
+      this.fit();
+      return;
+    }
+    if (!e.ctrlKey && !e.metaKey && (e.key === 'l' || e.key === 'L')) {
+      this.layoutGraph();
+      return;
+    }
     if (this.ctrl.key(e)) e.preventDefault();
   }
 
@@ -595,6 +785,7 @@ export class GraphPage implements OnInit, OnDestroy {
   private forget(): void {
     this.selectedNode.set(-1);
     this.selectedEdge.set(-1);
+    this.layoutFrom = null;
     this.hoverNode = this.hoverEdge = this.dragNode = this.edgeFrom = -1;
     this.query.set(null);
   }
@@ -608,6 +799,7 @@ export class GraphPage implements OnInit, OnDestroy {
 
   private restartRun(): void {
     this.runGraph = this.graph.clone();
+    this.tourDistances = null;
     const n = this.runGraph.nodeCount();
     const m = this.runGraph.edgeCount();
     const entry = this.entry();
@@ -865,11 +1057,8 @@ function colourCount(s: GraphState): number {
   return new Set([...s.group].filter((g) => g >= 0)).size;
 }
 
-/**
- * The TSP runs' tour: the nodes in the order of their position (distance), each leg a shortest path
- * with the edges both ways. Closed once every node has a position. Returns the cost and whether closed.
- */
-function tourCost(g: Graph, s: GraphState): [number, boolean] {
+/** Shortest distances between all nodes with the edges both ways (for the TSP tour cost) */
+function undirectedDistances(g: Graph): number[] {
   const n = g.nodeCount();
   const d = new Array<number>(n * n).fill(INF_DISTANCE);
   for (let i = 0; i < n; i++) d[i * n + i] = 0;
@@ -885,6 +1074,16 @@ function tourCost(g: Graph, s: GraphState): [number, boolean] {
       }
     }
   }
+  return d;
+}
+
+/**
+ * The TSP runs' tour: the nodes in the order of their position (distance), each leg a shortest path
+ * (d from undirectedDistances). Closed once every node has a position. Returns the cost and whether
+ * closed.
+ */
+function tourCost(g: Graph, d: readonly number[], s: GraphState): [number, boolean] {
+  const n = g.nodeCount();
   const order: number[] = [];
   for (let v = 0; v < n; v++) if (s.distance[v] < INF_DISTANCE) order.push(v);
   order.sort((a, b) => s.distance[a] - s.distance[b]);

@@ -28,6 +28,13 @@ inline float margin() {
 	return px(34.f);
 }
 
+// The view's zoom range, and how long a layout takes to move the nodes (seconds)
+inline constexpr float MIN_ZOOM = 0.25f;
+inline constexpr float MAX_ZOOM = 12.f;
+inline constexpr double LAYOUT_SECONDS = 0.6;
+// The distance matrix shows at most this many rows and columns (bigger graphs: the first ones)
+inline constexpr int MATRIX_SHOWN = 30;
+
 inline const sf::Color MUTED{150, 158, 180};
 inline const sf::Color EDGE{105, 113, 135};
 inline const sf::Color REJECTED{120, 62, 66};

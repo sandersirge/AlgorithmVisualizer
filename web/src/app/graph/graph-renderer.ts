@@ -71,18 +71,108 @@ export interface GraphScene {
   edgeFrom: number;
   mouse: [number, number];
   callNodes: number[];
+  /** Zoom and pan */
+  view: GraphView;
 }
 
-export function nodePosition(graph: Graph, node: number, w: number, h: number): [number, number] {
+/**
+ * The view: positions in the unit square scale to the area inside the margin, then by zoom around its
+ * middle, then move by pan pixels. Node sizes, line widths and text do not scale.
+ */
+export interface GraphView {
+  zoom: number;
+  panX: number;
+  panY: number;
+}
+
+export const IDENTITY_VIEW: GraphView = { zoom: 1, panX: 0, panY: 0 };
+/** The view's zoom range */
+export const MIN_ZOOM = 0.25;
+export const MAX_ZOOM = 12;
+
+export function nodePosition(
+  graph: Graph,
+  node: number,
+  w: number,
+  h: number,
+  view: GraphView = IDENTITY_VIEW,
+): [number, number] {
   const p = graph.nodes()[node];
-  return [MARGIN + p.x * (w - 2 * MARGIN), MARGIN + p.y * (h - 2 * MARGIN)];
+  return [
+    w / 2 + (p.x - 0.5) * (w - 2 * MARGIN) * view.zoom + view.panX,
+    h / 2 + (p.y - 0.5) * (h - 2 * MARGIN) * view.zoom + view.panY,
+  ];
 }
 
-export function nodeAt(graph: Graph, w: number, h: number, x: number, y: number): number {
+/** The inverse of nodePosition: a point on the canvas in the unit square of node positions */
+export function toGraph(
+  view: GraphView,
+  w: number,
+  h: number,
+  x: number,
+  y: number,
+): [number, number] {
+  return [
+    (x - w / 2 - view.panX) / ((w - 2 * MARGIN) * view.zoom) + 0.5,
+    (y - h / 2 - view.panY) / ((h - 2 * MARGIN) * view.zoom) + 0.5,
+  ];
+}
+
+/** The view zoomed by factor around the point (x, y) of the canvas: that point stays where it is */
+export function zoomAt(
+  view: GraphView,
+  w: number,
+  h: number,
+  x: number,
+  y: number,
+  factor: number,
+): GraphView {
+  const [gx, gy] = toGraph(view, w, h, x, y);
+  const zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, view.zoom * factor));
+  return {
+    zoom,
+    panX: x - w / 2 - (gx - 0.5) * (w - 2 * MARGIN) * zoom,
+    panY: y - h / 2 - (gy - 0.5) * (h - 2 * MARGIN) * zoom,
+  };
+}
+
+/** The view that fits the nodes into the canvas */
+export function fitView(graph: Graph, w: number, h: number): GraphView {
+  if (graph.nodeCount() === 0) return IDENTITY_VIEW;
+  const xs = graph.nodes().map((p) => p.x);
+  const ys = graph.nodes().map((p) => p.y);
+  const [minX, maxX, minY, maxY] = [
+    Math.min(...xs),
+    Math.max(...xs),
+    Math.min(...ys),
+    Math.max(...ys),
+  ];
+  // Room for the node circles: their radius in the unit square
+  const padX = NODE_RADIUS / Math.max(1, w - 2 * MARGIN);
+  const padY = NODE_RADIUS / Math.max(1, h - 2 * MARGIN);
+  const zoom = Math.min(
+    MAX_ZOOM,
+    Math.max(MIN_ZOOM, Math.min(1 / (maxX - minX + 2 * padX), 1 / (maxY - minY + 2 * padY))),
+  );
+  return {
+    zoom,
+    panX: -((minX + maxX) / 2 - 0.5) * (w - 2 * MARGIN) * zoom,
+    panY: -((minY + maxY) / 2 - 0.5) * (h - 2 * MARGIN) * zoom,
+  };
+}
+
+export function nodeAt(
+  graph: Graph,
+  w: number,
+  h: number,
+  x: number,
+  y: number,
+  view: GraphView = IDENTITY_VIEW,
+): number {
   let best = -1;
   let bestD = NODE_RADIUS + 4;
   for (let n = 0; n < graph.nodeCount(); n++) {
-    const [nx, ny] = nodePosition(graph, n, w, h);
+    const [nx, ny] = nodePosition(graph, n, w, h, view);
     const d = Math.hypot(nx - x, ny - y);
     if (d < bestD) {
       bestD = d;
@@ -123,12 +213,19 @@ function along(
   ];
 }
 
-export function edgeAt(graph: Graph, w: number, h: number, x: number, y: number): number {
+export function edgeAt(
+  graph: Graph,
+  w: number,
+  h: number,
+  x: number,
+  y: number,
+  view: GraphView = IDENTITY_VIEW,
+): number {
   let best = -1;
   let bestD = 8;
   graph.edges().forEach((edge, e) => {
-    const a = nodePosition(graph, edge.from, w, h);
-    const b = nodePosition(graph, edge.to, w, h);
+    const a = nodePosition(graph, edge.from, w, h, view);
+    const b = nodePosition(graph, edge.to, w, h, view);
     const c = bend(graph, e, a, b);
     for (let k = 1; k < 20; k++) {
       const [px, py] = along(a, b, c, k / 20);
@@ -171,7 +268,16 @@ export class GraphRenderer {
       ctx.fillText('Empty graph: click to add nodes, or pick a preset and Generate', w / 2, h / 2);
       return;
     }
-    const pos = (v: number) => nodePosition(g, v, w, h);
+    const pos = (v: number) => nodePosition(g, v, w, h, s.view);
+    // Zoomed or moved: a faint frame where nodes can go (the unit square)
+    const view = s.view;
+    if (view.zoom !== 1 || view.panX !== 0 || view.panY !== 0) {
+      const bw = (w - 2 * MARGIN) * view.zoom;
+      const bh = (h - 2 * MARGIN) * view.zoom;
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.11)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(w / 2 - bw / 2 + view.panX, h / 2 - bh / 2 + view.panY, bw, bh);
+    }
     const stateOk = s.state.marks.length === n && s.state.edgeMarks.length === m;
     const restart =
       s.runId !== this.runId || this.nodeShown.length !== n || this.edgeShown.length !== m;

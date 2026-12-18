@@ -27,13 +27,16 @@
       <input
         type="range"
         min="2"
-        max="26"
+        [max]="maxNodes"
         [value]="nodeCount()"
         (input)="nodeCount.set($any($event.target).valueAsNumber)"
         (change)="generate(false)"
       />
       <output>{{ nodeCount() }}</output>
     </label>
+    @if (preset() === LargeRandom && nodeCount() < largeRandomNodes) {
+      <p class="hint">This preset has at least {{ largeRandomNodes }} nodes.</p>
+    }
     <label class="field">
       <span>Seed</span>
       <input
@@ -47,6 +50,18 @@
       <button (click)="generate(false)">Generate</button>
       <button (click)="generate(true)" title="N">New seed (N)</button>
     </div>
+    <div class="segmented" style="margin-top: 6px">
+      <button
+        (click)="layoutGraph()"
+        title="Arranges the nodes with a force-directed layout: edges pull, nodes push apart"
+      >
+        Layout (L)
+      </button>
+      <button (click)="fit()" title="Zoom and move the view so the graph fills it">
+        Fit view (F)
+      </button>
+    </div>
+    <p class="hint">{{ counts() }}</p>
     <label class="check" style="margin-top: 8px"
       ><input
         type="checkbox"
@@ -76,7 +91,7 @@
   <app-section title="Edit">
     <p class="hint">
       Click empty space: add a node. Drag a node to move it. Right-drag from node to node: add an
-      edge. Click a node or edge to change it.
+      edge. Click a node or edge to change it. Wheel: zoom at the mouse. Middle-drag: move the view.
     </p>
     @if (selection(); as sel) {
       <div class="selection">
@@ -113,6 +128,55 @@
       <button (click)="undo(true)" [disabled]="!canRedo()" title="Redo (Ctrl+Y)">↷ Redo</button>
       <button (click)="clearGraph()">Clear</button>
     </div>
+  </app-section>
+
+  <app-section title="Edge list">
+    <p class="hint">"A B 4" or "1 2 4" per line: from, to, weight</p>
+    <textarea
+      class="edge-list"
+      aria-label="Edge list"
+      spellcheck="false"
+      placeholder="# '#' starts a comment&#10;directed&#10;A B 4&#10;B C 2&#10;start A"
+      [value]="importText()"
+      (input)="importText.set($any($event.target).value)"
+    ></textarea>
+    <div class="segmented">
+      <button
+        (click)="importEdgeList()"
+        title='Replaces the graph (undo brings it back). Also: &apos;#&apos; comments, "directed", "start A", "goal B", a lone node "K".'
+      >
+        Import
+      </button>
+      <label class="check"
+        ><input
+          type="checkbox"
+          [checked]="importDirected()"
+          (change)="importDirected.set($any($event.target).checked)"
+        />
+        Directed</label
+      >
+    </div>
+    <label class="field">
+      <span>File</span>
+      <input
+        type="file"
+        accept=".txt,.csv,.tsv,.edges,text/plain"
+        (change)="loadFile($any($event.target))"
+      />
+    </label>
+    <div class="segmented" style="margin-top: 6px">
+      <button (click)="copyEdgeList()">Copy this graph</button>
+      <button (click)="saveEdgeList()">Save</button>
+    </div>
+    @if (exportNote()) {
+      <p class="hint">{{ exportNote() }}</p>
+    }
+    @for (error of importErrors().slice(0, errorsShown); track $index) {
+      <p class="warning">{{ error }}</p>
+    }
+    @if (importErrors().length > errorsShown) {
+      <p class="warning">... and {{ importErrors().length - errorsShown }} more</p>
+    }
   </app-section>
 
   <app-section title="Colours">
@@ -163,6 +227,8 @@
       <dd>delete the selection</dd>
       <dt>N</dt>
       <dd>new graph</dd>
+      <dt>L / F</dt>
+      <dd>layout / fit the view</dd>
       <dt>Ctrl+Z / Y</dt>
       <dd>undo / redo</dd>
     </dl>
@@ -179,6 +245,8 @@
     (pointerdown)="pointerDown($event)"
     (pointermove)="pointerMove($event)"
     (pointerup)="pointerUp($event)"
+    (wheel)="wheel($event)"
+    (mousedown)="$event.button === 1 && $event.preventDefault()"
     (contextmenu)="$event.preventDefault()"
   />
   <app-playback-bar [ctrl]="ctrl" [unit]="unit()" />
@@ -194,6 +262,9 @@
   @if (entry().graph?.usesMatrix) {
     <app-section title="Distance matrix">
       @let mx = matrix();
+      @if (mx.note) {
+        <p class="hint">{{ mx.note }}</p>
+      }
       <div class="matrix-wrap">
         <table class="matrix">
           <tr>

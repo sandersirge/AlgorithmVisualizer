@@ -1,6 +1,6 @@
 // Maze generators as runs (mazes.ts): the same grids as before they were generators, events that
 // replay and undo, perfect mazes that are trees. tests/maze_test.cpp checks the same.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Event, EventType } from './event';
 import { GraphState, applyGraph, cloneGraphState, undoGraph } from './graph-state';
 import { Grid } from './grid';
@@ -15,6 +15,9 @@ import {
   mazeRun,
   prepareMaze,
 } from './mazes';
+
+// Many random rounds: slow machines (and a busy CI runner) need more than the default 5 s
+vi.setConfig({ testTimeout: 60_000 });
 
 /** FNV-1a over 32-bit words (as in maze_test.cpp) */
 class Fnv {

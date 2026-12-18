@@ -10,6 +10,7 @@
 #include "gui/grid_mode.hpp"
 #include "gui/sort_mode.hpp"
 #include "gui/sound.hpp"
+#include "gui/structures_mode.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -144,7 +145,7 @@ void testGraphWording() {
 	constexpr int RANDOM = 0;
 	constexpr int BIPARTITE = 7;
 	constexpr int EULER = 8;
-	check(presetName(ALL_PRESETS[EULER]).starts_with("Euler"), "graph: the Euler preset is the last one");
+	check(presetName(ALL_PRESETS[EULER]).starts_with("Euler"), "graph: the Euler preset is number 8");
 
 	std::string text = log("kosaraju", RANDOM);
 	has(text, "kosaraju", {"belongs to component 1", "backwards"});
@@ -192,6 +193,13 @@ void testOptions() {
 	check(!graph.setOption("query", "A-C"), "query needs a comma");
 	check(!graph.setOption("query", "A,"), "query needs two nodes");
 	check(!graph.setOption("colour", "A,C"), "unknown options refused");
+	// Bigger graphs: names past Z, zoom, the layout, an edge list from a file
+	check(graph.setOption("query", "AA,b"), "query takes names past Z, in any case");
+	check(!graph.setOption("query", "A,1"), "query takes names, not numbers");
+	check(graph.setOption("zoom", "2") && !graph.setOption("zoom", "100") && !graph.setOption("zoom", "x"),
+	      "zoom: a factor from 0.25 to 12");
+	check(graph.setOption("layout", "on") && !graph.setOption("layout", "maybe"), "layout=on");
+	check(!graph.setOption("import", "no such file.txt"), "import: a missing file is refused");
 	check(graph.setOption("quiz", "on") && graph.setOption("quiz", "off"), "graph: quiz on and off");
 	check(!graph.setOption("quiz", "maybe"), "quiz takes on or off");
 
@@ -301,6 +309,41 @@ void testSound() {
 	check(mode.setOption("quiz", "on"), "sort: the other options still work");
 }
 
+// The data structures tab: a caption at every step of every structure, typed operations, the options
+void testStructures() {
+	StructuresMode structures;
+	for (const DataStructure& structure : dataStructures()) {
+		checkCaptions(structures, "structures", structure.id);
+		check(structures.exportName() == structure.id,
+		      std::format("structures {}: export name", structure.id));
+	}
+	check(!structures.selectAlgorithm("no-such-structure"), "structures: unknown id refused");
+
+	Mode& mode = structures;
+	check(mode.selectAlgorithm("avl") && mode.setOption("ops", "insert 1 2 3"),
+	      "structures: typed operations");
+	check(structures.operations().size() == 3, "structures: three typed inserts");
+	std::string log = mode.stepLog(1'000'000);
+	check(log.starts_with("AVL tree\n"), "structures step log: the name first");
+	check(log.contains("Rotate left at 1"), "structures step log: 1 2 3 rotates left at 1");
+	check(log.contains("Operation 3 of 3: insert 3"), "structures step log: the operations by number");
+	check(!mode.setOption("ops", "insert x"), "structures: a typing error is refused");
+	check(structures.operations().size() == 3, "structures: a refused list keeps the old one");
+	// Typed operations carry over to a structure that takes them
+	check(mode.selectAlgorithm("red_black") && structures.operations().size() == 3,
+	      "structures: typed operations kept for another search tree");
+	check(mode.selectAlgorithm("union_find") && structures.operations().size() > 3,
+	      "structures: union-find falls back to random operations");
+	check(mode.setOption("size", "6") && mode.setOption("seed", "42"), "structures: size and seed");
+	check(!mode.setOption("size", "many"), "structures: size takes a number");
+	check(mode.setOption("quiz", "on") && mode.setOption("quiz", "off"), "structures: quiz on and off");
+	check(mode.selectAlgorithm("hash_probing") && mode.setOption("ops", "insert 1 8 15, delete 8, find 15"),
+	      "structures: probing operations");
+	std::string probing = mode.stepLog(1'000'000);
+	check(probing.contains("slot[2] = tombstone"), "structures: a delete leaves a tombstone");
+	check(probing.contains("a tombstone, go on"), "structures: a find probes past the tombstone");
+}
+
 } // namespace
 
 int main() {
@@ -311,5 +354,6 @@ int main() {
 	testOptions();
 	testQuizAndStepLog();
 	testSound();
+	testStructures();
 	return test::report("gui_logic_test");
 }

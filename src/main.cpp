@@ -54,11 +54,14 @@ constexpr std::string_view USAGE = R"(Usage: algoviz [options]
 
 Screenshots (the window opens, renders a few frames, saves the picture and closes):
   --screenshot FILE       save a PNG of the window to FILE
-  --mode M                tab: 0 sorting, 1 grid, 2 graph
-  --algorithm ID          algorithm id, e.g. merge, astar, floyd_warshall
+  --mode M                tab: 0 sorting, 1 grid, 2 graph, 3 data structures
+  --algorithm ID          algorithm id, e.g. merge, astar, floyd_warshall, avl, hash_probing
   --view V                sorting tab: animation, race, or benchmark (measures, then shows the chart);
                           grid tab: animation or race
-  --option NAME=VALUE     a tab setting, e.g. query=A,J (graph tab: the distance matrix entry A to J)
+  --option NAME=VALUE     a tab setting, e.g. query=A,J (graph tab: the distance matrix entry A to J);
+                          graph tab: zoom=F, layout=on, import=FILE (an edge list);
+                          data structures tab: ops="insert 5 3 8, delete 3", size=N, seed=N;
+                          any tab: code=python (the Python view next to the pseudocode)
   --preset P              grid maze or graph preset by index
   --hide left|right|both  collapse side panels
   --step N                jump to playback step N

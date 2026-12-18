@@ -3,7 +3,9 @@
 
 #include "graph_mode_shared.hpp"
 
+#include "core/edge_list.hpp"
 #include "core/random.hpp"
+#include "core/settings.hpp"
 #include "gui/playback.hpp"
 #include "gui/scale.hpp"
 #include "gui/theme.hpp"
@@ -14,8 +16,12 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <filesystem>
 #include <format>
+#include <fstream>
+#include <sstream>
 
 using namespace graph_view;
 
@@ -134,9 +140,35 @@ int colourCount(const GraphState& state) {
 	return static_cast<int>(seen.size());
 }
 
-// The TSP runs' tour: the nodes in the order of their position (distance), each leg a shortest path
-// with the edges both ways. Closed once every node has a position. Returns the cost and whether closed.
-std::pair<long long, bool> tourCost(const Graph& g, const GraphState& state) {
+// A multi-line text box that edits a std::string (grows it as needed)
+bool inputText(const char* label, std::string& text, ImVec2 size) {
+	auto resize = [](ImGuiInputTextCallbackData* data) {
+		if (data->EventFlag == ImGuiInputTextFlags_CallbackResize) {
+			auto* string = static_cast<std::string*>(data->UserData);
+			string->resize(static_cast<std::size_t>(data->BufTextLen));
+			data->Buf = string->data();
+		}
+		return 0;
+	};
+	return ImGui::InputTextMultiline(label, text.data(), text.capacity() + 1, size,
+	                                 ImGuiInputTextFlags_CallbackResize, resize, &text);
+}
+
+bool inputLine(const char* label, const char* hint, std::string& text) {
+	auto resize = [](ImGuiInputTextCallbackData* data) {
+		if (data->EventFlag == ImGuiInputTextFlags_CallbackResize) {
+			auto* string = static_cast<std::string*>(data->UserData);
+			string->resize(static_cast<std::size_t>(data->BufTextLen));
+			data->Buf = string->data();
+		}
+		return 0;
+	};
+	return ImGui::InputTextWithHint(label, hint, text.data(), text.capacity() + 1,
+	                                ImGuiInputTextFlags_CallbackResize, resize, &text);
+}
+
+// Shortest distances between all nodes with the edges both ways (for the TSP tour cost)
+std::vector<long long> undirectedDistances(const Graph& g) {
 	int n = g.nodeCount();
 	std::vector<long long> d(static_cast<size_t>(n) * static_cast<size_t>(n), INF_DISTANCE);
 	auto at = [&](int i, int j) -> long long& { return d[static_cast<size_t>(i * n + j)]; };
@@ -156,6 +188,16 @@ std::pair<long long, bool> tourCost(const Graph& g, const GraphState& state) {
 			}
 		}
 	}
+	return d;
+}
+
+// The TSP runs' tour: the nodes in the order of their position (distance), each leg a shortest path
+// (d from undirectedDistances). Closed once every node has a position. Returns the cost and whether
+// closed.
+std::pair<long long, bool> tourCost(const Graph& g, const std::vector<long long>& d,
+                                    const GraphState& state) {
+	int n = g.nodeCount();
+	auto at = [&](int i, int j) { return d[static_cast<size_t>(i * n + j)]; };
 	std::vector<int> order;
 	for (int v = 0; v < n; v++) {
 		if (state.distance[static_cast<size_t>(v)] < INF_DISTANCE) {
@@ -205,6 +247,9 @@ void GraphMode::controls() {
 	if (ImGui::SliderInt("Nodes", &nodeCount_, 2, Graph::MAX_NODES, "%d", ImGuiSliderFlags_AlwaysClamp)) {
 		generate(false);
 	}
+	if (ALL_PRESETS[presetIndex_] == GraphPreset::LargeRandom && nodeCount_ < LARGE_RANDOM_NODES) {
+		ImGui::TextDisabled("This preset has at least %d nodes.", LARGE_RANDOM_NODES);
+	}
 	if (ImGui::Button("Generate (R)", ImVec2{px(140.f), 0.f})) {
 		generate(true);
 	}
@@ -215,12 +260,22 @@ void GraphMode::controls() {
 		forgetPointers();
 		restartRun();
 	}
+	if (ImGui::Button("Layout (L)", ImVec2{px(140.f), 0.f})) {
+		layoutGraph();
+	}
+	ImGui::SetItemTooltip("Arranges the nodes with a force-directed layout: edges pull, nodes push apart");
+	ImGui::SameLine();
+	if (ImGui::Button("Fit view (F)", ImVec2{-1.f, 0.f})) {
+		fitView();
+	}
 	bool directed = graph_.directed();
 	if (ImGui::Checkbox("Directed", &directed)) {
 		graph_.setDirected(directed);
 		restartRun();
 	}
 	ImGui::SetItemTooltip("Edges go one way (arrows). The negative presets and the DAG are always directed.");
+	ImGui::SameLine();
+	ImGui::TextDisabled("%d nodes, %d edges", graph_.nodeCount(), graph_.edgeCount());
 
 	ui::section("Edit with the mouse");
 	ui::keys("Click", "add a node");
@@ -229,11 +284,15 @@ void GraphMode::controls() {
 	ui::keys("Right-click", "node: start, goal, delete");
 	ui::keys("Click edge", "weight, direction, delete");
 	ui::keys("Delete", "remove what is under the mouse");
+	ui::keys("Wheel", "zoom at the mouse");
+	ui::keys("Middle-drag", "move the view");
 	ui::keys("Ctrl+Z  Ctrl+Y", "undo / redo an edit");
 	ui::keys("Shift+\u2190 \u2192", "a whole step (edge, round, ...)");
 	if (int action = ui::undoRedoButtons(history_.canUndo() || !(graph_ == committed_), history_.canRedo())) {
 		undoEdit(action > 0);
 	}
+
+	importExportPanel();
 
 	ui::section("View");
 	ImGui::Checkbox("Weights", &showWeights_);
@@ -306,6 +365,63 @@ void GraphMode::controls() {
 		legend(theme::START, "source (start)");
 		legend(theme::GOAL, "sink (goal)");
 	}
+}
+
+void GraphMode::importExportPanel() {
+	ui::section("Edge list");
+	ImGui::TextDisabled("\"A B 4\" or \"1 2 4\" per line: from, to, weight");
+	inputText("##edges", importText_, ImVec2{-1.f, ImGui::GetTextLineHeight() * 6.f});
+	if (ImGui::Button("Import", ImVec2{px(100.f), 0.f})) {
+		importEdgeList();
+	}
+	ImGui::SetItemTooltip("Replaces the graph (undo brings it back). Also: '#' comments, \"directed\", "
+	                      "\"start A\", \"goal B\", a lone node \"K\".");
+	ImGui::SameLine();
+	ImGui::Checkbox("Directed##import", &importDirected_);
+	ImGui::SetNextItemWidth(-px(70.f));
+	inputLine("##path", "or a file to load", importPath_);
+	ImGui::SameLine();
+	if (ImGui::Button("Load", ImVec2{-1.f, 0.f})) {
+		std::ifstream in{std::filesystem::path(importPath_)};
+		std::stringstream text;
+		text << in.rdbuf();
+		if (in) {
+			importText_ = text.str();
+			importErrors_.clear();
+		} else {
+			importErrors_ = {std::format("Could not read {}", importPath_)};
+		}
+	}
+	if (ImGui::Button("Copy this graph", ImVec2{px(140.f), 0.f})) {
+		std::string list = formatEdgeList(graph_);
+		ImGui::SetClipboardText(list.c_str());
+		importText_ = list;
+		exportNote_ = "Copied (and put in the box above).";
+	}
+	ImGui::SameLine();
+	if (ImGui::Button("Save", ImVec2{-1.f, 0.f})) {
+		auto now = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+		std::filesystem::path folder = defaultExportFolder();
+		std::error_code error;
+		std::filesystem::create_directories(folder, error);
+		std::filesystem::path file = folder / std::format("algoviz-graph-{:%Y%m%d-%H%M%S}.txt", now);
+		std::ofstream out(file, std::ios::binary);
+		out << formatEdgeList(graph_);
+		exportNote_ = out.good() ? std::format("Saved to {}", file.string())
+		                         : std::format("Could not write {}", file.string());
+	}
+	ImGui::PushTextWrapPos(0.f);
+	if (!exportNote_.empty()) {
+		ImGui::TextDisabled("%s", exportNote_.c_str());
+	}
+	constexpr std::size_t SHOWN = 6;
+	for (std::size_t i = 0; i < importErrors_.size() && i < SHOWN; i++) {
+		ImGui::TextColored(ImVec4{0.95f, 0.7f, 0.35f, 1.f}, "%s", importErrors_[i].c_str());
+	}
+	if (importErrors_.size() > SHOWN) {
+		ImGui::TextColored(ImVec4{0.95f, 0.7f, 0.35f, 1.f}, "... and %zu more", importErrors_.size() - SHOWN);
+	}
+	ImGui::PopTextWrapPos();
 }
 
 Caption GraphMode::captionFor(const Event* event) const {
@@ -472,16 +588,49 @@ std::string GraphMode::nodeValues(int node) const {
 }
 
 bool GraphMode::setOption(std::string_view name, std::string_view value) {
-	// query=B,D: the distance matrix entry from B to D (node names A..Z)
-	if (name != "query") {
-		return PlayerMode::setOption(name, value);
+	// query=B,AD: the distance matrix entry from B to AD
+	if (name == "query") {
+		std::size_t comma = value.find(',');
+		int from = Graph::nodeIndex(value.substr(0, comma));
+		int to = comma == std::string_view::npos ? -1 : Graph::nodeIndex(value.substr(comma + 1));
+		if (from < 0 || to < 0) {
+			return false;
+		}
+		queryFrom_ = from;
+		queryTo_ = to;
+		return true;
 	}
-	if (value.size() != 3 || value[1] != ',') {
-		return false;
+	// zoom=2: zoom around the middle of the view
+	if (name == "zoom") {
+		std::string text(value);
+		char* end = nullptr;
+		double factor = std::strtod(text.c_str(), &end);
+		if (text.empty() || end != text.c_str() + text.size() ||
+		    !(factor >= MIN_ZOOM && factor <= MAX_ZOOM)) {
+			return false;
+		}
+		zoom_ = static_cast<float>(factor); // around the middle: pan_ stays
+		return true;
 	}
-	queryFrom_ = value[0] - 'A';
-	queryTo_ = value[2] - 'A';
-	return true;
+	// layout=on: the force-directed layout (no animation)
+	if (name == "layout" && value == "on") {
+		layoutGraph();
+		layoutFrom_.clear();
+		return true;
+	}
+	// import=FILE: the edge list in the file
+	if (name == "import") {
+		std::ifstream in{std::filesystem::path(std::string(value))};
+		std::stringstream text;
+		text << in.rdbuf();
+		if (!in) {
+			return false;
+		}
+		importText_ = text.str();
+		importEdgeList();
+		return importErrors_.empty();
+	}
+	return PlayerMode::setOption(name, value);
 }
 
 std::vector<int> GraphMode::queryPath() const {
@@ -544,6 +693,15 @@ void GraphMode::matrixTable() {
 		if (state.marks[static_cast<size_t>(v)] == NodeMark::Frontier) {
 			k = v;
 		}
+	}
+	if (n > MATRIX_SHOWN) {
+		// Hundreds of rows and columns would make the panel slow and unreadable; the caption and the
+		// step log still name every entry
+		ImGui::PushTextWrapPos(0.f);
+		ImGui::TextColored(ui::MUTED, "%d nodes: showing the first %d rows and columns (A to %s).", n,
+		                   MATRIX_SHOWN, Graph::nodeName(MATRIX_SHOWN - 1).c_str());
+		ImGui::PopTextWrapPos();
+		n = MATRIX_SHOWN;
 	}
 	ImGuiTableFlags flags = ImGuiTableFlags_Borders | ImGuiTableFlags_ScrollX | ImGuiTableFlags_ScrollY |
 	                        ImGuiTableFlags_SizingFixedFit;
@@ -652,7 +810,10 @@ void GraphMode::info() {
 		counters = {{"cut vertices", std::to_string(std::ranges::count(state.marks, NodeMark::Path))},
 		            {"bridges", std::to_string(std::ranges::count(state.edgeMarks, EdgeMark::Tree))}};
 	} else if (e.graph->id.starts_with("tsp_")) {
-		auto [cost, closed] = tourCost(*runGraph_, state);
+		if (tourDistances_.empty()) {
+			tourDistances_ = undirectedDistances(*runGraph_);
+		}
+		auto [cost, closed] = tourCost(*runGraph_, tourDistances_, state);
 		counters = {{closed ? "tour cost" : "cost so far", number(cost)}};
 	} else if (e.graph->id == "hopcroft_karp") {
 		auto matched = std::ranges::count(state.edgeMarks, EdgeMark::Tree);

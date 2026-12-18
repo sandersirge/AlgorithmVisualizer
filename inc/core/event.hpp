@@ -21,7 +21,7 @@ enum class EventType : std::uint8_t {
 	Mark,      // node a gets mark value (NodeMark); old = previous mark
 	EdgeMark,  // edge a gets mark value (EdgeMark); old = previous mark
 	MatrixSet, // distance matrix [a][b] = value, next hop [a][b] = c; old = previous value,
-	           // flags = previous next hop + 1 (all-pairs algorithms; graphs have at most 26 nodes)
+	           // flags = previous next hop + 1 (all-pairs algorithms; a byte: graphs have at most 200 nodes)
 	NodeLabel, // node a shows the number value (in-degree, low-link, potential); old = previous
 	NodeGroup, // node a belongs to group value (component colour); old = previous group
 	// Any algorithm
@@ -32,6 +32,19 @@ enum class EventType : std::uint8_t {
 	EdgeLabel, // edge a shows the number value (the flow through it); old = previous
 	// Maze generation, appended later
 	CellWeight, // grid cell a gets weight value (0 = wall); old = previous weight (see core/mazes.hpp)
+	// Data structures, appended later (see core/structure_state.hpp)
+	StructOp,      // an operation starts: a = StructOpKind, value = key (or count), b = second argument
+	StructNew,     // node a (always the next id) is created with key value, height 1, red
+	StructFree,    // node a is removed (nothing links to it any more); value = its key
+	StructKey,     // node a's key = value; old = previous
+	StructLink,    // node a's link b (StructLinkKind) = c; a = -1: the root; old = previous
+	StructInfo,    // node a's label b (0 height, 1 colour) = value; old = previous
+	StructCell,    // cell a of array b = value; old = previous; c = the cell the value came from or -1;
+	               // flags = 1 / 2 for the first / second half of a swap
+	StructResize,  // array a has value cells now (new cells = c); old = previous size
+	StructCompare, // key value compared with node a (b = -1) or cell a of array b; old = sign of value
+	               // minus the key there; c = the item's previous mark (a compare marks it Path)
+	StructMark,    // node a (b = -1) or cell a of array b gets mark value (StructMark); old = previous
 };
 
 // Flags for Compare: which array each side refers to (sorting)

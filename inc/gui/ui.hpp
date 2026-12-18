@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/code.hpp"
 #include "gui/caption.hpp"
 
 #include <SFML/Graphics/Color.hpp>
@@ -51,6 +52,22 @@ void stepCard(const Caption& parts);
 // toggles its entry (a red dot on the number). Returns true when a breakpoint changed.
 bool pseudocode(const std::vector<std::string_view>& lines, int current,
                 std::vector<bool>* breakpoints = nullptr);
+// What the info panel's code box shows: the pseudocode or a Python implementation (setting
+// app.code_view, option code=pseudocode|python). Shared by all tabs.
+enum class CodeView { Pseudocode, Python };
+CodeView codeView();
+void setCodeView(CodeView view);
+// For settings and the command line: "pseudocode", "python"
+std::string_view codeViewId(CodeView view);
+bool codeViewFromId(std::string_view id, CodeView& out);
+// "Pseudocode | Python" buttons; returns true when the view changed
+bool codeViewToggle();
+// A Python snippet (core/code.hpp) with line numbers and syntax colours; the lines that carry out
+// pseudocode line `current` are highlighted and scrolled into view. Long snippets scroll inside the
+// box; long lines wrap. With breakpoints, clicking a line toggles the breakpoint of the first
+// pseudocode line it carries out (a red dot marks lines whose pseudocode line has one). Returns true
+// when a breakpoint changed.
+bool pythonCode(const CodeSnippet& snippet, int current, std::vector<bool>* breakpoints = nullptr);
 // The call stack of a recursive algorithm: one row per active call ("mergeSort(0, 14)", outermost
 // first in `frames`), drawn innermost on top like a debugger, with the depth in front. Long stacks show
 // their innermost rows and a count of the rest. Returns the index (into frames) of the hovered row, -1

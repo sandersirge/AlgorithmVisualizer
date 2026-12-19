@@ -52,18 +52,20 @@ export class CaptionView {
   template: `<h3>{{ title() }}</h3>
     <ng-content />`,
   styles: `
+    /* As the desktop app's ui::section: semibold accent capitals over a rule in the border colour */
     :host {
       display: block;
-      margin-top: 18px;
+      margin-top: var(--space-4);
     }
     h3 {
-      margin: 0 0 8px;
-      font-size: calc(11px * var(--text-scale, 1));
+      margin: 0 0 var(--space-2);
+      font-size: var(--font-section);
+      font-weight: 600;
       letter-spacing: 0.08em;
       text-transform: uppercase;
       color: var(--accent);
-      border-bottom: 1px solid var(--border);
-      padding-bottom: 4px;
+      border-bottom: var(--border-width) solid var(--border);
+      padding-bottom: var(--space-1);
     }
   `,
 })
@@ -82,24 +84,25 @@ export class Section {
     </div>
   }`,
   styles: `
+    /* Tiles as the desktop app's ui::stats: the value above its label */
     :host {
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
-      gap: 6px;
+      gap: var(--space-2);
     }
     .tile {
       background: var(--panel-2);
-      border-radius: 6px;
-      padding: 8px 10px;
+      border-radius: var(--radius-control);
+      padding: var(--space-2) var(--space-3);
     }
     .value {
-      font-size: calc(18px * var(--text-scale, 1));
+      font-size: var(--font-title);
       font-weight: 600;
       font-variant-numeric: tabular-nums;
       overflow-wrap: anywhere;
     }
     .name {
-      font-size: calc(12px * var(--text-scale, 1));
+      font-size: var(--font-caption);
       color: var(--muted);
     }
   `,
@@ -181,16 +184,18 @@ interface CodeRow {
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (snippet()) {
-      <div class="views">
+      <div class="views choice" role="group" aria-label="Code">
         <button
-          [class.on]="!python()"
+          [class.active]="!python()"
+          [attr.aria-pressed]="!python()"
           (click)="setView('pseudocode')"
           title="The algorithm's steps, the current one highlighted"
         >
           Pseudocode
         </button>
         <button
-          [class.on]="python()"
+          [class.active]="python()"
+          [attr.aria-pressed]="python()"
           (click)="setView('python')"
           title="A Python implementation, the current lines highlighted"
         >
@@ -349,14 +354,14 @@ export class Pseudocode {
   styles: `
     .frame {
       font-family: var(--mono);
-      font-size: calc(13px * var(--text-scale, 1));
-      padding: 3px 8px;
-      margin-bottom: 3px;
-      border-radius: 4px;
+      font-size: var(--font-mono);
+      padding: calc(var(--space-1) / 2) var(--space-2);
+      margin-bottom: calc(var(--space-1) / 2);
+      border-radius: var(--radius-chip);
       background: var(--panel-2);
       border-left: 3px solid var(--border);
-      transition: background 0.2s;
-      animation: push 0.25s ease-out;
+      transition: background-color var(--motion-fast) var(--ease-out);
+      animation: push var(--motion-slow) var(--ease-out);
     }
     .frame.top {
       border-left-color: var(--compare);
@@ -366,7 +371,7 @@ export class Pseudocode {
     }
     .empty {
       color: var(--muted);
-      font-size: calc(13px * var(--text-scale, 1));
+      font-size: var(--font-caption);
       margin: 0;
     }
     @keyframes push {

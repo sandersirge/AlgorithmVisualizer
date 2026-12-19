@@ -85,31 +85,38 @@ function hint(kind: StructureKind): string {
   ],
   templateUrl: './structures-page.html',
   styles: `
+    /* A card with rows, as the desktop app's operation list */
     .op-list {
       max-height: 230px;
       overflow-y: auto;
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 4px 0;
+      background: var(--panel-2);
+      border: var(--border-width) solid var(--border);
+      border-radius: var(--radius-card);
+      padding: var(--space-1);
       font-variant-numeric: tabular-nums;
     }
     .op-list button {
       display: block;
       width: 100%;
+      min-height: 0;
       text-align: left;
       border: 0;
-      border-radius: 0;
+      border-radius: var(--radius-chip);
       background: none;
-      padding: 2px 10px;
+      padding: calc(var(--space-1) / 2) var(--space-2);
       color: var(--text);
       cursor: pointer;
+    }
+    .op-list button:hover:not(:disabled) {
+      background: color-mix(in srgb, var(--text) 6%, transparent);
     }
     .op-list button.done {
       color: var(--muted);
     }
-    .op-list button.current {
-      background: var(--panel-2);
-      color: var(--accent);
+    .op-list button.current,
+    .op-list button.current:hover:not(:disabled) {
+      background: color-mix(in srgb, var(--accent) 22%, transparent);
+      color: var(--text);
     }
     .op-list .number {
       display: inline-block;

@@ -262,7 +262,7 @@ void BenchmarkView::bar() {
 	        ? std::format("done: {} algorithms, n = 8 .. {}", benchmark_.series().size(), maxSize())
 	        : std::format("{}{}", running_ ? "measuring " : "stopped at ", benchmark_.current());
 	ImGui::ProgressBar(static_cast<float>(benchmark_.progress()), ImVec2{-1.f, 0.f}, text.c_str());
-	ImGui::TextDisabled("Both axes are logarithmic. Hover over the chart for the numbers at each n.");
+	ui::hint("Both axes are logarithmic. Hover over the chart for the numbers at each n.");
 }
 
 void BenchmarkView::info(const SortAlgorithm& highlighted) {
@@ -284,7 +284,7 @@ void BenchmarkView::info(const SortAlgorithm& highlighted) {
 		return;
 	}
 	if (series->points.empty()) {
-		ImGui::TextDisabled("Nothing measured yet.");
+		ui::hint("Nothing measured yet.");
 		return;
 	}
 	std::string metric(metricName(metric_));

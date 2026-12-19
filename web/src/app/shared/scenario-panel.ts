@@ -76,10 +76,10 @@ export function scenarioFromAddress(tab: ScenarioTab, load: ScenarioLoader): str
     .row {
       display: flex;
       flex-wrap: wrap;
-      gap: 6px;
+      gap: var(--space-2);
     }
     .row {
-      margin-top: 6px;
+      margin-top: var(--space-2);
       flex-wrap: nowrap;
     }
     .row input {
@@ -87,19 +87,27 @@ export function scenarioFromAddress(tab: ScenarioTab, load: ScenarioLoader): str
       min-width: 0;
     }
     details {
-      margin-top: 6px;
+      margin-top: var(--space-2);
+    }
+    summary {
+      color: var(--muted);
     }
     textarea {
       box-sizing: border-box;
       width: 100%;
-      margin: 4px 0;
+      margin: var(--space-1) 0;
       font-family: var(--mono, monospace);
-      font-size: calc(12px * var(--text-scale, 1));
+      font-size: var(--font-caption);
+      background: var(--panel-2);
+      color: var(--text);
+      border: var(--border-width) solid var(--border);
+      border-radius: var(--radius-control);
+      padding: var(--space-1) var(--space-2);
     }
     .message {
       color: var(--muted);
-      font-size: calc(12px * var(--text-scale, 1));
-      margin: 6px 0 0;
+      font-size: var(--font-caption);
+      margin: var(--space-2) 0 0;
     }
   `,
 })

@@ -265,7 +265,7 @@ void StructuresMode::controls() {
 			regenerate();
 		}
 	}
-	ImGui::TextDisabled("Or type your own (%s):", std::string(structure_->operations).c_str());
+	ui::hint("Or type your own (%s):", std::string(structure_->operations).c_str());
 	ImGui::SetNextItemWidth(-px(52.f));
 	bool entered = ImGui::InputTextWithHint("##typed", hint(kind()), typedText_.data(), typedText_.size(),
 	                                        ImGuiInputTextFlags_EnterReturnsTrue);

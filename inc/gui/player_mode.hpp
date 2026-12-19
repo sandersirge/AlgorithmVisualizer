@@ -256,10 +256,10 @@ protected:
 		}
 		int count = static_cast<int>(std::ranges::count(breakpoints_, true));
 		if (count == 0) {
-			ImGui::TextDisabled(python ? "Click a line to pause at its pseudocode line."
-			                           : "Click a line to pause there while playing.");
+			ui::hint(python ? "Click a line to pause at its pseudocode line."
+			                : "Click a line to pause there while playing.");
 		} else {
-			ImGui::TextDisabled("%d breakpoint%s: playing pauses there.", count, count == 1 ? "" : "s");
+			ui::hint("%d breakpoint%s: playing pauses there.", count, count == 1 ? "" : "s");
 			ImGui::SameLine();
 			if (ImGui::SmallButton("Clear")) {
 				breakpoints_.assign(breakpoints_.size(), false);
@@ -280,9 +280,9 @@ protected:
 			return;
 		}
 		ImGui::SameLine();
-		ImGui::TextDisabled("%d / %d right", quizRight_, quizAsked_);
+		ui::hint("%d / %d right", quizRight_, quizAsked_);
 		if (!player_.waitingAtGate()) {
-			ImGui::TextDisabled("Play or step: playback stops before each question.");
+			ui::hint("Play or step: playback stops before each question.");
 			return;
 		}
 		prepareQuestion();

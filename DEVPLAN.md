@@ -7,8 +7,8 @@ item says what to do, why, roughly how big it is (**S** = an evening, **M** = a 
 ## Progress
 
 Items marked **done** below are released: phase 1 in v1.1.0, 2.1, 2.2, 2.4 and 2.5 in v1.2.0, and
-2.3, 2.6, 2.7, 2.9, 2.10, all of phase 3 and the web version (4.4) in v1.3.0. 2.8, 4.1, 4.2, 4.3 and
-4.6 are done and not released yet. Notes:
+2.3, 2.6, 2.7, 2.9, 2.10, all of phase 3 and the web version (4.4) in v1.3.0. 2.8, 4.1, 4.2, 4.3,
+4.6 and the interface pass below are done and not released yet. Notes:
 
 - 1.2: `cppcoreguidelines-avoid-reference-coroutine-parameters` is *not* enabled. Every algorithm
   takes its long-lived tracer (and graph or problem) by reference, so the check would flag ~60
@@ -120,6 +120,15 @@ Items marked **done** below are released: phase 1 in v1.1.0, 2.1, 2.2, 2.4 and 2
   tritanopia (Machado 2009). Patterns: hatching and dots in bars, cells and nodes, dashed and dotted
   edges. Web: ARIA labels, focus outlines, a text alternative for the canvas and a polite live
   caption; desktop: ImGui keyboard navigation after Tab.
+- Interface pass (not a numbered item): resizable, collapsible side panels in both apps (« / »
+  buttons and Ctrl+[ / Ctrl+], drag the inner edge: left 240–520, right 300–640, the drawing area keeps
+  at least 40%, snap shut 80 px below the minimum, double-click resets), eased over 180 ms with the
+  content sliding rather than re-wrapping; settings `layout.left_width`, `layout.right_width`,
+  `layout.left_open`, `layout.right_open` and `app.reduced_motion`. Logic in `gui/panel_layout` and
+  `shared/panel-layout.ts` with mirrored tests. Shared design tokens (spacing 4/8/12/16/24, radii
+  4/6/8, fonts 12/14/11/18, motion 120/180/240 ms, one ease-out curve), the same buttons, segmented
+  controls, underline tabs, stat tiles and cards in both apps, the same section names, a reorganised
+  About dialog, and hover, tab and collapse animations.
 - Exports: the web race and benchmark views got the Export section; `--record --motion K` draws each
   step's animation in K frames.
 - Also fixed on the way: grid drags could get stuck when the mouse was released over a panel;

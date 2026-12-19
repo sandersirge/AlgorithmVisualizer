@@ -1,4 +1,29 @@
 :root {
+  // Design tokens: the same values as the desktop app's (theme::tokens in inc/gui/theme.hpp and TOKENS
+  // in shared/theme.ts; theme.spec.ts checks this list). Font sizes scale with the text size.
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --radius-chip: 4px;
+  --radius-control: 6px;
+  --radius-card: 8px;
+  --border-width: 1px;
+  --focus-ring: 2px;
+  --font-caption: calc(12px * var(--text-scale, 1));
+  --font-body: calc(14px * var(--text-scale, 1));
+  --font-section: calc(11px * var(--text-scale, 1));
+  --font-title: calc(18px * var(--text-scale, 1));
+  --font-stage: calc(18px * var(--text-scale, 1));
+  --font-mono: calc(13px * var(--text-scale, 1));
+  --control-height: 30px;
+  --motion-fast: 120ms;
+  --motion-base: 180ms;
+  --motion-slow: 240ms;
+  --ease-out: cubic-bezier(0.33, 1, 0.68, 1);
+  interpolate-size: allow-keywords; // lets <details> animate to their natural height
+
   // The dark theme's colours until theme.ts sets the active theme's (applyCss); the names are the
   // ones cssVariables() writes
   --bg: #181a20;
@@ -55,9 +80,35 @@ textarea,
 summary,
 [tabindex] {
   &:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
+    outline: var(--focus-ring) solid var(--accent);
+    outline-offset: var(--focus-ring);
   }
+}
+
+// Reduced motion (the system's, or the View setting app.reduced_motion): fades and slides end at once
+@mixin no-motion {
+  --motion-fast: 0ms;
+  --motion-base: 0ms;
+  --motion-slow: 0ms;
+
+  *,
+  *::before,
+  *::after,
+  ::details-content {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    @include no-motion;
+  }
+}
+
+:root[data-reduced-motion='true'] {
+  @include no-motion;
 }
 
 // Text for screen readers only
@@ -80,52 +131,88 @@ body {
   background: var(--bg);
   color: var(--text);
   font:
-    calc(14px * var(--text-scale, 1)) / 1.45 system-ui,
+    var(--font-body) / 1.45 system-ui,
     -apple-system,
     'Segoe UI',
     Roboto,
     sans-serif;
 }
 
+// Buttons: secondary by default, .primary (Play) and .danger (stop a recording); hover and press fade
+// over the short motion token, as the desktop app's ui::button
 button {
   font: inherit;
   color: var(--text);
   background: var(--button);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 5px 10px;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-control);
+  padding: var(--space-1) var(--space-3);
+  min-height: var(--control-height);
   cursor: pointer;
   transition:
-    background 0.15s,
-    transform 0.1s;
+    background-color var(--motion-fast) var(--ease-out),
+    border-color var(--motion-fast) var(--ease-out),
+    color var(--motion-fast) var(--ease-out),
+    transform var(--motion-fast) var(--ease-out);
 
   &:hover:not(:disabled) {
-    background: var(--button-hover);
+    background: var(--accent-dim);
   }
 
   &:active:not(:disabled) {
+    background: var(--tab-selected);
     transform: translateY(1px);
   }
 
   &:disabled {
     opacity: 0.5;
-    cursor: default;
+    cursor: not-allowed;
+  }
+
+  &.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--on-accent);
+    font-weight: 600;
+
+    &:hover:not(:disabled),
+    &:active:not(:disabled) {
+      background: color-mix(in srgb, var(--accent) 85%, var(--strong));
+      border-color: color-mix(in srgb, var(--accent) 85%, var(--strong));
+    }
+  }
+
+  &.danger {
+    background: var(--danger);
+    border-color: var(--danger);
+
+    &:hover:not(:disabled),
+    &:active:not(:disabled) {
+      background: color-mix(in srgb, var(--danger) 75%, var(--panel));
+      border-color: color-mix(in srgb, var(--danger) 75%, var(--panel));
+    }
   }
 
   &.link {
     background: none;
     border: none;
     color: var(--accent);
-    padding: 0 4px;
+    padding: 0 var(--space-1);
+    min-height: 0;
+
+    &:hover:not(:disabled) {
+      background: none;
+      text-decoration: underline;
+    }
   }
 
   &.wide {
     width: 100%;
-    margin-top: 6px;
+    margin-top: var(--space-2);
   }
 
   &.active {
-    background: var(--accent-dim);
+    background: var(--tab-selected);
     border-color: var(--accent);
   }
 }
@@ -137,30 +224,104 @@ input:not([type]) {
   font: inherit;
   color: var(--text);
   background: var(--panel-2);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 5px 8px;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-control);
+  padding: var(--space-1) var(--space-2);
+  min-height: var(--control-height);
   width: 100%;
+  transition: border-color var(--motion-fast) var(--ease-out);
+
+  &:hover:not(:disabled) {
+    border-color: var(--accent-dim);
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
 }
 
 input[type='range'],
 input[type='checkbox'],
 input[type='radio'] {
   accent-color: var(--accent);
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+}
+
+// Collapsible parts (<details>): open with a height and opacity fade
+details::details-content {
+  height: 0;
+  opacity: 0;
+  overflow: clip;
+  transition:
+    height var(--motion-base) var(--ease-out),
+    opacity var(--motion-base) var(--ease-out),
+    content-visibility var(--motion-base) allow-discrete;
+}
+
+details[open]::details-content {
+  height: auto;
+  opacity: 1;
+}
+
+summary {
+  cursor: pointer;
+  border-radius: var(--radius-chip);
+  transition: color var(--motion-fast) var(--ease-out);
+
+  &:hover {
+    color: var(--text);
+  }
 }
 
 /* The three-column layout every tab uses: controls, drawing, info */
 .page-grid {
   display: grid;
-  grid-template-columns: 290px minmax(0, 1fr) 380px;
+  grid-template-columns: var(--left-col, 290px) minmax(0, 1fr) var(--right-col, 380px);
   height: 100%;
   min-height: 0;
+  transition: grid-template-columns var(--motion-base) var(--ease-out);
+}
+
+// Resizable, collapsible side panels (shared/panels.ts sets the widths and classes on .page and
+// draws the buttons, strips and edges). A panel keeps its open width and is aligned to its inner
+// edge, so while it eases shut it slides out of the page instead of wrapping its text anew.
+@media (min-width: 1101px) {
+  .page-grid > .controls,
+  .page-grid > .info {
+    margin-top: 40px; // the row with the hide button
+    transition: visibility var(--motion-base);
+  }
+
+  .page-grid > .controls {
+    width: var(--left-open, 290px);
+    justify-self: unsafe end;
+  }
+
+  .page-grid > .info {
+    width: var(--right-open, 380px);
+    justify-self: unsafe start;
+  }
+
+  // Hidden (also from the keyboard) once a closing panel has slid away
+  .left-closed > .page-grid > .controls,
+  .right-closed > .page-grid > .info {
+    visibility: hidden;
+  }
+
+  .panels-dragging > .page-grid {
+    transition: none;
+  }
 }
 
 .controls,
 .info {
   overflow-y: auto;
-  padding: 4px 16px 24px;
+  padding: var(--space-1) var(--space-4) var(--space-5);
   background: var(--panel);
 }
 
@@ -172,8 +333,9 @@ input[type='radio'] {
   border-left: 1px solid var(--border);
 
   h2 {
-    margin: 16px 0 4px;
-    font-size: calc(20px * var(--text-scale, 1));
+    margin: var(--space-4) 0 var(--space-1);
+    font-size: var(--font-title);
+    font-weight: 600;
   }
 }
 
@@ -183,32 +345,41 @@ input[type='radio'] {
   min-width: 0;
   min-height: 0;
   background: var(--bg);
+  // A new tab's drawing fades in (the desktop app fades its stage the same way)
+  animation: fade-in var(--motion-fast) var(--ease-out);
 
+  // The caption over the canvas, as the desktop app's (caption.cpp)
   .caption {
-    margin: 12px auto 0;
-    padding: 8px 18px;
+    margin: var(--space-3) auto 0;
+    padding: var(--space-2) var(--space-4);
     background: var(--panel-2);
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    font-size: calc(17px * var(--text-scale, 1));
+    border: var(--border-width) solid var(--border);
+    border-radius: var(--radius-card);
+    font-size: var(--font-stage);
     min-height: 42px;
-    max-width: calc(100% - 24px);
+    max-width: calc(100% - var(--space-5));
     text-align: center;
   }
 
   .canvas {
     flex: 1;
-    margin: 10px 12px;
+    margin: var(--space-2) var(--space-3);
     background: var(--canvas);
-    border-radius: 10px;
+    border-radius: var(--radius-card);
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
   }
 }
 
 .chip {
   display: inline-block;
-  font-size: calc(12px * var(--text-scale, 1));
-  padding: 2px 8px;
-  border-radius: 10px;
+  font-size: var(--font-caption);
+  padding: calc(var(--space-1) / 2) var(--space-2);
+  border-radius: var(--radius-chip);
   background: var(--accent-dim);
   color: var(--text);
 }
@@ -217,18 +388,21 @@ input[type='radio'] {
   color: var(--paragraph);
 }
 
-.step-card {
+// Cards: the step caption, code boxes (the desktop app's ui cards)
+.step-card,
+.card {
   background: var(--panel-2);
-  border-radius: 6px;
-  padding: 8px 10px;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-card);
+  padding: var(--space-2) var(--space-3);
 }
 
 .field {
   display: grid;
   grid-template-columns: 54px 1fr auto;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 6px;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
 
   span {
     color: var(--muted);
@@ -249,21 +423,22 @@ input[type='radio'] {
 .check {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 4px;
+  gap: var(--space-2);
+  margin-bottom: var(--space-1);
   cursor: pointer;
 }
 
 .custom {
   display: flex;
-  gap: 6px;
+  gap: var(--space-2);
 }
 
+// Hints and notes: small muted text (the desktop app's disabled-colour hints)
 .hint,
 .note {
   color: var(--muted);
-  font-size: calc(12px * var(--text-scale, 1));
-  margin: 8px 0 4px;
+  font-size: var(--font-caption);
+  margin: var(--space-2) 0 var(--space-1);
 }
 
 .note {
@@ -272,7 +447,7 @@ input[type='radio'] {
 
 .warning {
   color: var(--warning);
-  font-size: calc(13px * var(--text-scale, 1));
+  font-size: var(--font-caption);
 }
 
 .legend {
@@ -281,16 +456,16 @@ input[type='radio'] {
   margin: 0;
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 4px 10px;
-  font-size: calc(13px * var(--text-scale, 1));
+  gap: var(--space-1) var(--space-3);
+  font-size: var(--font-caption);
 
   // Swatches (app-swatch): squares, or a line for edges
   i {
     display: inline-block;
     width: calc(12px * var(--text-scale, 1));
     height: calc(12px * var(--text-scale, 1));
-    border-radius: 3px;
-    margin-right: 6px;
+    border-radius: calc(var(--radius-chip) * 0.75);
+    margin-right: var(--space-2);
     vertical-align: -1px;
 
     &.edge {
@@ -302,20 +477,19 @@ input[type='radio'] {
   }
 }
 
+// Key caps and what they do (the desktop app's ui::keys)
 .keys {
   display: grid;
   grid-template-columns: auto 1fr;
-  gap: 3px 10px;
+  gap: var(--space-1) var(--space-3);
   margin: 0;
-  font-size: calc(13px * var(--text-scale, 1));
+  font-size: var(--font-caption);
 
   dt {
-    font-family: var(--mono);
-    font-size: calc(12px * var(--text-scale, 1));
     background: var(--panel-2);
-    border: 1px solid var(--border);
-    border-radius: 4px;
-    padding: 0 5px;
+    border: var(--border-width) solid var(--border);
+    border-radius: var(--radius-chip);
+    padding: 0 var(--space-1);
     justify-self: start;
   }
 
@@ -325,12 +499,49 @@ input[type='radio'] {
   }
 }
 
+// A row of equal buttons (Undo | Redo, Generate | New seed)
 .segmented {
   display: flex;
-  gap: 4px;
+  gap: var(--space-2);
 
   button {
     flex: 1;
+  }
+
+  & + & {
+    margin-top: var(--space-2);
+  }
+}
+
+// Segmented controls that pick one (Animation | Race, the edit tools, Pseudocode | Python): equal
+// segments in a rounded track, the selected one filled, as the desktop app's ui::segmented
+.segmented.views,
+.segmented.tools,
+.choice {
+  gap: 0;
+  padding: calc(var(--space-1) / 2);
+  background: var(--panel-2);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-control);
+
+  button {
+    min-height: calc(var(--control-height) - var(--space-1) - 2 * var(--border-width));
+    padding: 0 var(--space-1);
+    border: none;
+    border-radius: var(--radius-chip);
+    background: transparent;
+    color: var(--muted);
+
+    &:hover:not(:disabled) {
+      background: var(--button-hover);
+      color: var(--text);
+    }
+
+    &.active,
+    &.active:hover:not(:disabled) {
+      background: var(--tab-selected);
+      color: var(--text);
+    }
   }
 }
 
@@ -348,8 +559,8 @@ input[type='radio'] {
 
 .stage .status {
   min-height: 18px;
-  margin: -6px 16px 4px;
-  font-size: calc(12px * var(--text-scale, 1));
+  margin: calc(-1 * var(--space-1)) var(--space-4) var(--space-1);
+  font-size: var(--font-caption);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
@@ -359,25 +570,20 @@ input[type='radio'] {
 }
 
 .tools button {
-  padding: 5px 4px;
-  font-size: calc(13px * var(--text-scale, 1));
-}
-
-button.danger {
-  background: var(--danger);
+  padding: var(--space-1);
 }
 
 .selection {
-  margin-top: 8px;
-  padding: 8px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  margin-top: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-card);
   background: var(--panel-2);
-  animation: appear 0.2s ease-out;
+  animation: appear var(--motion-base) var(--ease-out);
 
   .sel-title {
     font-weight: 600;
-    margin-bottom: 6px;
+    margin-bottom: var(--space-2);
   }
 }
 
@@ -388,12 +594,12 @@ button.danger {
 .matrix {
   border-collapse: collapse;
   font-family: var(--mono);
-  font-size: calc(12px * var(--text-scale, 1));
+  font-size: var(--font-caption);
   font-variant-numeric: tabular-nums;
 
   th,
   td {
-    padding: 2px 5px;
+    padding: calc(var(--space-1) / 2) var(--space-1);
     text-align: right;
     min-width: 26px;
   }
@@ -409,8 +615,8 @@ button.danger {
 
   td {
     cursor: pointer;
-    border-radius: 3px;
-    transition: background 0.4s;
+    border-radius: var(--radius-chip);
+    transition: background-color var(--motion-slow) var(--ease-out);
 
     &.k {
       background: color-mix(in srgb, var(--compare) 10%, transparent);
@@ -447,24 +653,19 @@ button.danger {
 
 // Animation / Race / Benchmark switch at the top of a tab's controls
 .views {
-  margin-bottom: 12px;
-
-  button {
-    padding: 6px 4px;
-    font-size: calc(13px * var(--text-scale, 1));
-  }
+  margin: var(--space-3) 0 var(--space-1);
 }
 
 .picks {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 2px 8px;
-  font-size: calc(12.5px * var(--text-scale, 1));
+  gap: calc(var(--space-1) / 2) var(--space-2);
+  font-size: var(--font-caption);
 
   label {
     display: flex;
     align-items: center;
-    gap: 5px;
+    gap: var(--space-1);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -474,20 +675,20 @@ button.danger {
 .standings {
   width: 100%;
   border-collapse: collapse;
-  font-size: calc(13px * var(--text-scale, 1));
+  font-size: var(--font-caption);
   font-variant-numeric: tabular-nums;
 
   th {
     text-align: left;
     color: var(--muted);
     font-weight: 500;
-    padding: 3px 4px;
-    border-bottom: 1px solid var(--border);
+    padding: var(--space-1);
+    border-bottom: var(--border-width) solid var(--border);
   }
 
   td {
-    padding: 4px;
-    border-bottom: 1px solid var(--border);
+    padding: var(--space-1);
+    border-bottom: var(--border-width) solid var(--border);
   }
 
   td.num,
@@ -508,11 +709,11 @@ button.danger {
 .bench-bar {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 10px 14px;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4);
   background: var(--panel);
-  border-top: 1px solid var(--border);
-  font-size: calc(13px * var(--text-scale, 1));
+  border-top: var(--border-width) solid var(--border);
+  font-size: var(--font-caption);
   color: var(--muted);
 
   progress {
@@ -523,4 +724,9 @@ button.danger {
   button {
     min-width: 96px;
   }
+}
+
+// Space above a control that follows another without a gap
+.gap-above {
+  margin-top: var(--space-2);
 }

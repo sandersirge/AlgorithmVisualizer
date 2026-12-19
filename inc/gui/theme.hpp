@@ -139,11 +139,65 @@ inline sf::Color ink(std::uint8_t alpha) {
 	return c;
 }
 
-// Sizes of the panels around the drawing area, in pixels
-inline constexpr float LEFT_PANEL_WIDTH = 330.f;
-inline constexpr float RIGHT_PANEL_WIDTH = 420.f;
+// Sizes around the drawing area, in pixels (the side panels' widths are in gui/panel_layout.hpp)
 inline constexpr float PLAYBACK_HEIGHT = 112.f;
 inline constexpr float CANVAS_MARGIN = 16.f;
-inline constexpr float COLLAPSED_WIDTH = 62.f; // a hidden side panel leaves a strip of buttons
+
+// Design tokens: the sizes and timings both apps share (the web app's are the custom properties at the
+// top of web/src/styles.scss and TOKENS in web/src/app/shared/theme.ts, tested to be the same). Sizes
+// are pixels at interface scale 1; font sizes are em sizes in CSS pixels, scaled by the text size.
+namespace tokens {
+// Spacing scale
+inline constexpr float SPACE_1 = 4.f, SPACE_2 = 8.f, SPACE_3 = 12.f, SPACE_4 = 16.f, SPACE_5 = 24.f;
+// Corner radii: chips and key caps, controls (buttons, fields, tabs), cards and panels (and popups)
+inline constexpr float RADIUS_CHIP = 4.f, RADIUS_CONTROL = 6.f, RADIUS_CARD = 8.f;
+// Border and keyboard focus ring widths
+inline constexpr float BORDER = 1.f, FOCUS_RING = 2.f;
+// Font sizes: hints and labels, panel text, section headers, titles (and big numbers), the caption over
+// the drawing, code
+inline constexpr float FONT_CAPTION = 12.f, FONT_BODY = 14.f, FONT_SECTION = 11.f, FONT_TITLE = 18.f,
+                       FONT_STAGE = 18.f, FONT_MONO = 13.f;
+// Height of buttons, fields and sliders at text size 100%
+inline constexpr float CONTROL_HEIGHT = 30.f;
+// Motion durations (milliseconds): hover and press fades, opening sections, larger changes
+inline constexpr float MOTION_FAST = 120.f, MOTION_BASE = 180.f, MOTION_SLOW = 240.f;
+// The one ease-out curve: cubic-bezier(0.33, 1, 0.68, 1) (ease-out cubic)
+inline constexpr float EASE_OUT[4] = {0.33f, 1.f, 0.68f, 1.f};
+
+struct Token {
+	std::string_view name;
+	float value;
+};
+// Every token by its CSS name (--space-1, ...), for the test that compares the apps
+inline constexpr Token TABLE[] = {
+    {"space-1", SPACE_1},
+    {"space-2", SPACE_2},
+    {"space-3", SPACE_3},
+    {"space-4", SPACE_4},
+    {"space-5", SPACE_5},
+    {"radius-chip", RADIUS_CHIP},
+    {"radius-control", RADIUS_CONTROL},
+    {"radius-card", RADIUS_CARD},
+    {"border-width", BORDER},
+    {"focus-ring", FOCUS_RING},
+    {"font-caption", FONT_CAPTION},
+    {"font-body", FONT_BODY},
+    {"font-section", FONT_SECTION},
+    {"font-title", FONT_TITLE},
+    {"font-stage", FONT_STAGE},
+    {"font-mono", FONT_MONO},
+    {"control-height", CONTROL_HEIGHT},
+    {"motion-fast", MOTION_FAST},
+    {"motion-base", MOTION_BASE},
+    {"motion-slow", MOTION_SLOW},
+    {"ease-out-x1", EASE_OUT[0]},
+    {"ease-out-y1", EASE_OUT[1]},
+    {"ease-out-x2", EASE_OUT[2]},
+    {"ease-out-y2", EASE_OUT[3]},
+};
+
+// The ease-out curve at t (0..1, clamped): the progress of a motion
+float easeOut(float t);
+} // namespace tokens
 
 } // namespace theme

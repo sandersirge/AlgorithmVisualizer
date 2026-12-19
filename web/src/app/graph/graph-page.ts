@@ -108,12 +108,12 @@ const ERRORS_SHOWN = 6;
       width: 100%;
       height: 110px;
       resize: vertical;
-      font: 12px/1.4 var(--mono);
+      font: var(--font-caption) / 1.4 var(--mono);
       color: var(--text);
       background: var(--panel-2);
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 5px 8px;
+      border: var(--border-width) solid var(--border);
+      border-radius: var(--radius-control);
+      padding: var(--space-1) var(--space-2);
     }
   `,
   host: { class: 'page-grid', '(window:keydown)': 'onKey($event)' },

@@ -497,4 +497,42 @@ double deltaE2000(sf::Color first, sf::Color second) {
 	return std::sqrt(l * l + c * c + h * h + rt * c * h);
 }
 
+float tokens::easeOut(float t) {
+	t = std::clamp(t, 0.f, 1.f);
+	// The cubic Bezier from (0, 0) to (1, 1) through the two control points, as CSS draws it: find the
+	// curve parameter whose x is t (Newton, then bisection), and return its y
+	auto bezier = [](float a, float b, float u) {
+		float v = 1.f - u;
+		return 3.f * v * v * u * a + 3.f * v * u * u * b + u * u * u;
+	};
+	auto slope = [](float a, float b, float u) {
+		float v = 1.f - u;
+		return 3.f * v * v * a + 6.f * v * u * (b - a) + 3.f * u * u * (1.f - b);
+	};
+	const float x1 = EASE_OUT[0], y1 = EASE_OUT[1], x2 = EASE_OUT[2], y2 = EASE_OUT[3];
+	float u = t;
+	for (int i = 0; i < 8; i++) {
+		float error = bezier(x1, x2, u) - t;
+		float d = slope(x1, x2, u);
+		if (std::abs(error) < 1e-5f) {
+			return bezier(y1, y2, u);
+		}
+		if (std::abs(d) < 1e-6f) {
+			break;
+		}
+		u = std::clamp(u - error / d, 0.f, 1.f);
+	}
+	float lo = 0.f, hi = 1.f;
+	u = t;
+	for (int i = 0; i < 30; i++) {
+		if (bezier(x1, x2, u) < t) {
+			lo = u;
+		} else {
+			hi = u;
+		}
+		u = (lo + hi) / 2.f;
+	}
+	return bezier(y1, y2, u);
+}
+
 } // namespace theme

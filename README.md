@@ -190,6 +190,14 @@ step. Broken input gives a clear message; an unknown algorithm keeps the current
 In grid rows, `#` is a wall, `.` an open cell and `2`-`9` a weight. From the command line:
 `algoviz --scenario FILE|CODE|LINK` opens the scenario's tab at its step.
 
+## Interface
+
+Both apps share one design system: spacing, corner radii, font sizes and motion timings are defined
+once per app (`theme::tokens` in `inc/gui/theme.hpp`, CSS custom properties at the top of
+`web/src/styles.scss`) with the same values, which tests in both check. Buttons, tabs and collapsible
+sections fade on hover and when they open, and switching tabs fades the canvas in. *Reduce motion*
+turns all of it off.
+
 ## Accessibility
 
 *About → View* (desktop) or the *View* menu (web) has:
@@ -253,13 +261,18 @@ npx ng test --watch=false
 | Home / End | restart / jump to the end |
 | + / - | faster / slower |
 | R | new random input / maze / graph |
-| [ and ] | hide / show the left and right panel |
+| Ctrl+[ / Ctrl+] (or [ and ]) | hide / show the left and right panel |
 | Ctrl+Z / Ctrl+Y | undo / redo an edit of the grid or graph (also Ctrl+Shift+Z) |
 | F1 | about: version, links and licences |
 | Ctrl+ / Ctrl- / Ctrl+0 | larger / smaller / automatic interface size |
 | Ctrl+Q | exit (or the Exit button at the bottom of the left panel) |
 
-The app remembers its settings between runs (window size, open panels, the last tab, algorithms,
+The side panels can be resized by dragging their inner edge (double-click it for the default width;
+drag it far enough in to collapse the panel) and collapsed with the « / » button in their top corner;
+opening and closing animate, unless *Reduce motion* is ticked in About → View (web: the View menu, or
+the system setting).
+
+The app remembers its settings between runs (window size, open panels and their widths, the last tab, algorithms,
 speeds, input sizes and view options) in `%APPDATA%\AlgorithmVisualizer\settings.ini` on Windows,
 `~/Library/Application Support/AlgorithmVisualizer/` on macOS and `~/.config/algorithm-visualizer/`
 on Linux. Start with `algoviz --no-settings` to ignore them; `algoviz --help` lists all options.

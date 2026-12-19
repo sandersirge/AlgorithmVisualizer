@@ -28,7 +28,7 @@ const LOG_MAX = Math.log(RaceController.MAX_SPEED);
           ◀
         </button>
         <button
-          class="play"
+          class="play primary"
           [class.playing]="playing()"
           title="Play / pause (Space)"
           [attr.aria-label]="playing() ? 'Pause' : 'Play'"

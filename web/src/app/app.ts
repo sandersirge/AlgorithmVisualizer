@@ -1,5 +1,13 @@
-import { ChangeDetectionStrategy, Component, ElementRef, computed, viewChild } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  ElementRef,
+  computed,
+  effect,
+  viewChild,
+} from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { Panels, changePanels, panelState } from './shared/panels';
 import {
   Look,
   Palette,
@@ -7,6 +15,7 @@ import {
   View,
   changeView,
   currentView,
+  setReducedMotion,
   startTheme,
   themeVersion,
 } from './shared/theme';
@@ -14,7 +23,7 @@ import {
 @Component({
   selector: 'app-root',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, Panels],
   host: {
     '(document:keydown.escape)': 'closeView(true)',
     '(document:pointerdown)': 'outside($event)',
@@ -81,6 +90,14 @@ import {
               (change)="set({ patterns: $any($event.target).checked })"
             />Patterns as well as colours</label
           >
+          <label
+            title="Side panels open and close at once (also when the system asks for less motion)"
+            ><input
+              type="checkbox"
+              [checked]="panels().reducedMotion"
+              (change)="reduceMotion($any($event.target).checked)"
+            />Reduce motion</label
+          >
         </div>
       </details>
       <a
@@ -91,7 +108,7 @@ import {
         >Source</a
       >
     </header>
-    <div class="page"><router-outlet /></div>
+    <div class="page"><app-panels /><router-outlet /></div>
   `,
   styles: `
     :host {
@@ -102,12 +119,12 @@ import {
     header {
       display: flex;
       align-items: center;
-      gap: 24px;
-      padding: 0 16px;
+      gap: var(--space-5);
+      padding: 0 var(--space-4);
       height: calc(48px * var(--text-scale, 1));
       flex: 0 0 auto;
       background: var(--shell);
-      border-bottom: 1px solid var(--border);
+      border-bottom: var(--border-width) solid var(--border);
     }
     .brand {
       font-weight: 600;
@@ -116,23 +133,24 @@ import {
     .logo {
       color: var(--accent);
       letter-spacing: -2px;
-      margin-right: 6px;
+      margin-right: var(--space-2);
     }
+    /* Tabs, as the desktop app's ui::tabs: muted names, the selected one underlined in the accent */
     nav {
       display: flex;
-      gap: 4px;
+      gap: var(--space-1);
       height: 100%;
     }
     nav a {
       display: flex;
       align-items: center;
-      padding: 0 16px;
+      padding: 0 var(--space-3);
       color: var(--muted);
       text-decoration: none;
-      border-bottom: 2px solid transparent;
+      border-bottom: var(--focus-ring) solid transparent;
       transition:
-        color 0.15s,
-        border-color 0.15s;
+        color var(--motion-fast) var(--ease-out),
+        border-color var(--motion-fast) var(--ease-out);
     }
     nav a:hover {
       color: var(--text);
@@ -151,10 +169,13 @@ import {
     .view summary {
       cursor: pointer;
       color: var(--muted);
-      padding: 4px 10px;
-      border: 1px solid var(--border);
-      border-radius: 6px;
+      padding: var(--space-1) var(--space-3);
+      border: var(--border-width) solid var(--border);
+      border-radius: var(--radius-control);
       list-style: none;
+      transition:
+        color var(--motion-fast) var(--ease-out),
+        background-color var(--motion-fast) var(--ease-out);
     }
     .view summary::-webkit-details-marker {
       display: none;
@@ -165,20 +186,29 @@ import {
     .view[open] summary,
     .view summary:hover {
       color: var(--text);
+      background: var(--button);
     }
+    /* A dialog card (the desktop app's About dialog): fades in when it opens */
     .popup {
       position: absolute;
       right: 0;
-      top: calc(100% + 6px);
+      top: calc(100% + var(--space-2));
       z-index: 20;
       width: max-content;
-      padding: 10px 14px;
+      padding: var(--space-3) var(--space-4);
       background: var(--popup);
-      border: 1px solid var(--border);
-      border-radius: 8px;
+      border: var(--border-width) solid var(--border);
+      border-radius: var(--radius-card);
       box-shadow: 0 6px 24px rgb(0 0 0 / 0.3);
       display: grid;
-      gap: 8px;
+      gap: var(--space-2);
+      animation: pop-in var(--motion-base) var(--ease-out);
+    }
+    @keyframes pop-in {
+      from {
+        opacity: 0;
+        transform: translateY(calc(-1 * var(--space-1)));
+      }
     }
     fieldset {
       border: none;
@@ -186,31 +216,34 @@ import {
       padding: 0;
       display: flex;
       flex-wrap: wrap;
-      gap: 4px 14px;
+      gap: var(--space-1) var(--space-3);
     }
     legend {
       padding: 0;
-      margin-bottom: 4px;
+      margin-bottom: var(--space-1);
       color: var(--muted);
-      font-size: calc(12px * var(--text-scale, 1));
+      font-size: var(--font-caption);
     }
     label {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
+      gap: var(--space-2);
       cursor: pointer;
     }
     .patterns {
-      padding-top: 6px;
-      border-top: 1px solid var(--border);
+      padding-top: var(--space-2);
+      border-top: var(--border-width) solid var(--border);
     }
     .source {
       color: var(--muted);
-      font-size: calc(13px * var(--text-scale, 1));
+      font-size: var(--font-caption);
     }
     .page {
       flex: 1;
       min-height: 0;
+      /* app-panels sits over the page; panels sliding out are cut off at its sides */
+      position: relative;
+      overflow-x: clip;
     }
   `,
 })
@@ -233,6 +266,14 @@ export class App {
   constructor() {
     // The saved look, palette, patterns and text size (or the system's light or dark)
     startTheme();
+    // Reduce motion (View) also ends the fades of buttons, tabs and pages (styles.scss)
+    effect(() => setReducedMotion(this.panels().reducedMotion));
+  }
+
+  protected readonly panels = panelState;
+
+  protected reduceMotion(on: boolean): void {
+    changePanels({ reducedMotion: on });
   }
 
   protected set(change: Partial<View>): void {

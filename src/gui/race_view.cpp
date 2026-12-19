@@ -140,7 +140,7 @@ bool RaceView::controls() {
 		}
 		ImGui::EndTable();
 	}
-	ImGui::TextDisabled("Choose 2 to %d. They all sort the input below.", MAX_RACERS);
+	ui::hint("Choose 2 to %d. They all sort the input below.", MAX_RACERS);
 	return changed;
 }
 
@@ -239,7 +239,7 @@ void RaceView::info() {
 		ImGui::EndTable();
 	}
 	ImGui::PushTextWrapPos(0.f);
-	ImGui::TextDisabled("Cmp = comparisons, Moves = swaps + writes, Total = operations to finish.");
+	ui::hint("Cmp = comparisons, Moves = swaps + writes, Total = operations to finish.");
 	ImGui::PopTextWrapPos();
 
 	ui::section("Keys");

@@ -2,6 +2,7 @@
 
 #include "core/player.hpp"
 #include "gui/scale.hpp"
+#include "gui/ui.hpp"
 
 #include <SFML/Window/Event.hpp>
 #include <imgui.h>
@@ -28,13 +29,13 @@ void bar(Player<State>& player, std::string_view unit = {}) {
 	float buttonWidth = std::min(px(48.f), (ImGui::GetContentRegionAvail().x - 6.f * spacing) / 7.5f);
 	const ImVec2 button{buttonWidth, 0.f};
 	const ImVec2 playButton{buttonWidth * 1.5f, 0.f};
-	if (ImGui::Button("|<", button)) {
+	if (ui::button("|<", button)) {
 		player.restart();
 	}
 	ImGui::SetItemTooltip("Restart (Home)");
 	ImGui::SameLine();
 	ImGui::BeginDisabled(unit.empty());
-	if (ImGui::Button("<<", button)) {
+	if (ui::button("<<", button)) {
 		player.pause();
 		player.stepUnitBack();
 	}
@@ -46,25 +47,25 @@ void bar(Player<State>& player, std::string_view unit = {}) {
 		                      unit.data());
 	}
 	ImGui::SameLine();
-	if (ImGui::Button("<", button)) {
+	if (ui::button("<", button)) {
 		player.pause();
 		player.stepBack();
 	}
 	ImGui::SetItemTooltip("Step back (Left)");
 	ImGui::SameLine();
-	if (ImGui::Button(player.playing() ? "Pause" : "Play", playButton)) {
+	if (ui::button(player.playing() ? "Pause###play" : "Play###play", playButton, ui::ButtonKind::Primary)) {
 		player.togglePlay();
 	}
 	ImGui::SetItemTooltip("Play / pause (Space); stops at breakpoints");
 	ImGui::SameLine();
-	if (ImGui::Button(">", button)) {
+	if (ui::button(">", button)) {
 		player.pause();
 		player.stepForward();
 	}
 	ImGui::SetItemTooltip("Step forward (Right)");
 	ImGui::SameLine();
 	ImGui::BeginDisabled(unit.empty());
-	if (ImGui::Button(">>", button)) {
+	if (ui::button(">>", button)) {
 		player.pause();
 		player.stepUnitForward();
 	}
@@ -76,7 +77,7 @@ void bar(Player<State>& player, std::string_view unit = {}) {
 		                      static_cast<int>(unit.size()), unit.data());
 	}
 	ImGui::SameLine();
-	if (ImGui::Button(">|", button)) {
+	if (ui::button(">|", button)) {
 		player.toEnd();
 	}
 	ImGui::SetItemTooltip("Jump to the end (End)");

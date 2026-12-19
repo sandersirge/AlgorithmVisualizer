@@ -1,22 +1,26 @@
+// A card, as the desktop app's code box
 ol {
   list-style: none;
   margin: 0;
-  padding: 6px 0;
+  padding: var(--space-2) 0;
   background: var(--panel-2);
-  border-radius: 6px;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-card);
   font-family: var(--mono);
-  font-size: calc(13px * var(--text-scale, 1));
+  font-size: var(--font-mono);
 }
 
 li {
   display: flex;
-  gap: 10px;
-  padding: 2px 10px 2px 6px;
+  gap: var(--space-2);
+  padding: calc(var(--space-1) / 2) var(--space-3) calc(var(--space-1) / 2) var(--space-1);
+  margin: 0 var(--space-1);
   cursor: pointer;
   border-left: 3px solid transparent;
+  border-radius: var(--radius-chip);
   transition:
-    background 0.15s,
-    border-color 0.15s;
+    background-color var(--motion-fast) var(--ease-out),
+    border-color var(--motion-fast) var(--ease-out);
 
   &:hover {
     background: color-mix(in srgb, var(--text) 6%, transparent);
@@ -48,29 +52,20 @@ code {
 
 .hint {
   color: var(--muted);
-  font-size: calc(12px * var(--text-scale, 1));
-  margin: 6px 0 0;
+  font-size: var(--font-caption);
+  margin: var(--space-2) 0 0;
 }
 
-// The "Pseudocode | Python" switch above the box
+// The "Pseudocode | Python" switch above the box: a segmented control (styles.scss .choice) in the
+// caption size
 .views {
-  display: flex;
-  gap: 2px;
-  margin-bottom: 6px;
+  display: inline-flex;
+  margin-bottom: var(--space-2);
+  font-size: var(--font-caption);
 
   button {
-    font-size: calc(12px * var(--text-scale, 1));
-    padding: 2px 10px;
-    border: none;
-    border-radius: 4px;
-    background: var(--panel-2);
-    color: var(--muted);
-    cursor: pointer;
-
-    &.on {
-      background: var(--tab-selected);
-      color: var(--text);
-    }
+    min-width: 96px;
+    min-height: calc(var(--control-height) - var(--space-2));
   }
 }
 

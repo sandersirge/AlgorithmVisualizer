@@ -12,6 +12,7 @@ import {
   currentView,
   deltaE2000,
   deltaE2000Lab,
+  mixColour,
   patternOf,
   readable,
   setView,
@@ -19,6 +20,8 @@ import {
   strokeOf,
   table,
   textOn,
+  TOKENS,
+  tokenEaseOut,
   viewFromSettings,
   viewToSettings,
 } from './theme';
@@ -221,5 +224,91 @@ describe('view settings', () => {
     expect(strokeOf(THEME.frontier)).toBe('dashed');
     expect(strokeOf(THEME.rejected)).toBe('dotted');
     expect(strokeOf(THEME.edge)).toBe('solid');
+  });
+});
+
+// The design tokens: the same list as the desktop app's (tests/gui_logic_test.cpp testTokens)
+describe('design tokens', () => {
+  const EXPECTED: [string, number][] = [
+    ['space-1', 4],
+    ['space-2', 8],
+    ['space-3', 12],
+    ['space-4', 16],
+    ['space-5', 24],
+    ['radius-chip', 4],
+    ['radius-control', 6],
+    ['radius-card', 8],
+    ['border-width', 1],
+    ['focus-ring', 2],
+    ['font-caption', 12],
+    ['font-body', 14],
+    ['font-section', 11],
+    ['font-title', 18],
+    ['font-stage', 18],
+    ['font-mono', 13],
+    ['control-height', 30],
+    ['motion-fast', 120],
+    ['motion-base', 180],
+    ['motion-slow', 240],
+    ['ease-out-x1', 0.33],
+    ['ease-out-y1', 1],
+    ['ease-out-x2', 0.68],
+    ['ease-out-y2', 1],
+  ];
+
+  it('have the values of the desktop app', () => {
+    expect(TOKENS.map(([name, value]) => [name, value])).toEqual(EXPECTED);
+  });
+
+  it('are the custom properties at the top of styles.scss', async () => {
+    // Read as text: the test runner does not load the global styles
+    const fs = 'node:fs';
+    const { readFileSync } = (await import(/* @vite-ignore */ fs)) as {
+      readFileSync(path: string, encoding: string): string;
+    };
+    const scss = readFileSync('src/styles.scss', 'utf8');
+    const css: Record<string, string> = {};
+    for (const [, name, value] of scss.matchAll(/^\s*--([a-z0-9-]+):\s*([^;]+);/gm)) {
+      css[name] ??= value.trim();
+    }
+    for (const [name, value] of EXPECTED.filter(([n]) => !n.startsWith('ease-out'))) {
+      const unit = name.startsWith('motion') ? 'ms' : 'px';
+      const plain = `${value}${unit}`;
+      const scaled = `calc(${value}px * var(--text-scale, 1))`;
+      expect(css[name], name).toBe(name.startsWith('font') ? scaled : plain);
+    }
+    const ease = EXPECTED.filter(([n]) => n.startsWith('ease-out')).map(([, v]) => v);
+    expect(css['ease-out']).toBe(`cubic-bezier(${ease.join(', ')})`);
+  });
+
+  it('ease out along the CSS curve', () => {
+    expect(tokenEaseOut(0)).toBe(0);
+    expect(tokenEaseOut(1)).toBe(1);
+    expect(tokenEaseOut(-1)).toBe(0);
+    expect(tokenEaseOut(0.5)).toBeCloseTo(0.8722, 3);
+    expect(tokenEaseOut(0.25)).toBeCloseTo(0.5773, 3);
+    for (let i = 1; i <= 100; i++) {
+      expect(tokenEaseOut(i / 100)).toBeGreaterThanOrEqual(tokenEaseOut((i - 1) / 100));
+    }
+  });
+
+  it('keep button text readable at rest and hovered (styles.scss button.primary, .danger)', () => {
+    for (const [look, palette] of TABLES) {
+      const t = table(look, palette);
+      const primaryHover = mixColour(t.accent, textOn(t.panel), 0.15);
+      const dangerHover = mixColour(t.danger, t.panel, 0.25);
+      for (const [text, fill] of [
+        [textOn(t.accent), t.accent],
+        [textOn(t.accent), primaryHover],
+        [t.uiText, t.danger],
+        [t.uiText, dangerHover],
+        [t.uiText, t.accentDim],
+      ]) {
+        expect(
+          contrast(text, fill),
+          `${look} ${palette}: ${text} on ${fill}`,
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+    }
   });
 });

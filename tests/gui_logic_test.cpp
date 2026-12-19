@@ -9,10 +9,12 @@
 #include "core/sorts.hpp"
 #include "gui/graph_mode.hpp"
 #include "gui/grid_mode.hpp"
+#include "gui/panel_layout.hpp"
 #include "gui/sort_mode.hpp"
 #include "gui/sound.hpp"
 #include "gui/structures_mode.hpp"
 #include "gui/theme.hpp"
+#include "gui/ui.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -598,6 +600,157 @@ void testTheme() {
 	theme::loadSettings(Settings{}); // the other tests expect the defaults
 }
 
+// The side panels' widths, drag, fit and motion (web/src/app/shared/panel-layout.spec.ts checks the same)
+void testPanelLayout() {
+	using namespace panel_layout;
+	auto approx = [](float a, float b) { return std::abs(a - b) < 1e-3f; };
+	check(clampWidth(Side::Left, 100.f) == 240.f && clampWidth(Side::Left, 900.f) == 520.f &&
+	          clampWidth(Side::Left, 300.f) == 300.f && clampWidth(Side::Right, 100.f) == 300.f &&
+	          clampWidth(Side::Right, 900.f) == 640.f,
+	      "panel widths are kept to their limits");
+	check(room(Side::Left, 420.f, 1500.f) == 480.f && room(Side::Left, 420.f, 1000.f) == 240.f &&
+	          room(Side::Left, 420.f, 3000.f) == 520.f && room(Side::Right, 330.f, 1500.f) == 570.f,
+	      "a panel leaves the drawing area 40% of the window");
+
+	Drag wider = drag(Side::Left, 400.f, 330.f, 420.f, 1500.f);
+	Drag capped = drag(Side::Left, 600.f, 330.f, 420.f, 1500.f);
+	Drag atMinimum = drag(Side::Left, 200.f, 330.f, 420.f, 1500.f);
+	Drag shut = drag(Side::Left, 150.f, 330.f, 420.f, 1500.f);
+	check(wider.open && wider.width == 400.f && capped.open && capped.width == 480.f && atMinimum.open &&
+	          atMinimum.width == 240.f,
+	      "dragging the edge resizes within the limits");
+	check(!shut.open && shut.width == 330.f, "dragged 80 px below the minimum the panel snaps shut");
+	Drag strip = drag(Side::Left, COLLAPSED + 50.f, 330.f, 420.f, 1500.f);
+	Drag pulled = drag(Side::Right, 230.f, 420.f, 330.f, 1500.f);
+	check(!strip.open && !drag(Side::Right, 210.f, 420.f, 330.f, 1500.f).open && pulled.open &&
+	          pulled.width == 300.f,
+	      "a collapsed strip pulled far enough opens at the minimum");
+
+	check(fit(330.f, 420.f, 1500.f) == 1.f && approx(fit(330.f, 420.f, 1000.f), 0.8f) &&
+	          fit(0.f, 0.f, 0.f) == 1.f,
+	      "the panels shrink together in a narrow window");
+
+	check(easeOut(0.f) == 0.f && easeOut(1.f) == 1.f && easeOut(2.f) == 1.f && easeOut(0.5f) == 0.875f,
+	      "ease-out curve");
+	Tween closing(330.f);
+	closing.retarget(COLLAPSED);
+	bool monotonic = true;
+	float last = closing.value();
+	int frames = 0;
+	while (closing.step(1.f / 60.f) && frames < 100) {
+		monotonic = monotonic && closing.value() < last && closing.value() >= COLLAPSED;
+		last = closing.value();
+		frames++;
+	}
+	check(monotonic && closing.value() == COLLAPSED && !closing.moving() && frames + 1 == 11,
+	      "closing eases down to the strip in 180 ms, never past it");
+	Tween half(330.f);
+	half.retarget(COLLAPSED);
+	half.step(DURATION / 2.f);
+	check(approx(half.value(), 95.5f), "halfway through, ease-out has gone 87.5% of the way");
+	half.retarget(330.f);
+	bool below = true;
+	for (int i = 0; i < 30; i++) {
+		half.step(1.f / 144.f);
+		below = below && half.value() <= 330.f;
+	}
+	check(below && half.value() == 330.f, "turned around mid-way, it eases back without overshooting");
+	Tween still(240.f);
+	still.retarget(400.f);
+	check(still.step(0.f) && still.value() == 240.f && !still.step(10.f) && still.value() == 400.f,
+	      "no time, no motion; a long frame lands on the target");
+	still.jump(500.f);
+	check(still.value() == 500.f && !still.moving(), "jump: no motion");
+
+	State defaults = load(Settings{});
+	check(defaults == State{} && defaults.leftWidth == 330.f && defaults.rightWidth == 420.f &&
+	          defaults.leftOpen && defaults.rightOpen && !defaults.reducedMotion,
+	      "no settings: the default layout");
+	State custom{400.f, 500.f, false, true, true};
+	Settings saved;
+	save(custom, saved);
+	check(load(Settings::parse(saved.serialize())) == custom && saved.get("layout.left_width") == "400" &&
+	          saved.get("layout.left_open") == "false" && saved.get("app.reduced_motion") == "true",
+	      "the layout settings round trip");
+	State bad = load(Settings::parse("layout.left_width = abc\nlayout.right_width = 9999\n"
+	                                 "layout.left_open = maybe\napp.right_panel = false\n"));
+	check(bad.leftWidth == 330.f && bad.rightWidth == 640.f && bad.leftOpen && !bad.rightOpen,
+	      "bad layout settings: defaults and limits; the old app.right_panel key is read");
+	State switches =
+	    load(Settings::parse("layout.left_open = off\nlayout.right_open = 0\napp.left_panel = true\n"));
+	check(!switches.leftOpen && !switches.rightOpen, "layout switches read on/off and 1/0; the new key wins");
+
+	State options;
+	check(setOption(options, "layout.left_open", "off") && !options.leftOpen &&
+	          setOption(options, "layout.right_width", "500") && options.rightWidth == 500.f &&
+	          setOption(options, "layout.left_width", "100") && options.leftWidth == 240.f &&
+	          setOption(options, "reduced_motion", "on") && options.reducedMotion,
+	      "--option layout.left_open=off, layout.right_width=500, reduced_motion=on");
+	check(!setOption(options, "layout.left_width", "wide") &&
+	          !setOption(options, "layout.right_open", "yes") && isOption("layout.right_open") &&
+	          !isOption("speed") && !isOption("theme"),
+	      "bad layout options are refused, others told apart");
+}
+
+// The design tokens (theme::tokens) have the values of the web app's (TOKENS in shared/theme.ts and the
+// custom properties of styles.scss, checked by theme.spec.ts against the same list), the ease-out curve
+// is the CSS cubic-bezier, and the button colours derived from the theme keep their text readable
+void testTokens() {
+	const std::pair<std::string_view, float> expected[] = {
+	    {"space-1", 4.f},         {"space-2", 8.f},       {"space-3", 12.f},       {"space-4", 16.f},
+	    {"space-5", 24.f},        {"radius-chip", 4.f},   {"radius-control", 6.f}, {"radius-card", 8.f},
+	    {"border-width", 1.f},    {"focus-ring", 2.f},    {"font-caption", 12.f},  {"font-body", 14.f},
+	    {"font-section", 11.f},   {"font-title", 18.f},   {"font-stage", 18.f},    {"font-mono", 13.f},
+	    {"control-height", 30.f}, {"motion-fast", 120.f}, {"motion-base", 180.f},  {"motion-slow", 240.f},
+	    {"ease-out-x1", 0.33f},   {"ease-out-y1", 1.f},   {"ease-out-x2", 0.68f},  {"ease-out-y2", 1.f},
+	};
+	const auto& table = theme::tokens::TABLE;
+	check(std::size(table) == std::size(expected), "tokens: the same number as the web app's");
+	for (std::size_t i = 0; i < std::min(std::size(table), std::size(expected)); i++) {
+		check(table[i].name == expected[i].first && table[i].value == expected[i].second,
+		      std::format("token {} = {} (web: {} = {})", table[i].name, table[i].value, expected[i].first,
+		                  expected[i].second));
+	}
+	using theme::tokens::easeOut;
+	check(easeOut(0.f) == 0.f && easeOut(1.f) == 1.f && easeOut(-1.f) == 0.f && easeOut(2.f) == 1.f,
+	      "ease-out: 0 at the start, 1 at the end, clamped");
+	check(std::abs(easeOut(0.5f) - 0.8722f) < 1e-3f && std::abs(easeOut(0.25f) - 0.5773f) < 1e-3f,
+	      std::format("ease-out is cubic-bezier(0.33, 1, 0.68, 1): {} at 0.5", easeOut(0.5f)));
+	bool rising = true;
+	for (int i = 1; i <= 100; i++) {
+		rising =
+		    rising && easeOut(static_cast<float>(i) / 100.f) >= easeOut(static_cast<float>(i - 1) / 100.f);
+	}
+	check(rising, "ease-out never goes back");
+
+	// Text on the button colours (rest and hover) of every look and palette reaches AA
+	auto colour = [](ImVec4 c) {
+		auto channel = [](float x) {
+			return static_cast<std::uint8_t>(std::lround(std::clamp(x, 0.f, 1.f) * 255.f));
+		};
+		return sf::Color{channel(c.x), channel(c.y), channel(c.z)};
+	};
+	for (theme::Look look : {theme::Look::Dark, theme::Look::Light}) {
+		for (theme::Palette palette : {theme::Palette::Standard, theme::Palette::ColourBlind}) {
+			theme::set(look, palette);
+			const theme::Colors& t = theme::colors();
+			std::string name = std::format("{} {}", theme::lookId(look), theme::paletteId(palette));
+			for (bool hovered : {false, true}) {
+				sf::Color primary = colour(ui::buttonColour(ui::ButtonKind::Primary, hovered));
+				sf::Color danger = colour(ui::buttonColour(ui::ButtonKind::Danger, hovered));
+				sf::Color secondary = colour(ui::buttonColour(ui::ButtonKind::Secondary, hovered));
+				check(theme::contrast(theme::textOn(t.accent), primary) >= 4.5,
+				      std::format("{}: primary button text ({})", name, hovered ? "hovered" : "at rest"));
+				check(theme::contrast(t.uiText, danger) >= 4.5,
+				      std::format("{}: danger button text ({})", name, hovered ? "hovered" : "at rest"));
+				check(theme::contrast(t.uiText, secondary) >= 4.5,
+				      std::format("{}: button text ({})", name, hovered ? "hovered" : "at rest"));
+			}
+		}
+	}
+	theme::set(theme::Look::Dark, theme::Palette::Standard);
+}
+
 int main() {
 	testSortCaptions();
 	testGridCaptions();
@@ -609,5 +762,7 @@ int main() {
 	testStructures();
 	testScenarios();
 	testTheme();
+	testPanelLayout();
+	testTokens();
 	return test::report("gui_logic_test");
 }

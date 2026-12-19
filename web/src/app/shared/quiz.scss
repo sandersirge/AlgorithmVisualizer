@@ -1,36 +1,38 @@
 .toggle {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   cursor: pointer;
 }
 
 .score {
   margin-left: auto;
   color: var(--muted);
-  font-size: calc(13px * var(--text-scale, 1));
+  font-size: var(--font-caption);
 }
 
+// A tinted card, as the desktop app's ui::note
 .question {
-  margin: 10px 0 6px;
-  padding: 8px 10px;
-  border: 1px solid var(--accent);
-  border-radius: 6px;
+  margin: var(--space-3) 0 var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-width) solid color-mix(in srgb, var(--accent) 35%, transparent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  border-radius: var(--radius-card);
   color: var(--accent);
-  animation: appear 0.3s ease-out;
+  animation: appear var(--motion-slow) var(--ease-out);
 }
 
 .option {
   display: flex;
-  gap: 10px;
+  gap: var(--space-2);
   width: 100%;
   text-align: left;
-  margin-bottom: 4px;
-  animation: appear 0.3s ease-out backwards;
+  margin-bottom: var(--space-1);
+  animation: appear var(--motion-slow) var(--ease-out) backwards;
 
   @for $i from 1 through 4 {
     &:nth-of-type(#{$i}) {
-      animation-delay: #{$i * 0.05}s;
+      animation-delay: #{$i * 0.04}s;
     }
   }
 
@@ -45,13 +47,13 @@
 }
 
 .retry {
-  color: var(--write);
-  font-size: calc(13px * var(--text-scale, 1));
+  color: var(--warning);
+  font-size: var(--font-caption);
 }
 
 .hint {
   color: var(--muted);
-  font-size: calc(12px * var(--text-scale, 1));
+  font-size: var(--font-caption);
 }
 
 @keyframes appear {

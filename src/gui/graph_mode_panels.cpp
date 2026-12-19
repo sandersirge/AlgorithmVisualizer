@@ -248,7 +248,7 @@ void GraphMode::controls() {
 		generate(false);
 	}
 	if (ALL_PRESETS[presetIndex_] == GraphPreset::LargeRandom && nodeCount_ < LARGE_RANDOM_NODES) {
-		ImGui::TextDisabled("This preset has at least %d nodes.", LARGE_RANDOM_NODES);
+		ui::hint("This preset has at least %d nodes.", LARGE_RANDOM_NODES);
 	}
 	if (ImGui::Button("Generate (R)", ImVec2{px(140.f), 0.f})) {
 		generate(true);
@@ -275,9 +275,9 @@ void GraphMode::controls() {
 	}
 	ImGui::SetItemTooltip("Edges go one way (arrows). The negative presets and the DAG are always directed.");
 	ImGui::SameLine();
-	ImGui::TextDisabled("%d nodes, %d edges", graph_.nodeCount(), graph_.edgeCount());
+	ui::hint("%d nodes, %d edges", graph_.nodeCount(), graph_.edgeCount());
 
-	ui::section("Edit with the mouse");
+	ui::section("Edit");
 	ui::keys("Click", "add a node");
 	ui::keys("Drag", "move a node");
 	ui::keys("Right-drag", "edge to another node");
@@ -315,15 +315,15 @@ void GraphMode::controls() {
 		legend(theme::FRONTIER, "candidate edge");
 		legend(theme::SORTED, "tree edge");
 		legend(REJECTED, "dropped edge (closes a cycle)");
-		ImGui::TextDisabled("Node colours: components");
+		ui::hint("Node colours: components");
 	} else if (entry().graph->id == "tarjan") {
 		legend(theme::FRONTIER, "on the stack");
-		ImGui::TextDisabled("Node colours: components");
+		ui::hint("Node colours: components");
 	} else if (entry().graph->id == "hopcroft_karp") {
 		legend(theme::FRONTIER, "in the search, free edge on the path");
 		legend(theme::SORTED, "matched edge");
 		legend(theme::SCANNED, "dead end (this phase)");
-		ImGui::TextDisabled("Node colours: the two sides");
+		ui::hint("Node colours: the two sides");
 	} else if (entry().graph->family == "Flow and matching") {
 		legend(theme::FRONTIER, "reached by the search");
 		legend(theme::PATH, "augmenting path");
@@ -334,7 +334,7 @@ void GraphMode::controls() {
 		if (entry().graph->id == "dinic") {
 			legend(theme::SCANNED, "dead end (this phase)");
 		}
-		ImGui::TextDisabled("Node colours at the end: source side | sink side");
+		ui::hint("Node colours at the end: source side | sink side");
 	} else if (entry().graph->id == "topological") {
 		legend(theme::FRONTIER, "in-degree 0, waiting");
 		legend(theme::VISITED, "placed in the order");
@@ -369,7 +369,7 @@ void GraphMode::controls() {
 
 void GraphMode::importExportPanel() {
 	ui::section("Edge list");
-	ImGui::TextDisabled("\"A B 4\" or \"1 2 4\" per line: from, to, weight");
+	ui::hint("\"A B 4\" or \"1 2 4\" per line: from, to, weight");
 	inputText("##edges", importText_, ImVec2{-1.f, ImGui::GetTextLineHeight() * 6.f});
 	if (ImGui::Button("Import", ImVec2{px(100.f), 0.f})) {
 		importEdgeList();
@@ -412,7 +412,7 @@ void GraphMode::importExportPanel() {
 	}
 	ImGui::PushTextWrapPos(0.f);
 	if (!exportNote_.empty()) {
-		ImGui::TextDisabled("%s", exportNote_.c_str());
+		ui::hint("%s", exportNote_.c_str());
 	}
 	constexpr std::size_t SHOWN = 6;
 	for (std::size_t i = 0; i < importErrors_.size() && i < SHOWN; i++) {
@@ -644,7 +644,7 @@ std::vector<int> GraphMode::queryPath() const {
 void GraphMode::queryText() {
 	const GraphState& state = player_.state();
 	if (queryFrom_ < 0 || queryFrom_ >= state.matrixSize || queryTo_ < 0 || queryTo_ >= state.matrixSize) {
-		ImGui::TextDisabled("Click an entry to see its path on the graph.");
+		ui::hint("Click an entry to see its path on the graph.");
 		return;
 	}
 	std::string pair = std::format("{} \u2192 {}", Graph::nodeName(queryFrom_), Graph::nodeName(queryTo_));
@@ -656,7 +656,7 @@ void GraphMode::queryText() {
 	} else if (path.empty()) {
 		ImGui::TextColored(ui::MUTED, "%s: distance %lld; the route is not complete yet", pair.c_str(),
 		                   distance);
-		ImGui::TextDisabled("Its next hops are in rows that are not filled in yet.");
+		ui::hint("Its next hops are in rows that are not filled in yet.");
 	} else {
 		std::string route;
 		for (int node : path) {
@@ -671,9 +671,9 @@ void GraphMode::queryText() {
 		ImGui::SameLine();
 		ImGui::TextColored(ui::MUTED, "cost %lld", cost);
 		if (cost != distance) {
-			ImGui::TextDisabled("The next hops of this round are still being updated: the route settles "
-			                    "(cost %lld) when the round ends.",
-			                    distance);
+			ui::hint("The next hops of this round are still being updated: the route settles "
+			         "(cost %lld) when the round ends.",
+			         distance);
 		}
 	}
 	ImGui::PopTextWrapPos();
@@ -685,7 +685,8 @@ void GraphMode::matrixTable() {
 	if (n == 0) {
 		return;
 	}
-	ui::section("Distance matrix (row = from)");
+	ui::section("Distance matrix");
+	ui::hint("Row = from, column = to.");
 	queryText();
 	const Event* current = player_.current();
 	int k = -1;

@@ -145,7 +145,7 @@ bool GridRaceView::controls() {
 		}
 		ImGui::EndTable();
 	}
-	ImGui::TextDisabled("Choose 2 to %d. They all search the grid below.", MAX_RACERS);
+	ui::hint("Choose 2 to %d. They all search the grid below.", MAX_RACERS);
 	return changed;
 }
 
@@ -249,7 +249,7 @@ void GridRaceView::info() {
 		ImGui::EndTable();
 	}
 	ImGui::PushTextWrapPos(0.f);
-	ImGui::TextDisabled("Ops = cell operations to finish. Green path = the cheapest among the racers.");
+	ui::hint("Ops = cell operations to finish. Green path = the cheapest among the racers.");
 	ImGui::PopTextWrapPos();
 
 	ui::section("Keys");

@@ -265,24 +265,22 @@ bool SortMode::applyCustomInput() {
 }
 
 void SortMode::controls() {
-	ui::section("Show");
-	if (ImGui::RadioButton("Animation", view_ == View::Animation)) {
+	// Animation | Race | Benchmark, as the web app's switch at the top of the controls
+	int shown = view_ == View::Race ? 1 : view_ == View::Benchmark ? 2 : 0;
+	int picked = ui::segmented("show", {"Animation", "Race", "Benchmark"}, shown,
+	                           {"Watch one algorithm sort, step by step",
+	                            "2 to 4 algorithms sort the same input side by side, one operation per tick",
+	                            "Count the work of several algorithms for n = 8 .. 2048 and plot it"});
+	if (picked == 0 && view_ != View::Animation) {
 		view_ = View::Animation;
-	}
-	ImGui::SetItemTooltip("Watch one algorithm sort, step by step");
-	ImGui::SameLine();
-	if (ImGui::RadioButton("Race", view_ == View::Race)) {
+	} else if (picked == 1 && view_ != View::Race) {
 		view_ = View::Race;
 		player_.pause();
 		restartRace();
-	}
-	ImGui::SetItemTooltip("2 to 4 algorithms sort the same input side by side, one operation per tick");
-	ImGui::SameLine();
-	if (ImGui::RadioButton("Benchmark", view_ == View::Benchmark)) {
+	} else if (picked == 2 && view_ != View::Benchmark) {
 		view_ = View::Benchmark;
 		player_.pause();
 	}
-	ImGui::SetItemTooltip("Count the work of several algorithms for n = 8 .. 2048 and plot it");
 
 	if (view_ == View::Race) {
 		if (race_.controls()) {
@@ -352,7 +350,7 @@ void SortMode::controls() {
 			regenerate();
 		}
 	}
-	ImGui::TextDisabled("Or type your own numbers (0..999):");
+	ui::hint("Or type your own numbers (0..999):");
 	ImGui::SetNextItemWidth(-scale::px(62.f));
 	bool entered = ImGui::InputTextWithHint("##custom", "e.g. 42 7 19 3 25", customText_.data(),
 	                                        customText_.size(), ImGuiInputTextFlags_EnterReturnsTrue);

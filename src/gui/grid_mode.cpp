@@ -608,18 +608,18 @@ void GridMode::mouseEvent(const sf::Event& event, sf::Vector2f mouse, sf::FloatR
 }
 
 void GridMode::controls() {
-	ui::section("Show");
-	if (ImGui::RadioButton("Animation", view_ == View::Animation)) {
+	// Animation | Race, as the web app's switch at the top of the controls
+	int picked =
+	    ui::segmented("show", {"Animation", "Race"}, view_ == View::Race ? 1 : 0,
+	                  {"Watch one search step by step, and paint walls and weights",
+	                   "2 to 4 searches on the same grid side by side, one cell operation per tick"});
+	if (picked == 0 && view_ != View::Animation) {
 		view_ = View::Animation;
-	}
-	ImGui::SetItemTooltip("Watch one search step by step, and paint walls and weights");
-	ImGui::SameLine();
-	if (ImGui::RadioButton("Race", view_ == View::Race)) {
+	} else if (picked == 1 && view_ != View::Race) {
 		view_ = View::Race;
 		player_.pause();
 		restartRace();
 	}
-	ImGui::SetItemTooltip("2 to 4 searches on the same grid side by side, one cell operation per tick");
 
 	if (view_ == View::Race) {
 		if (race_.controls()) {
@@ -650,7 +650,9 @@ void GridMode::controls() {
 			         ui::ACCENT);
 		}
 		if (algorithm().usesHeuristic) {
-			ImGui::SetNextItemWidth(-scale::px(90.f));
+			// Leave just the label's width so "Default (octile / Manhattan)" fits at the default panel width
+			ImGui::SetNextItemWidth(
+			    -(ImGui::CalcTextSize("Heuristic").x + ImGui::GetStyle().ItemInnerSpacing.x));
 			if (ImGui::BeginCombo("Heuristic", std::string(heuristicName(heuristic_)).c_str())) {
 				for (Heuristic heuristic : ALL_HEURISTICS) {
 					if (ImGui::Selectable(std::string(heuristicName(heuristic)).c_str(),
@@ -697,45 +699,9 @@ void GridMode::controls() {
 	if (view_ == View::Race) {
 		ui::paragraph(
 		    "Walls, weights, start and goal are painted in the Animation view; the race uses that grid.");
-	} else {
-		ui::section("View");
-		ImGui::Checkbox("Numbers", &showNumbers_);
-		ImGui::SetItemTooltip("Weights and distances in the cells (when the cells are big enough)");
-		ImGui::SameLine();
-		ImGui::Checkbox("Parents", &showTree_);
-		ImGui::SetItemTooltip("A line from each reached cell towards the cell it was reached from:\n"
-		                      "together they form the search tree, and the path follows them back.");
-		ImGui::SameLine();
-		ImGui::Checkbox("Recent", &showRecent_);
-		ImGui::SetItemTooltip("The cells changed by the last steps glow and fade out");
-		motionCheckbox();
-
-		ui::section("Draw with the left mouse button");
-		auto toolButton = [this](const char* label, Tool tool) {
-			if (ImGui::RadioButton(label, tool_ == tool)) {
-				tool_ = tool;
-			}
-		};
-		toolButton("Wall", Tool::Wall);
-		ImGui::SameLine();
-		toolButton("Erase", Tool::Erase);
-		ImGui::SameLine();
-		toolButton("Weight", Tool::Weight);
-		toolButton("Start", Tool::Start);
-		ImGui::SameLine();
-		toolButton("Goal", Tool::Goal);
-		if (tool_ == Tool::Weight) {
-			ImGui::SetNextItemWidth(-scale::px(90.f));
-			ImGui::SliderInt("Weight", &brushWeight_, 2, Grid::MAX_WEIGHT);
-		}
-		ui::paragraph("Right mouse button erases. Drag the start (green) and goal (red) to move them.");
-		if (int action =
-		        ui::undoRedoButtons(history_.canUndo() || !(grid_ == committed_), history_.canRedo())) {
-			undoEdit(action > 0);
-		}
 	}
 
-	ui::section("Generate");
+	ui::section("Maze");
 	ImGui::SetNextItemWidth(-1.f);
 	if (ImGui::BeginCombo("##maze", std::string(mazeName(ALL_MAZES[mazeIndex_])).c_str())) {
 		for (int i = 0; i < static_cast<int>(std::size(ALL_MAZES)); i++) {
@@ -758,6 +724,45 @@ void GridMode::controls() {
 	if (ImGui::Button("Clear weights", ImVec2{-1.f, 0.f})) {
 		grid_.clearWeights();
 		gridEdited();
+	}
+
+	if (view_ != View::Race) {
+		// The left mouse button draws with the tool
+		ui::section("Edit");
+		auto toolButton = [this](const char* label, Tool tool) {
+			if (ImGui::RadioButton(label, tool_ == tool)) {
+				tool_ = tool;
+			}
+		};
+		toolButton("Wall", Tool::Wall);
+		ImGui::SameLine();
+		toolButton("Erase", Tool::Erase);
+		ImGui::SameLine();
+		toolButton("Weight", Tool::Weight);
+		toolButton("Start", Tool::Start);
+		ImGui::SameLine();
+		toolButton("Goal", Tool::Goal);
+		if (tool_ == Tool::Weight) {
+			ImGui::SetNextItemWidth(-scale::px(90.f));
+			ImGui::SliderInt("Weight", &brushWeight_, 2, Grid::MAX_WEIGHT);
+		}
+		ui::paragraph("Right mouse button erases. Drag the start (green) and goal (red) to move them.");
+		if (int action =
+		        ui::undoRedoButtons(history_.canUndo() || !(grid_ == committed_), history_.canRedo())) {
+			undoEdit(action > 0);
+		}
+
+		ui::section("View");
+		ImGui::Checkbox("Numbers", &showNumbers_);
+		ImGui::SetItemTooltip("Weights and distances in the cells (when the cells are big enough)");
+		ImGui::SameLine();
+		ImGui::Checkbox("Parents", &showTree_);
+		ImGui::SetItemTooltip("A line from each reached cell towards the cell it was reached from:\n"
+		                      "together they form the search tree, and the path follows them back.");
+		ImGui::SameLine();
+		ImGui::Checkbox("Recent", &showRecent_);
+		ImGui::SetItemTooltip("The cells changed by the last steps glow and fade out");
+		motionCheckbox();
 	}
 
 	ui::section("Colours");

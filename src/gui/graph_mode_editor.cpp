@@ -216,7 +216,7 @@ void GraphMode::popups() {
 	}
 	if (ImGui::BeginPopup("node")) {
 		if (popupNode_ >= 0 && popupNode_ < graph_.nodeCount()) {
-			ImGui::TextDisabled("Node %s", Graph::nodeName(popupNode_).c_str());
+			ui::hint("Node %s", Graph::nodeName(popupNode_).c_str());
 			if (ImGui::MenuItem("Start here")) {
 				graph_.setStart(popupNode_);
 				restartRun();
@@ -239,8 +239,8 @@ void GraphMode::popups() {
 	if (ImGui::BeginPopup("edge")) {
 		if (popupEdge_ >= 0 && popupEdge_ < graph_.edgeCount()) {
 			const GraphEdge& e = graph_.edges()[static_cast<size_t>(popupEdge_)];
-			ImGui::TextDisabled("Edge %s%s%s", Graph::nodeName(e.from).c_str(),
-			                    graph_.directed() ? " -> " : " - ", Graph::nodeName(e.to).c_str());
+			ui::hint("Edge %s%s%s", Graph::nodeName(e.from).c_str(), graph_.directed() ? " -> " : " - ",
+			         Graph::nodeName(e.to).c_str());
 			int weight = static_cast<int>(e.weight);
 			ImGui::SetNextItemWidth(px(120.f));
 			if (ImGui::InputInt("Weight", &weight)) {

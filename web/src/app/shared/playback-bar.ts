@@ -25,7 +25,7 @@ const LOG_MAX = Math.log(Player.MAX_SPEED);
         }
         <button title="Step back (←)" aria-label="Step back" (click)="c.stepBack()">◀</button>
         <button
-          class="play"
+          class="play primary"
           [class.playing]="playing()"
           title="Play / pause (Space)"
           [attr.aria-label]="playing() ? 'Pause' : 'Play'"

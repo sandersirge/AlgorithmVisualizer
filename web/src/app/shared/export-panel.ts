@@ -27,7 +27,9 @@ import { THEME } from './theme';
         </button>
       }
       @if (recording()) {
-        <button class="stop" (click)="stopRecording()">■ Stop ({{ seconds() }} s)</button>
+        <button class="danger stop" (click)="stopRecording()" title="Saves the video">
+          ■ Stop ({{ seconds() }} s)
+        </button>
       } @else {
         <button
           (click)="startRecording()"
@@ -38,7 +40,9 @@ import { THEME } from './theme';
         </button>
       }
       @if (gifRecording()) {
-        <button class="stop" (click)="stopGif()">■ Stop GIF ({{ gifFrames() }})</button>
+        <button class="danger stop" (click)="stopGif()" title="Saves the GIF">
+          ■ Stop GIF ({{ gifFrames() }})
+        </button>
       } @else {
         <button
           (click)="startGif()"
@@ -57,16 +61,15 @@ import { THEME } from './theme';
     .buttons {
       display: flex;
       flex-wrap: wrap;
-      gap: 6px;
+      gap: var(--space-2);
     }
     .stop {
-      background: var(--danger);
       animation: pulse 1.2s infinite;
     }
     .message {
       color: var(--muted);
-      font-size: calc(12px * var(--text-scale, 1));
-      margin: 6px 0 0;
+      font-size: var(--font-caption);
+      margin: var(--space-2) 0 0;
     }
     @keyframes pulse {
       50% {

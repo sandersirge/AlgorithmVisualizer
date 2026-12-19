@@ -68,6 +68,7 @@ Screenshots (the window opens, renders a few frames, saves the picture and close
                           any tab: code=python (the Python view next to the pseudocode)
   --preset P              grid maze or graph preset by index
   --hide left|right|both  collapse side panels
+  --option layout.left_open=off, layout.right_width=500, reduced_motion=on: panel widths and state
   --step N                jump to playback step N
   --scale F               interface scale, e.g. 1.5 (default 1)
 

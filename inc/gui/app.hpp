@@ -2,6 +2,7 @@
 
 #include "core/gif_writer.hpp"
 #include "gui/mode.hpp"
+#include "gui/panel_layout.hpp"
 
 #include <SFML/Graphics/RenderWindow.hpp>
 #include <SFML/Graphics/Texture.hpp>
@@ -66,11 +67,19 @@ private:
 	void leftPanel(float height);
 	void rightPanel(float x, float height);
 	void aboutDialog();
-	// Panel widths: full when open, a narrow strip with buttons when collapsed
+	// Panel widths as shown (in window pixels): eased while a panel opens or closes, a narrow strip with
+	// buttons when collapsed
 	float leftWidth() const;
 	float rightWidth() const;
+	// The width an open panel is laid out at: wider than shown while it slides in or out
+	float openWidth(panel_layout::Side side) const;
 	// Below 1 when the scaled panels would leave too little room for the drawing area
 	float panelFit() const;
+	// Moves the shown widths towards the panels' state (at once when instant or motion is reduced)
+	void animatePanels(float dt, bool instant);
+	void togglePanel(panel_layout::Side side);
+	// The drag zone on a panel's inner edge: resize, double-click for the default width
+	void panelEdge(panel_layout::Side side, float height);
 	sf::FloatRect canvasArea() const;
 	// Keys the app handles itself (quit, panels, about). Returns true when used.
 	bool appKey(const sf::Event::KeyPressed& key);
@@ -104,9 +113,17 @@ private:
 	sf::RenderWindow window_;
 	std::vector<std::unique_ptr<Mode>> modes_;
 	int active_ = 0;
-	int forcedTab_ = -1; // tab to select on the next frame
-	bool leftOpen_ = true;
-	bool rightOpen_ = true;
+	int forcedTab_ = -1;         // tab to select on the next frame
+	panel_layout::State layout_; // panel widths and open state (kept in the settings)
+	// The panels' shown widths in unscaled pixels; panelsSettled_: false until the first frame places them
+	panel_layout::Tween leftShown_{panel_layout::LEFT.initial};
+	panel_layout::Tween rightShown_{panel_layout::RIGHT.initial};
+	bool panelsSettled_ = false;
+	// An edge drag: which panel, where the mouse and the shown and open widths were when it started
+	std::optional<panel_layout::Side> dragging_;
+	float dragMouse_ = 0.f;
+	float dragShown_ = 0.f;
+	float dragWidth_ = 0.f;
 	bool imguiReady_ = false;
 	bool openAbout_ = false;
 	float scaleSetting_ = 0.f;           // interface scale chosen by the user; 0 = automatic

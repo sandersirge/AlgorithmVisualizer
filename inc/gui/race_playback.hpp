@@ -81,27 +81,28 @@ void bar(Race& race, Clock& clock) {
 	float spacing = ImGui::GetStyle().ItemSpacing.x;
 	float buttonWidth = std::min(px(48.f), (ImGui::GetContentRegionAvail().x - 4.f * spacing) / 5.5f);
 	const ImVec2 button{buttonWidth, 0.f};
-	if (ImGui::Button("|<", button)) {
+	if (ui::button("|<", button)) {
 		step(race, clock, -race.tick());
 	}
 	ImGui::SetItemTooltip("Back to the start (Home)");
 	ImGui::SameLine();
-	if (ImGui::Button("<", button)) {
+	if (ui::button("<", button)) {
 		step(race, clock, -1);
 	}
 	ImGui::SetItemTooltip("One operation back (Left; Shift: 10)");
 	ImGui::SameLine();
-	if (ImGui::Button(clock.playing ? "Pause" : "Play", ImVec2{buttonWidth * 1.5f, 0.f})) {
+	if (ui::button(clock.playing ? "Pause###play" : "Play###play", ImVec2{buttonWidth * 1.5f, 0.f},
+	               ui::ButtonKind::Primary)) {
 		togglePlay(race, clock);
 	}
 	ImGui::SetItemTooltip("Play / pause (Space)");
 	ImGui::SameLine();
-	if (ImGui::Button(">", button)) {
+	if (ui::button(">", button)) {
 		step(race, clock, 1);
 	}
 	ImGui::SetItemTooltip("One operation forward (Right; Shift: 10)");
 	ImGui::SameLine();
-	if (ImGui::Button(">|", button)) {
+	if (ui::button(">|", button)) {
 		toEnd(race, clock);
 	}
 	ImGui::SetItemTooltip("Jump to the finish (End)");

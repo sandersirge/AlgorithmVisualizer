@@ -1,23 +1,24 @@
+// The playback bar, as the desktop app's (gui/playback.hpp): Play is the primary button
 :host {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px 14px;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
   background: var(--panel);
-  border-top: 1px solid var(--border);
+  border-top: var(--border-width) solid var(--border);
 }
 
 .row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-3);
   justify-content: space-between;
 }
 
 .buttons {
   display: flex;
-  gap: 6px;
+  gap: var(--space-2);
 }
 
 button {
@@ -26,22 +27,14 @@ button {
 
 .play {
   min-width: 96px;
-  background: var(--accent);
-  color: var(--on-accent);
-  font-weight: 600;
-
-  &.playing {
-    background: var(--accent-dim);
-    color: var(--text);
-  }
 }
 
 .speed {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   color: var(--muted);
-  font-size: calc(13px * var(--text-scale, 1));
+  font-size: var(--font-caption);
 
   input {
     width: 180px;
@@ -56,7 +49,7 @@ button {
 .scrub {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-3);
 
   input {
     flex: 1;
@@ -64,7 +57,7 @@ button {
 
   .step {
     color: var(--muted);
-    font-size: calc(13px * var(--text-scale, 1));
+    font-size: var(--font-caption);
     min-width: 140px;
     text-align: right;
     font-variant-numeric: tabular-nums;

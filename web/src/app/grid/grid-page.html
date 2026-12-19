@@ -77,79 +77,7 @@
         <p class="hint">Paint walls or weights while it runs: the path repairs itself.</p>
       }
     </app-section>
-
-    <app-section title="Edit">
-      <div class="segmented tools">
-        @for (t of tools; track t.id) {
-          <button
-            [class.active]="tool() === t.id"
-            (click)="tool.set(t.id)"
-            [title]="t.label + ' (' + t.key + ')'"
-          >
-            {{ t.label }}
-          </button>
-        }
-      </div>
-      @if (tool() === 'weight') {
-        <label class="field">
-          <span>Weight</span>
-          <input
-            type="range"
-            min="1"
-            max="9"
-            [value]="brushWeight()"
-            (input)="brushWeight.set($any($event.target).valueAsNumber)"
-          />
-          <output>{{ brushWeight() }}</output>
-        </label>
-      }
-      <p class="hint">Drag on the grid to paint; right-drag erases. Drag S and G to move them.</p>
-      <div class="segmented">
-        <button (click)="undo()" [disabled]="!canUndo()" title="Undo (Ctrl+Z)">↶ Undo</button>
-        <button (click)="undo(true)" [disabled]="!canRedo()" title="Redo (Ctrl+Y)">↷ Redo</button>
-      </div>
-      <div class="segmented" style="margin-top: 6px">
-        <button (click)="clearWalls()">Clear walls</button>
-        <button (click)="clearWeights()">Clear weights</button>
-      </div>
-    </app-section>
   }
-
-  <app-section title="Maze">
-    <select (change)="maze.set(+$any($event.target).value)" aria-label="Maze">
-      @for (m of mazes; track m.kind) {
-        <option [value]="m.kind" [selected]="m.kind === maze()">{{ m.name }}</option>
-      }
-    </select>
-    <label class="field" style="margin-top: 6px">
-      <span>Seed</span>
-      <input
-        type="number"
-        min="0"
-        [value]="seed()"
-        (change)="seed.set($any($event.target).valueAsNumber || 0)"
-      />
-    </label>
-    <div class="segmented">
-      <button (click)="generate(false)">Generate</button>
-      <button (click)="generate(true)" title="M">New seed (M)</button>
-    </div>
-    <label
-      class="check"
-      title="Generate plays the maze generator step by step, with the playback bar, captions and pseudocode; the search starts on the finished maze when it ends."
-      ><input
-        type="checkbox"
-        [checked]="watchBuild()"
-        (change)="watchBuild.set($any($event.target).checked)"
-      />
-      Watch it being built</label
-    >
-    @if (building()) {
-      <div class="segmented">
-        <button (click)="finishBuild()">Finish it, start the search</button>
-      </div>
-    }
-  </app-section>
 
   <app-section title="Grid">
     <label class="field">
@@ -182,23 +110,100 @@
       />
       Diagonal moves (D)</label
     >
-    <label class="check"
-      ><input
-        type="checkbox"
-        [checked]="showNumbers()"
-        (change)="showNumbers.set($any($event.target).checked)"
-      />
-      Distances in cells</label
-    >
-    <label class="check"
-      ><input
-        type="checkbox"
-        [checked]="showTree()"
-        (change)="showTree.set($any($event.target).checked)"
-      />
-      Search tree</label
-    >
   </app-section>
+
+  <app-section title="Maze">
+    <select (change)="maze.set(+$any($event.target).value)" aria-label="Maze">
+      @for (m of mazes; track m.kind) {
+        <option [value]="m.kind" [selected]="m.kind === maze()">{{ m.name }}</option>
+      }
+    </select>
+    <label class="field gap-above">
+      <span>Seed</span>
+      <input
+        type="number"
+        min="0"
+        [value]="seed()"
+        (change)="seed.set($any($event.target).valueAsNumber || 0)"
+      />
+    </label>
+    <div class="segmented">
+      <button (click)="generate(false)">Generate</button>
+      <button (click)="generate(true)" title="M">New seed (M)</button>
+    </div>
+    <label
+      class="check"
+      title="Generate plays the maze generator step by step, with the playback bar, captions and pseudocode; the search starts on the finished maze when it ends."
+      ><input
+        type="checkbox"
+        [checked]="watchBuild()"
+        (change)="watchBuild.set($any($event.target).checked)"
+      />
+      Watch it being built</label
+    >
+    @if (building()) {
+      <div class="segmented">
+        <button (click)="finishBuild()">Finish it, start the search</button>
+      </div>
+    }
+  </app-section>
+
+  @if (view() !== 'race') {
+    <app-section title="Edit">
+      <div class="segmented tools">
+        @for (t of tools; track t.id) {
+          <button
+            [class.active]="tool() === t.id"
+            (click)="tool.set(t.id)"
+            [title]="t.label + ' (' + t.key + ')'"
+          >
+            {{ t.label }}
+          </button>
+        }
+      </div>
+      @if (tool() === 'weight') {
+        <label class="field">
+          <span>Weight</span>
+          <input
+            type="range"
+            min="1"
+            max="9"
+            [value]="brushWeight()"
+            (input)="brushWeight.set($any($event.target).valueAsNumber)"
+          />
+          <output>{{ brushWeight() }}</output>
+        </label>
+      }
+      <p class="hint">Drag on the grid to paint; right-drag erases. Drag S and G to move them.</p>
+      <div class="segmented">
+        <button (click)="undo()" [disabled]="!canUndo()" title="Undo (Ctrl+Z)">↶ Undo</button>
+        <button (click)="undo(true)" [disabled]="!canRedo()" title="Redo (Ctrl+Y)">↷ Redo</button>
+      </div>
+      <div class="segmented">
+        <button (click)="clearWalls()">Clear walls</button>
+        <button (click)="clearWeights()">Clear weights</button>
+      </div>
+    </app-section>
+
+    <app-section title="View">
+      <label class="check"
+        ><input
+          type="checkbox"
+          [checked]="showNumbers()"
+          (change)="showNumbers.set($any($event.target).checked)"
+        />
+        Distances in cells</label
+      >
+      <label class="check"
+        ><input
+          type="checkbox"
+          [checked]="showTree()"
+          (change)="showTree.set($any($event.target).checked)"
+        />
+        Search tree</label
+      >
+    </app-section>
+  }
 
   <app-section title="Colours">
     <ul class="legend">
@@ -368,7 +373,7 @@
     <span class="chip">{{ shown().family }}</span>
     <p class="description">{{ shown().description }}</p>
 
-    <app-section title="Properties"><app-stats [items]="properties()" /></app-section>
+    <app-section title="Complexity"><app-stats [items]="properties()" /></app-section>
     <app-section title="Counters"><app-stats [items]="counters()" /></app-section>
     <app-section title="Quiz"><app-quiz [ctrl]="ctrl" /></app-section>
     <app-section title="Current step"

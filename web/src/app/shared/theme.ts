@@ -78,6 +78,72 @@ export interface Colours {
   series: string[];
 }
 
+/**
+ * Design tokens: the same names and values as the desktop app's (theme::tokens in inc/gui/theme.hpp)
+ * and the custom properties at the top of styles.scss (--space-1, ...). Sizes are CSS pixels (font sizes
+ * at text size 100%), durations milliseconds, ease-out-* the control points of the one ease-out curve.
+ */
+export const TOKENS: readonly (readonly [string, number])[] = [
+  ['space-1', 4],
+  ['space-2', 8],
+  ['space-3', 12],
+  ['space-4', 16],
+  ['space-5', 24],
+  ['radius-chip', 4],
+  ['radius-control', 6],
+  ['radius-card', 8],
+  ['border-width', 1],
+  ['focus-ring', 2],
+  ['font-caption', 12],
+  ['font-body', 14],
+  ['font-section', 11],
+  ['font-title', 18],
+  ['font-stage', 18],
+  ['font-mono', 13],
+  ['control-height', 30],
+  ['motion-fast', 120],
+  ['motion-base', 180],
+  ['motion-slow', 240],
+  ['ease-out-x1', 0.33],
+  ['ease-out-y1', 1],
+  ['ease-out-x2', 0.68],
+  ['ease-out-y2', 1],
+];
+
+/** A token's value by name (see TOKENS) */
+export function token(name: string): number {
+  const entry = TOKENS.find(([n]) => n === name);
+  if (!entry) throw new Error(`no token ${name}`);
+  return entry[1];
+}
+
+/** The ease-out curve at t (0..1, clamped): cubic-bezier(0.33, 1, 0.68, 1), as the desktop's */
+export function tokenEaseOut(t: number): number {
+  const x = Math.min(1, Math.max(0, t));
+  if (x === 0 || x === 1) return x;
+  const [x1, y1, x2, y2] = ['ease-out-x1', 'ease-out-y1', 'ease-out-x2', 'ease-out-y2'].map(token);
+  const bezier = (a: number, b: number, u: number) =>
+    3 * (1 - u) ** 2 * u * a + 3 * (1 - u) * u * u * b + u ** 3;
+  // The curve parameter whose x is t, by bisection
+  let lo = 0;
+  let hi = 1;
+  for (let i = 0; i < 40; i++) {
+    const mid = (lo + hi) / 2;
+    if (bezier(x1, x2, mid) < x) lo = mid;
+    else hi = mid;
+  }
+  return bezier(y1, y2, (lo + hi) / 2);
+}
+
+/**
+ * Reduced motion (the View setting app.reduced_motion): styles.scss then ends every fade and slide at
+ * once, as it does for the system's prefers-reduced-motion
+ */
+export function setReducedMotion(on: boolean): void {
+  if (typeof document === 'undefined') return;
+  document.documentElement.dataset['reducedMotion'] = String(on);
+}
+
 export type Look = 'dark' | 'light';
 export type Palette = 'standard' | 'colour-blind';
 export type Pattern =
@@ -465,6 +531,7 @@ export function startTheme(): void {
   const systemLight =
     typeof matchMedia !== 'undefined' && matchMedia('(prefers-color-scheme: light)').matches;
   setView(viewFromSettings(settings, systemLight));
+  setReducedMotion(settings.getBool('app.reduced_motion', false));
 }
 
 /** A change from the View controls: applied and saved */

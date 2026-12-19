@@ -22,7 +22,7 @@
         <option [value]="p.preset" [selected]="p.preset === preset()">{{ p.name }}</option>
       }
     </select>
-    <label class="field" style="margin-top: 6px">
+    <label class="field gap-above">
       <span>Nodes</span>
       <input
         type="range"
@@ -50,7 +50,7 @@
       <button (click)="generate(false)">Generate</button>
       <button (click)="generate(true)" title="N">New seed (N)</button>
     </div>
-    <div class="segmented" style="margin-top: 6px">
+    <div class="segmented gap-above">
       <button
         (click)="layoutGraph()"
         title="Arranges the nodes with a force-directed layout: edges pull, nodes push apart"
@@ -62,7 +62,7 @@
       </button>
     </div>
     <p class="hint">{{ counts() }}</p>
-    <label class="check" style="margin-top: 8px"
+    <label class="check gap-above"
       ><input
         type="checkbox"
         [checked]="directed()"
@@ -123,7 +123,7 @@
         }
       </div>
     }
-    <div class="segmented" style="margin-top: 6px">
+    <div class="segmented gap-above">
       <button (click)="undo()" [disabled]="!canUndo()" title="Undo (Ctrl+Z)">↶ Undo</button>
       <button (click)="undo(true)" [disabled]="!canRedo()" title="Redo (Ctrl+Y)">↷ Redo</button>
       <button (click)="clearGraph()">Clear</button>
@@ -164,7 +164,7 @@
         (change)="loadFile($any($event.target))"
       />
     </label>
-    <div class="segmented" style="margin-top: 6px">
+    <div class="segmented gap-above">
       <button (click)="copyEdgeList()">Copy this graph</button>
       <button (click)="saveEdgeList()">Save</button>
     </div>
@@ -259,7 +259,7 @@
   <span class="chip">{{ entry().family }}</span>
   <p class="description">{{ entry().description }}</p>
 
-  <app-section title="Properties"><app-stats [items]="properties()" /></app-section>
+  <app-section title="Complexity"><app-stats [items]="properties()" /></app-section>
   <app-section title="Counters"><app-stats [items]="counters()" /></app-section>
   @if (entry().graph?.usesMatrix) {
     <app-section title="Distance matrix">

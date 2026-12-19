@@ -21,9 +21,14 @@ struct Fonts {
 	ImFont* heading = nullptr; // semibold, larger: algorithm names, numbers in stat tiles
 	ImFont* mono = nullptr;    // pseudocode
 	ImFont* small = nullptr;   // labels, hints
+	ImFont* section = nullptr; // semibold, small: section headers
+	ImFont* strong = nullptr;  // semibold body text
 };
 void setFonts(const Fonts& fonts);
 const Fonts& fonts();
+// The ImGui size (the line height) of a font file whose em size is `em` pixels: CSS sizes the em,
+// ImGui the line, so this makes both apps' text the same size (theme::tokens FONT_*)
+float fontPixels(const char* path, float em);
 
 // Text colours of the panels, from the active theme table (gui/theme.hpp; set by applyTheme)
 struct Ink {
@@ -46,15 +51,50 @@ void viewSettings();
 // A mark colour (sf::Color) as text on the panels: readable against the panel background
 ImVec4 markText(sf::Color color);
 
+// Motion ------------------------------------------------------------------------------------------
+// Off with app.reduced_motion (the app passes it on every frame): every fade below ends at once
+void setReducedMotion(bool reduced);
+bool reducedMotion();
+// The eased hover amount (0..1) of an item, fading in and out over theme::tokens::MOTION_FAST. Call it
+// before drawing the item, then hoverDone() with what ImGui says after. Items not drawn for a frame
+// are forgotten.
+float hoverAmount(ImGuiID id);
+void hoverDone(ImGuiID id, bool hovered);
+// How far (0..1, eased) an opened part has faded in: 0 on the frame it appears, 1 after MOTION_BASE.
+// `open` false resets it.
+float appear(ImGuiID id, bool open);
+// a + (b - a) * t per channel
+ImVec4 mix(ImVec4 a, ImVec4 b, float t);
+
+// Buttons -----------------------------------------------------------------------------------------
+// Primary: the main action (Play); Secondary: every other button; Danger: closing, stopping a recording
+enum class ButtonKind { Primary, Secondary, Danger };
+// A button whose hover and press fade in; `tooltip` (may be null) shows on hover, in the body font
+bool button(const char* label, ImVec2 size = {0.f, 0.f}, ButtonKind kind = ButtonKind::Secondary,
+            const char* tooltip = nullptr);
+// The colours of a button kind at rest and hovered (the web app's .primary / .danger buttons match)
+ImVec4 buttonColour(ButtonKind kind, bool hovered);
+// Equal segments in a rounded track, the selected one filled (Animation | Race, Pseudocode | Python).
+// `tooltips` may be empty or have one per label. Returns the clicked segment, -1 for none.
+int segmented(const char* id, std::initializer_list<const char*> labels, int selected,
+              std::initializer_list<const char*> tooltips = {}, float width = -1.f);
+// A tooltip for the last item in the body font (the item may have pushed another font)
+void tooltip(const char* text);
+// Tabs as the web app's header: names on a rule, the selected one in the text colour and underlined in
+// the accent colour, the others muted (their hover fades in). Returns the clicked tab, -1 for none.
+int tabs(const char* id, const std::vector<const char*>& names, int selected);
+
 // A section heading: small accent-coloured capitals with a thin line and space above
 void section(const char* title);
 // The algorithm's name in the heading font with its family as a small tag below
 void title(std::string_view name, std::string_view tag);
 // Wrapped text in the muted colour
 void paragraph(std::string_view text);
+// A hint (printf style): small muted text that wraps, as the web app's .hint
+void hint(const char* format, ...) IM_FMTARGS(1);
 // A tinted card with wrapped text (warnings, hints)
 void note(std::string_view text, ImVec4 color = WARNING);
-// Small labelled tiles in one row, e.g. {"Best", "O(n)"}, {"Worst", "O(n^2)"}
+// Labelled tiles in one row, e.g. {"Best", "O(n)"}, {"Worst", "O(n^2)"}: the value above its label
 void chips(std::initializer_list<std::pair<std::string_view, std::string>> items);
 // Big numbers with a label under each, two per row
 void stats(const std::vector<std::pair<std::string, std::string>>& items);

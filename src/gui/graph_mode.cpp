@@ -64,9 +64,10 @@ void GraphMode::loadSettings(const Settings& settings) {
 void GraphMode::forgetPointers() {
 	hoverNode_ = hoverEdge_ = -1;
 	dragNode_ = edgeFrom_ = -1;
+	rightPress_.cancel();
 	draft_.cancel();
 	dragged_ = false;
-	popupNode_ = popupEdge_ = -1; // an open popup closes instead of editing another node or edge
+	menuNode_ = menuEdge_ = -1; // an open menu closes instead of editing another node or edge
 	layoutFrom_.clear();
 }
 
@@ -221,11 +222,21 @@ void GraphMode::generate(bool newSeed) {
 
 bool GraphMode::keyPressed(const sf::Event::KeyPressed& key) {
 	using Key = sf::Keyboard::Key;
+	if (menu_.keyPressed(key)) {
+		return true; // the open menu's own keys
+	}
 	if (int action = ui::undoRedoKey(key)) {
 		undoEdit(action > 0);
 		return true;
 	}
 	bool busy = dragNode_ != -1 || edgeFrom_ != -1;
+	if (context_menu::opensMenu(key) && !busy) {
+		bool onSomething = hoverNode_ >= 0 || hoverEdge_ >= 0;
+		sf::Vector2f at =
+		    onSomething || lastArea_.contains(mouse_) ? mouse_ : graphArea(lastArea_).getCenter();
+		openMenu(at, hoverNode_, hoverEdge_, true);
+		return true;
+	}
 	if (key.code == Key::R && !busy) {
 		generate(true);
 		return true;

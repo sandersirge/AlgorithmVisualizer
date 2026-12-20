@@ -142,8 +142,14 @@ Items marked **done** below are released: phase 1 in v1.1.0, 2.1, 2.2, 2.4 and 2
   file dialogs (`gui/file_dialog`, own thread, no shell); shared playback icons, checkboxes and radio
   buttons (`gui/ui_controls`, `shared/media-icon.ts`); the explanation panel starts with Current step
   and Pseudocode, with Complexity folded; status "Ready" at step 0. Open: try the dialogs on macOS and
-  on Linux with a real zenity/kdialog; ideas left: right-click menu, focus mode, marks on the step
-  slider, algorithm search (Ctrl+K), first-run tour.
+  on Linux with a real zenity/kdialog; ideas left: marks on the step slider, first-run tour.
+- Right-click menu, focus mode and search (not a numbered item). Menu: items, order and enabled rules
+  are data (`gui/context_menu`, `shared/context-menu.ts`), compared by a hash over sample states in
+  both tests; every action uses the existing edit and undo code. Focus mode: rules in
+  `gui/panel_layout` and `shared/panel-layout.ts`, never saved. Search: pure logic in `gui/search` and
+  `shared/search.ts` with the same alias, action and query tables; entries come from the registries, so
+  a new algorithm is found without extra work. For 4.5: labels are in tables, but the palette's fixed
+  texts (placeholder, key hints, "Nothing found") and the focus button's tips are still in the UI code.
 - Exports: the web race and benchmark views got the Export section; `--record --motion K` draws each
   step's animation in K frames.
 - Also fixed on the way: grid drags could get stuck when the mouse was released over a panel;

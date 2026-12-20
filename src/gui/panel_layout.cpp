@@ -70,6 +70,15 @@ bool Tween::step(float dt) {
 	return moving();
 }
 
+float shown(const State& state, Side side, bool focus) {
+	return focus ? 0.f : state.shown(side);
+}
+
+void panelKey(State& state, bool& focus, Side side) {
+	state.open(side) = focus || !state.open(side);
+	focus = false;
+}
+
 namespace {
 
 constexpr std::string_view LEFT_WIDTH = "layout.left_width";

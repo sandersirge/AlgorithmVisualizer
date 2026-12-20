@@ -20,6 +20,7 @@ import {
   initialGraphState,
 } from '../core/graph-state';
 import { ALL_MAZES, Grid, MazeKind, generateMaze, mazeName } from '../core/grid';
+import { provideCommands } from '../shared/commands';
 import { gridInput, provideStatus, raceStatus, runStatus } from '../shared/status-bar';
 import { MazeInfo, MazeTracer, mazeInfo, mazeIsPerfect, mazeRun, prepareMaze } from '../core/mazes';
 import { GridGraph } from '../core/grid-graph';
@@ -41,6 +42,17 @@ import { groupColour } from '../graph/graph-renderer';
 import { Rng } from '../core/random';
 import { CellChange, CostChange, Heuristic, SearchProblem } from '../core/search-space';
 import { Scenario, scenarioCode } from '../core/scenario';
+import { ContextMenuPopup, OpenMenu } from '../shared/context-menu-popup';
+import {
+  LONG_PRESS,
+  MenuPress,
+  MenuState,
+  NO_STATE,
+  SLOP,
+  TOUCH_SLOP,
+  menuEnabled,
+  opensMenu,
+} from '../shared/context-menu';
 import { ExportPanel } from '../shared/export-panel';
 import { PlaybackBar } from '../shared/playback-bar';
 import { Caption, RunController, follow } from '../shared/run-controller';
@@ -83,6 +95,7 @@ const MAX_UNDO = 100;
     ExportPanel,
     ScenarioPanel,
     RaceBar,
+    ContextMenuPopup,
   ],
   templateUrl: './grid-page.html',
   host: { class: 'page-grid', '(window:keydown)': 'onKey($event)' },
@@ -148,6 +161,21 @@ export class GridPage implements OnInit, OnDestroy {
   private readonly renderer = new GridRenderer();
   protected readonly stage = viewChild<StageCanvas>('stage');
   private drag: Drag = 'none';
+  /** The pointer that paints or is down, -1 = none */
+  private pointer = -1;
+  /**
+   * The right button or a finger went down on a cell: a stroke (first) once it reaches another cell,
+   * else a click. So opening the menu edits nothing.
+   */
+  private readonly press = new MenuPress();
+  private first: { cell: number; drag: Drag; touch: boolean } | null = null;
+  private longPress: ReturnType<typeof setTimeout> | null = null;
+  /** Fingers on the drawing; after a second one, or a long press, nothing is painted until all are up */
+  private readonly touches = new Set<number>();
+  private touchesSpent = false;
+  /** The right-click menu and its cell */
+  protected readonly menu = signal<OpenMenu | null>(null);
+  private menuCell = -1;
   private lastCell = -1;
   private lastRestart = 0;
   private pendingRestart = false;
@@ -311,6 +339,21 @@ export class GridPage implements OnInit, OnDestroy {
     }
     // ?scenario=CODE: its grid (with the edits), search and step
     this.scenarioNotice.set(scenarioFromAddress('grid', this.loadScenario));
+    this.stopCommands = provideCommands({
+      tab: 'grid',
+      view: () => this.view(),
+      setView: (view) => this.setView(view === 'race' ? 'race' : 'animation'),
+      select: (id) => this.selectAlgorithm(id),
+      preset: (index) => {
+        this.maze.set(ALL_MAZES[index]);
+        this.generate(false);
+      },
+      canUndo: () => this.canUndo(),
+      canRedo: () => this.canRedo(),
+      undo: (redo) => this.undo(redo),
+      link: this.link,
+      escapeFirst: () => this.drag !== 'none',
+    });
   }
 
   // Settings (the same keys as the desktop app) and the address options ----------------------------
@@ -455,8 +498,13 @@ export class GridPage implements OnInit, OnDestroy {
     return this.editing() || this.pendingRestart ? { ...status, state: 'editing' } : status;
   });
 
+  /** What the search palette asks of this tab */
+  private stopCommands?: () => void;
+
   ngOnDestroy(): void {
+    this.cancelPress();
     this.stopStatus();
+    this.stopCommands?.();
     this.ctrl.stop();
     this.raceModel.ctrl.stop();
   }
@@ -467,6 +515,7 @@ export class GridPage implements OnInit, OnDestroy {
     this.ctrl.player.pause();
     this.ctrl.stop();
     this.raceModel.ctrl.stop();
+    this.menu.set(null);
     this.view.set(view);
     this.restartRun();
     if (view === 'race') this.raceModel.ctrl.start();
@@ -590,30 +639,87 @@ export class GridPage implements OnInit, OnDestroy {
 
   protected pointerDown(e: PointerEvent): void {
     const cell = this.cellUnder(e);
-    if (cell < 0 || this.drag !== 'none') return; // one thing at a time (a second finger)
+    const touch = e.pointerType === 'touch';
+    if (touch) {
+      this.touches.add(e.pointerId);
+      if (this.touches.size > 1 && this.drag === 'none') {
+        // A second finger: the first one neither paints nor opens the menu
+        this.cancelPress();
+        this.touchesSpent = true;
+      }
+      if (this.touchesSpent) return;
+    }
+    if (cell < 0 || this.pointer >= 0) return; // one thing at a time
     (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
     e.preventDefault();
-    if (cell === this.grid.start) this.drag = 'start';
-    else if (cell === this.grid.goal) this.drag = 'goal';
-    else if (e.button === 2) this.drag = 'erase';
-    else {
-      const tool = this.tool();
-      this.drag = tool === 'wall' ? 'paint' : tool;
+    let drag: Drag;
+    const tool = this.tool();
+    if (e.button === 2) drag = 'erase';
+    else if (cell === this.grid.start) drag = 'start';
+    else if (cell === this.grid.goal) drag = 'goal';
+    else drag = tool === 'wall' ? 'paint' : tool;
+    this.pointer = e.pointerId;
+    if (!touch && e.button !== 2) return this.startStroke(cell, drag);
+    this.press.down(e.clientX, e.clientY);
+    this.first = { cell, drag, touch };
+    if (touch) {
+      const [x, y] = [e.clientX, e.clientY];
+      this.longPress = setTimeout(() => {
+        this.cancelPress();
+        this.touchesSpent = true; // until the finger is up
+        this.openMenu(x, y, cell);
+      }, LONG_PRESS);
     }
+  }
+
+  private startStroke(cell: number, drag: Drag): void {
+    this.drag = drag;
     this.editing.set(true);
     this.remember();
     this.lastCell = -1;
     this.editTo(cell);
   }
 
+  /** Forgets the press that may become a stroke or a click */
+  private cancelPress(): void {
+    this.press.cancel();
+    this.first = null;
+    if (this.longPress) clearTimeout(this.longPress);
+    this.longPress = null;
+    if (this.drag === 'none') this.pointer = -1;
+  }
+
   protected pointerMove(e: PointerEvent): void {
     const cell = this.cellUnder(e);
     this.hoverCell = cell;
     this.hoverText.set(cell >= 0 ? this.describeCell(cell) : '');
-    if (this.drag !== 'none' && cell >= 0) this.editTo(cell);
+    if (e.pointerId !== this.pointer || cell < 0) return;
+    const first = this.first;
+    if (first) {
+      if (!this.press.far(e.clientX, e.clientY, first.touch ? TOUCH_SLOP : SLOP)) return;
+      if (cell === first.cell) return;
+      this.cancelPress();
+      this.pointer = e.pointerId;
+      this.startStroke(first.cell, first.drag);
+    }
+    if (this.drag !== 'none') this.editTo(cell);
   }
 
-  protected pointerUp(): void {
+  /** cancelled: the browser took the pointer */
+  protected pointerUp(e: PointerEvent, cancelled = false): void {
+    if (this.touches.delete(e.pointerId) && this.touchesSpent) {
+      this.touchesSpent = this.touches.size > 0;
+      return;
+    }
+    if (e.pointerId !== this.pointer) return;
+    const first = this.first;
+    if (first) {
+      this.cancelPress();
+      if (cancelled) return;
+      if (!first.touch) return this.openMenu(e.clientX, e.clientY, first.cell);
+      this.startStroke(first.cell, first.drag); // a tap
+    }
+    this.pointer = -1;
     if (this.drag === 'none') return;
     this.drag = 'none';
     this.editing.set(false);
@@ -623,6 +729,67 @@ export class GridPage implements OnInit, OnDestroy {
   protected pointerLeave(): void {
     this.hoverCell = -1;
     this.hoverText.set('');
+  }
+
+  // The menu --------------------------------------------------------------------------------------
+
+  /** Opens the menu of a cell at a point of the window */
+  private openMenu(x: number, y: number, cell: number, byKey = false): void {
+    this.menuCell = cell;
+    const name = `(${this.grid.xOf(cell)}, ${this.grid.yOf(cell)})`;
+    this.menu.set({ target: 'cell', name, state: this.menuState(), edgeWeight: 0, x, y, byKey });
+  }
+
+  /** Shift+F10: the cell under the mouse, else the start */
+  private openMenuByKey(): void {
+    const cell = this.hoverCell >= 0 ? this.hoverCell : this.grid.start;
+    const rect = this.stage()!.element.getBoundingClientRect();
+    const layout = gridLayout(rect.width, rect.height, this.grid);
+    const x = rect.left + layout.originX + (this.grid.xOf(cell) + 1) * layout.cell;
+    const y = rect.top + layout.originY + (this.grid.yOf(cell) + 1) * layout.cell;
+    this.openMenu(x, y, cell, true);
+  }
+
+  private menuState(): MenuState {
+    // The cell as drawn: an earlier step of a dynamic run, or of a maze being built, may differ from
+    // the edited grid
+    const shown = this.shownGrid();
+    const cell = this.menuCell;
+    const weights = Array.from({ length: this.grid.nodeCount() }, (_, i) => this.grid.weight(i));
+    return {
+      ...NO_STATE,
+      isStart: cell === shown.start,
+      isGoal: cell === shown.goal,
+      canUndo: this.canUndo(),
+      canRedo: this.canRedo(),
+      wall: shown.isWall(cell),
+      agent: this.agentOn(cell),
+      weight: shown.weight(cell),
+      anyWalls: weights.includes(Grid.WALL),
+      anyWeights: weights.some((w) => w > 1),
+    };
+  }
+
+  protected menuAction(id: string, value: number): void {
+    const state = this.menuState();
+    if (!menuEnabled(id, state)) return;
+    const cell = this.menuCell;
+    const grid = this.grid.clone();
+    if (id === 'cell_start') grid.setStart(cell);
+    else if (id === 'cell_goal') grid.setGoal(cell);
+    else if (id === 'wall') grid.setWeight(cell, state.wall ? 1 : Grid.WALL);
+    else if (id === 'cell_weight') {
+      if (value === state.weight) return;
+      grid.setWeight(cell, value);
+    } else return this.toolAction(id);
+    if (!grid.equals(this.grid)) this.remember();
+    this.grid = grid;
+    this.gridChanged();
+  }
+
+  /** D* Lite's agent or a wall follower's stands there at the step shown: no wall may go there */
+  private agentOn(cell: number): boolean {
+    return !!this.algorithm().walks && !this.building() && this.ctrl.player.state.group[cell] === 1;
   }
 
   private cellUnder(e: PointerEvent): number {
@@ -661,10 +828,7 @@ export class GridPage implements OnInit, OnDestroy {
     const g = this.grid;
     switch (this.drag) {
       case 'paint':
-        // Never wall in D* Lite's agent
-        if (this.algorithm().walks && !this.building() && this.ctrl.player.state.group[cell] === 1)
-          break;
-        g.setWeight(cell, Grid.WALL);
+        if (!this.agentOn(cell)) g.setWeight(cell, Grid.WALL);
         break;
       case 'erase':
         g.setWeight(cell, 1);
@@ -711,6 +875,11 @@ export class GridPage implements OnInit, OnDestroy {
     }
     if (this.ctrl.player.waitingAtGate() && e.key >= '1' && e.key <= '4') {
       this.ctrl.key(e);
+      return;
+    }
+    if (opensMenu(e) && target.tagName !== 'A') {
+      if (this.pointer < 0) this.openMenuByKey();
+      e.preventDefault();
       return;
     }
     const item = byKey(GRID_ITEMS, e.key);

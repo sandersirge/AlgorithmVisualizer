@@ -107,7 +107,7 @@ describe('toolbar', () => {
 
   it('has the same tables as the desktop app', () => {
     // gui_logic_test.cpp has the same hash: change both tables together
-    expect(listingHash()).toBe(0xa1d89da2);
+    expect(listingHash()).toBe(0xc8a10b02);
   });
 
   it('gives no key two meanings in a tab', () => {

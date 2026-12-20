@@ -241,12 +241,17 @@
       [caption]="caption()"
       (pointerdown)="pointerDown($event)"
       (pointermove)="pointerMove($event)"
-      (pointerup)="pointerUp()"
-      (pointercancel)="pointerUp()"
+      (pointerup)="pointerUp($event)"
+      (pointercancel)="pointerUp($event, true)"
       (pointerleave)="pointerLeave()"
       (contextmenu)="$event.preventDefault()"
     />
     <div class="status">{{ hoverText() }}</div>
+    <app-context-menu
+      [menu]="menu()"
+      (picked)="menuAction($event.id, $event.value)"
+      (closed)="menu.set(null)"
+    />
     <app-playback-bar [ctrl]="ctrl" [unit]="unit()" />
   }
 </main>

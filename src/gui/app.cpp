@@ -247,12 +247,20 @@ void App::animatePanels(float dt, bool instant) {
 		if (dragging_ == side && layout_.open(side)) {
 			continue; // the drag sets the width itself
 		}
+		float target = panel_layout::shown(layout_, side, focus_);
 		if (instant) {
-			shown.jump(layout_.shown(side));
+			shown.jump(target);
 		} else {
-			shown.retarget(layout_.shown(side));
+			shown.retarget(target);
 			shown.step(dt);
 		}
+	}
+	float bar = focus_ ? 0.f : 1.f;
+	if (instant) {
+		toolbarShown_.jump(bar);
+	} else {
+		toolbarShown_.retarget(bar);
+		toolbarShown_.step(dt);
 	}
 }
 
@@ -330,6 +338,15 @@ sf::FloatRect App::canvasArea() const {
 	         size.y - top - scale::px(theme::PLAYBACK_HEIGHT) - statusHeight() - m}};
 }
 
+namespace {
+
+// Any dialog, menu or open combo box
+bool popupOpen() {
+	return ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
+}
+
+} // namespace
+
 bool App::appKey(const sf::Event::KeyPressed& key) {
 	using Key = sf::Keyboard::Key;
 	if ((key.control || key.system) && key.code == Key::Q) {
@@ -363,13 +380,24 @@ bool App::appKey(const sf::Event::KeyPressed& key) {
 			return true;
 		}
 	}
-	// [ and ] (also with Ctrl, as in the tooltips): hide or show the left and right panel
+	// [ and ] (also with Ctrl, as in the tooltips): hide or show the left and right panel; in focus mode
+	// they leave it with that panel open
 	if (key.code == Key::LBracket) {
-		togglePanel(panel_layout::Side::Left);
+		panel_layout::panelKey(layout_, focus_, panel_layout::Side::Left);
 		return true;
 	}
 	if (key.code == Key::RBracket) {
-		togglePanel(panel_layout::Side::Right);
+		panel_layout::panelKey(layout_, focus_, panel_layout::Side::Right);
+		return true;
+	}
+	if (key.code == Key::Z && !key.control && !key.alt && !key.system) {
+		setFocus(!focus_);
+		return true;
+	}
+	if (key.code == Key::Escape &&
+	    panel_layout::escapeLeaves(focus_, popupOpen(),
+	                               mode().status().state == status_bar::State::Editing)) {
+		setFocus(false);
 		return true;
 	}
 	return false;
@@ -411,8 +439,12 @@ bool panelToggle(const char* id, float angle, bool open, bool left) {
 void App::leftPanel(float height) {
 	// While it opens or closes the panel keeps its open layout and slides: the part past the edge is
 	// off the window, so nothing wraps anew on each frame
-	bool open = layout_.leftOpen || leftShown_.moving();
-	float laidOut = open ? openWidth(panel_layout::Side::Left) : leftWidth();
+	if (leftShown_.value() <= 0.f) {
+		return; // focus mode
+	}
+	bool open = layout_.leftOpen || leftShown_.value() > panel_layout::COLLAPSED;
+	float strip = std::round(scale::px(panel_layout::COLLAPSED) * panelFit());
+	float laidOut = open ? openWidth(panel_layout::Side::Left) : std::max(leftWidth(), strip);
 	placeNextWindow(leftWidth() - laidOut, 0.f, laidOut, height);
 	// The collapsed strip is narrow: less padding so the tab names fit
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,
@@ -424,12 +456,17 @@ void App::leftPanel(float height) {
 	// The chevrons point left (hide) when open and right (show) when shut, turning as the panel moves
 	float turn = PI * openProgress(leftShown_, layout_.leftWidth);
 	if (!open) {
-		// A narrow strip: open the panel, switch tabs, exit
+		// A narrow strip: open the panel, search, switch tabs, exit
 		float width = ImGui::GetContentRegionAvail().x;
 		ImGui::SetCursorPosX(ImGui::GetCursorPosX() +
 		                     std::max(0.f, (width - std::round(scale::px(28.f))) / 2.f));
 		if (panelToggle("##left_toggle", turn, layout_.leftOpen, true)) {
 			togglePanel(panel_layout::Side::Left);
+		}
+		ImGui::SetCursorPosX(ImGui::GetCursorPosX() +
+		                     std::max(0.f, (width - std::round(scale::px(28.f))) / 2.f));
+		if (searchButton()) {
+			openSearch("");
 		}
 		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2{scale::px(4.f), scale::px(8.f)});
 		ImGui::Dummy(ImVec2{0.f, scale::px(10.f)});
@@ -469,12 +506,12 @@ void App::leftPanel(float height) {
 		return;
 	}
 
-	// Header: the name of the app, then Collapse all and the button that hides the panel
+	// Header: the name of the app, then Search, Collapse all and the button that hides the panel
 	{
 		float icon = std::round(scale::px(28.f));
 		float gap = ImGui::GetStyle().ItemSpacing.x;
 		ImVec2 row = ImGui::GetCursorScreenPos();
-		float buttons = row.x + ImGui::GetContentRegionAvail().x - 2.f * icon - gap;
+		float buttons = row.x + ImGui::GetContentRegionAvail().x - 3.f * icon - 2.f * gap;
 		if (fonts.heading) {
 			ImGui::PushFont(fonts.heading);
 		}
@@ -487,6 +524,10 @@ void App::leftPanel(float height) {
 			ImGui::PopFont();
 		}
 		ImGui::SetCursorScreenPos({buttons, row.y});
+		if (searchButton()) {
+			openSearch("");
+		}
+		ImGui::SameLine();
 		ui::foldAllButton(panel_layout::Side::Left);
 		ImGui::SameLine();
 		if (panelToggle("##left_toggle", turn, layout_.leftOpen, true)) {
@@ -533,8 +574,13 @@ void App::leftPanel(float height) {
 
 void App::rightPanel(float x, float height) {
 	// As the left panel: the open layout slides while the panel opens or closes
-	bool open = layout_.rightOpen || rightShown_.moving();
-	placeNextWindow(x, 0.f, open ? openWidth(panel_layout::Side::Right) : rightWidth(), height);
+	if (rightShown_.value() <= 0.f) {
+		return; // focus mode
+	}
+	bool open = layout_.rightOpen || rightShown_.value() > panel_layout::COLLAPSED;
+	float strip = std::round(scale::px(panel_layout::COLLAPSED) * panelFit());
+	placeNextWindow(x, 0.f, open ? openWidth(panel_layout::Side::Right) : std::max(rightWidth(), strip),
+	                height);
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,
 	                    open ? ImGui::GetStyle().WindowPadding : ImVec2{scale::px(7.f), scale::px(14.f)});
 	ImGui::Begin("Info", nullptr, PANEL_FLAGS | ImGuiWindowFlags_NoScrollbar);
@@ -592,11 +638,14 @@ void App::layoutPanels() {
 	ImGui::End();
 	toolBar();
 	// The edges last, so they are in front of the panels
-	panelEdge(panel_layout::Side::Left, height);
-	panelEdge(panel_layout::Side::Right, height);
+	if (!focus_) {
+		panelEdge(panel_layout::Side::Left, height);
+		panelEdge(panel_layout::Side::Right, height);
+	}
 	statusBar();
 	aboutDialog();
 	shortcutList();
+	searchPalette();
 }
 
 namespace {
@@ -637,6 +686,7 @@ void App::applySettings(const Settings& settings) {
 	}
 	layout_ = panel_layout::load(settings);
 	ui::sectionStore().load(settings);
+	recent_ = search::loadRecent(settings);
 	statusBarOn_ = settings.getBool("app.status_bar", true);
 	panelsSettled_ = false; // the first frame shows the saved widths without motion
 	for (auto& m : modes_) {
@@ -657,6 +707,7 @@ void App::quit() {
 		settings.setInt("app.tab", active_);
 		panel_layout::save(layout_, settings);
 		ui::sectionStore().save(settings);
+		search::saveRecent(recent_, settings);
 		settings.setBool("app.status_bar", statusBarOn_);
 		settings.setDouble("app.ui_scale", scaleSetting_);
 		theme::saveSettings(settings);
@@ -807,6 +858,7 @@ int App::run(const std::optional<Screenshot>& screenshot, const std::filesystem:
 		if (!screenshot->view.empty() && !mode().selectView(screenshot->view)) {
 			return 2;
 		}
+		std::optional<std::string> searchQuery;
 		for (const auto& [name, value] : screenshot->options) {
 			// The look (theme, palette, patterns, text size) and the panels (layout.*) are the app's;
 			// other options the tab's
@@ -817,10 +869,16 @@ int App::run(const std::optional<Screenshot>& screenshot, const std::filesystem:
 			               ? (value == "on" || value == "off") && ((statusBarOn_ = value == "on"), true)
 			           : name == "help"
 			               ? (value == "on" || value == "off") && ((openShortcuts_ = value == "on"), true)
-			               : mode().setOption(name, value);
+			           : name == "focus"
+			               ? (value == "on" || value == "off") && ((focus_ = value == "on"), true)
+			           : name == "search" ? (searchQuery = value, true)
+			                              : mode().setOption(name, value);
 			if (!set) {
 				return 2;
 			}
+		}
+		if (searchQuery) {
+			openSearch(*searchQuery);
 		}
 		if (scenario.empty() || screenshot->step > 0) {
 			mode().seek(screenshot->step);
@@ -854,7 +912,7 @@ int App::run(const std::optional<Screenshot>& screenshot, const std::filesystem:
 			}
 		}
 		// Nobody points at a screenshot; and a bare X server (Xvfb) may have no cursors to set
-		ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
+		ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange | ImGuiConfigFlags_NoMouse;
 		scaleSetting_ = screenshot->scale; // reproducible pictures: 1 unless asked for
 		applyScale(screenshot->scale);
 		window_.setSize(scaledSize(DESIGN_SIZE, scale::factor()));
@@ -872,6 +930,13 @@ int App::run(const std::optional<Screenshot>& screenshot, const std::filesystem:
 	float tabFade = 1.f;
 	auto press = [this](const sf::Event::KeyPressed& key) {
 		const ImGuiIO& io = ImGui::GetIO();
+		// Ctrl+K also while typing in a field; not over another dialog or menu
+		if (key.code == sf::Keyboard::Key::K && (key.control || key.system) && !key.alt && !key.shift) {
+			if (!popupOpen()) {
+				openSearch("");
+			}
+			return;
+		}
 		if (!io.WantCaptureKeyboard && !appKey(key) && !io.NavVisible) {
 			mode().keyPressed(key);
 		}
@@ -890,7 +955,9 @@ int App::run(const std::optional<Screenshot>& screenshot, const std::filesystem:
 			// Keyboard navigation of the panels starts with Tab. Until then (and after a mouse click hides
 			// the focus frame again) the keys ImGui would navigate with stay the tab's shortcuts only.
 			const auto* key = event->getIf<sf::Event::KeyPressed>();
-			bool withheld = key && !io.NavVisible && !io.WantCaptureKeyboard && navigationKey(key->code);
+			// The search palette takes every key while it is open.
+			bool withheld =
+			    key && !searchOpen_ && !io.NavVisible && !io.WantCaptureKeyboard && navigationKey(key->code);
 			if (!withheld) {
 				ImGui::SFML::ProcessEvent(window_, *event);
 			}
@@ -898,6 +965,8 @@ int App::run(const std::optional<Screenshot>& screenshot, const std::filesystem:
 				quit();
 			} else if (const auto* resized = event->getIf<sf::Event::Resized>()) {
 				window_.setView(sf::View(sf::FloatRect({0.f, 0.f}, sf::Vector2f(resized->size))));
+			} else if (searchOpen_ && (key || event->is<sf::Event::TextEntered>())) {
+				held.reset();
 			} else if (key) {
 				release();
 				if (key->shift && !key->control && !key->alt && !key->system) {

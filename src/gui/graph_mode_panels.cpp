@@ -615,6 +615,19 @@ bool GraphMode::setOption(std::string_view name, std::string_view value) {
 	if (name == "tool") {
 		return toolbar::graphToolFromId(value, tool_);
 	}
+	// menu=B, menu=B-C or menu=empty: the open menu of a node, an edge or empty space
+	if (name == "menu") {
+		std::size_t dash = value.find('-');
+		int from = Graph::nodeIndex(value.substr(0, dash));
+		int to = dash == std::string_view::npos ? -1 : Graph::nodeIndex(value.substr(dash + 1));
+		bool exists = dash == std::string_view::npos ? from >= 0 && from < graph_.nodeCount()
+		                                             : from >= 0 && to >= 0 && graph_.findEdge(from, to) >= 0;
+		if (value != "empty" && !exists) {
+			return false;
+		}
+		menuOption_ = value;
+		return true;
+	}
 	// zoom=2: zoom around the middle of the view
 	if (name == "zoom") {
 		std::string text(value);

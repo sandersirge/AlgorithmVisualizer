@@ -29,6 +29,8 @@ public:
 	bool keyPressed(const sf::Event::KeyPressed& key) override;
 	bool selectAlgorithm(std::string_view id) override;
 	bool selectView(std::string_view view) override;
+	std::string_view view() const override;
+	void switchView(std::string_view view) override;
 	// sound=on|off besides PlayerMode's options
 	bool setOption(std::string_view name, std::string_view value) override;
 	void seek(std::size_t step) override;

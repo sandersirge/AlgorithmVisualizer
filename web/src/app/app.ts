@@ -1,14 +1,22 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   ElementRef,
+  Injector,
+  afterNextRender,
   computed,
   effect,
+  inject,
   signal,
   viewChild,
 } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { pageCommands, searchOpen, typeAhead } from './shared/commands';
+import { SEARCH_ICON, focusMode, setFocusMode } from './shared/focus';
+import { escapeLeaves } from './shared/panel-layout';
 import { Panels, changePanels, panelState } from './shared/panels';
+import { SearchPalette } from './shared/search-palette';
 import { Settings } from './shared/settings';
 import { ShortcutList } from './shared/shortcut-list';
 import { StatusFooter, statusBarSetting } from './shared/status-footer';
@@ -23,13 +31,29 @@ import {
   startTheme,
   themeVersion,
 } from './shared/theme';
+import { ToolIcon } from './shared/tool-bar';
+
+/** A dialog or an open menu */
+function popupOpen(): boolean {
+  return document.querySelector('dialog[open], [role=menu]') !== null;
+}
 
 @Component({
   selector: 'app-root',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, Panels, StatusFooter, ShortcutList],
+  imports: [
+    RouterOutlet,
+    RouterLink,
+    RouterLinkActive,
+    Panels,
+    StatusFooter,
+    ShortcutList,
+    SearchPalette,
+    ToolIcon,
+  ],
   host: {
-    '(document:keydown.escape)': 'closeView(true)',
+    '[class.focus-mode]': 'focus()',
+    '(document:keydown.escape)': 'escape($event)',
     '(document:pointerdown)': 'outside($event)',
   },
   template: `
@@ -43,6 +67,17 @@ import {
           >Data structures</a
         >
       </nav>
+      <button
+        class="search"
+        type="button"
+        title="Search algorithms and actions  (Ctrl+K)"
+        aria-label="Search"
+        aria-haspopup="dialog"
+        aria-keyshortcuts="Control+K"
+        (click)="openSearch($event)"
+      >
+        <app-tool-icon [icon]="searchIcon" /><span>Search</span><kbd>Ctrl+K</kbd>
+      </button>
       <details class="view" #viewMenu>
         <summary>View</summary>
         <div class="popup" role="group" aria-label="View settings">
@@ -124,6 +159,10 @@ import {
       <app-status-bar />
     }
     <app-shortcut-list />
+    <!-- Loaded on its own: it knows every algorithm, the pages load only theirs -->
+    @defer (when searchOpen(); prefetch on idle) {
+      <app-search-palette (viewSettings)="showView()" />
+    }
   `,
   styles: `
     :host {
@@ -184,9 +223,39 @@ import {
     nav a:focus-visible {
       outline-offset: -2px;
     }
-    .view {
+    .search {
+      flex: none;
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-2);
       margin-left: auto;
+      color: var(--muted);
+      border-color: var(--border);
+    }
+    .search:hover {
+      color: var(--text);
+    }
+    .search kbd {
+      margin-left: var(--space-3);
+      font: inherit;
+      font-size: var(--font-caption);
+    }
+    .view {
       position: relative;
+    }
+    /* Focus mode: the header slides shut, and is then out of the keyboard's way too */
+    header {
+      transition: height var(--motion-base) var(--ease-out);
+    }
+    :host(.focus-mode) header {
+      height: 0;
+      padding-block: 0;
+      border: none;
+      overflow: clip;
+      visibility: hidden;
+      transition:
+        height var(--motion-base) var(--ease-out),
+        visibility 0s linear var(--motion-base);
     }
     .view summary {
       cursor: pointer;
@@ -279,7 +348,7 @@ import {
       header {
         flex-wrap: wrap;
         height: auto;
-        gap: 0 var(--space-3);
+        gap: 0 var(--space-2);
         padding: var(--space-2) var(--space-3) 0;
       }
       nav {
@@ -293,6 +362,15 @@ import {
       .view {
         position: static;
       }
+      .search {
+        min-width: var(--control-height);
+        padding: 0;
+        justify-content: center;
+      }
+      .search span,
+      .search kbd {
+        display: none;
+      }
       .popup {
         top: calc(44px * var(--text-scale, 1));
         left: var(--space-3);
@@ -300,8 +378,8 @@ import {
         width: auto;
       }
     }
-    /* The narrowest phones: room for the name, View and Source in one row */
-    @media (max-width: 360px) {
+    /* The narrowest phones: room for the name, Search, View and Source in one row */
+    @media (max-width: 370px) {
       .logo {
         display: none;
       }
@@ -329,6 +407,65 @@ export class App {
     startTheme();
     // Reduce motion (View) also ends the fades of buttons, tabs and pages (styles.scss)
     effect(() => setReducedMotion(this.panels().reducedMotion));
+
+    // Ctrl+K (Cmd+K) also while typing in a field, and never the browser's own search. Before the
+    // palette's handler, which then takes every key.
+    const key = (e: KeyboardEvent): void => {
+      const command = e.ctrlKey || e.metaKey;
+      const search = command && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k';
+      // Asked for and not there yet: what is typed is for its field
+      const early = searchOpen() && !popupOpen();
+      if (!search && !early) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (!search) {
+        if (e.key === 'Escape') searchOpen.set(false);
+        else if (e.key.length === 1 && !command) typeAhead(e.key);
+        return;
+      }
+      if (searchOpen()) searchOpen.set(false);
+      else if (!popupOpen()) {
+        this.closeView(false);
+        searchOpen.set(true);
+      }
+    };
+    window.addEventListener('keydown', key, { capture: true });
+    inject(DestroyRef).onDestroy(() =>
+      window.removeEventListener('keydown', key, { capture: true }),
+    );
+  }
+
+  private readonly injector = inject(Injector);
+  protected readonly focus = focusMode;
+  protected readonly searchOpen = searchOpen;
+  protected readonly searchIcon = SEARCH_ICON;
+
+  protected openSearch(e: MouseEvent): void {
+    // After a mouse click the focus goes back to the page, so Space still plays
+    if (e.detail > 0) (e.currentTarget as HTMLElement).blur();
+    searchOpen.set(true);
+  }
+
+  /** View settings in the search palette: the menu of the header, which focus mode hides */
+  protected showView(): void {
+    setFocusMode(false);
+    const menu = this.viewMenu().nativeElement;
+    menu.open = true;
+    // Once the header is there again and the menu has begun to unfold: before that it takes no focus
+    const focus = () => menu.querySelector<HTMLElement>('input:checked')?.focus();
+    afterNextRender(() => requestAnimationFrame(() => requestAnimationFrame(focus)), {
+      injector: this.injector,
+    });
+  }
+
+  /** Escape closes the View popup, then (nothing else being open or half done) leaves focus mode */
+  protected escape(e: Event): void {
+    if (this.viewMenu().nativeElement.open) return this.closeView(true);
+    if (e.defaultPrevented) return;
+    if (escapeLeaves(focusMode(), popupOpen(), pageCommands()?.escapeFirst?.() ?? false)) {
+      setFocusMode(false);
+      e.stopPropagation(); // the page keeps its tool
+    }
   }
 
   protected readonly panels = panelState;

@@ -80,6 +80,18 @@ struct State {
 	bool operator==(const State&) const = default;
 };
 
+// Focus mode: the drawing, its caption and the playback bar fill the window. Both panels are gone (not
+// even their strips), but the state above stays as it is, so leaving shows them as they were; focus mode
+// itself is not kept between runs.
+float shown(const State& state, Side side, bool focus);
+// The [ and ] keys: hide or show the panel. In focus mode they leave it with that panel open (the other
+// as it was), since asking for a panel is asking for the panels back.
+void panelKey(State& state, bool& focus, Side side);
+// Whether Escape leaves focus mode: open dialogs and menus and a half-made edit have their turn first
+inline bool escapeLeaves(bool focus, bool popupOpen, bool editing) {
+	return focus && !popupOpen && !editing;
+}
+
 // Settings layout.left_width, layout.right_width, layout.left_open, layout.right_open and
 // app.reduced_motion (missing or bad values: the defaults; app.left_panel / app.right_panel of older
 // versions are read when layout.*_open is missing)

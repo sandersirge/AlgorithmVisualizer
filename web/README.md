@@ -47,7 +47,8 @@ The address takes the desktop command line options: `#/sorting?algorithm=quick&v
 key (`?grid.columns=60`) and `no-settings`.
 
 The page options also take `?section.grid.maze=closed` (fold a side-panel card),
-`?layout.right_width=520` and `?app.status_bar=off`.
+`?layout.right_width=520`, `?app.status_bar=off`, `?focus=on` (focus mode) and `?search=TEXT` (the open
+search).
 
 Every page has a Scenario section: *Save scenario* downloads the input as JSON, *Copy code* copies
 the short code, and *Open file…*, the code or link field and *Paste JSON* load one (desktop files and

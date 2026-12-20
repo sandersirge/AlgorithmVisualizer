@@ -14,6 +14,7 @@ import { ALL_DISTRIBUTIONS, Distribution, Rng, distributionName, makeData } from
 import { SortState, SortTracer, initialSortState, sortStateOps } from '../core/sort-state';
 import { SORT_ALGORITHMS, SortAlgorithm, findSort } from '../core/sorts';
 import { Scenario, scenarioCode } from '../core/scenario';
+import { provideCommands } from '../shared/commands';
 import { ExportPanel } from '../shared/export-panel';
 import { PlaybackBar } from '../shared/playback-bar';
 import { Caption, RunController, follow } from '../shared/run-controller';
@@ -231,6 +232,13 @@ export class SortingPage implements OnInit, OnDestroy {
     }
     // ?scenario=CODE: its numbers, algorithm and step (the animation view)
     this.scenarioNotice.set(scenarioFromAddress('sorting', this.loadScenario));
+    this.stopCommands = provideCommands({
+      tab: 'sort',
+      view: () => this.view(),
+      setView: (view) => this.setView(view),
+      select: (id) => this.selectAlgorithm(id),
+      link: this.link,
+    });
   }
 
   // Settings (the same keys as the desktop app) and the address options ----------------------------
@@ -355,8 +363,12 @@ export class SortingPage implements OnInit, OnDestroy {
     return '';
   };
 
+  /** What the search palette asks of this tab */
+  private stopCommands?: () => void;
+
   ngOnDestroy(): void {
     this.stopStatus();
+    this.stopCommands?.();
     this.stopSound();
     this.sound.close();
     this.ctrl.stop();

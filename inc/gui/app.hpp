@@ -4,11 +4,13 @@
 #include "gui/file_dialog.hpp"
 #include "gui/mode.hpp"
 #include "gui/panel_layout.hpp"
+#include "gui/search.hpp"
 
 #include <SFML/Graphics/RenderWindow.hpp>
 #include <SFML/Graphics/Texture.hpp>
 #include <SFML/System/Clock.hpp>
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -87,11 +89,22 @@ private:
 	float statusHeight() const;
 	void statusBar();
 	void watchNotices();
-	// The toolbar above the drawing area (app_toolbar.cpp): its height (0 in tabs without edit tools,
-	// where only the "?" button floats over the drawing), drawing it, and the list of shortcuts
+	// The toolbar above the drawing area (app_toolbar.cpp): its height (0 in tabs without edit tools and
+	// in focus mode, where only the focus and "?" buttons float over the drawing), drawing it, and the list
+	// of shortcuts
 	float toolbarHeight() const;
 	void toolBar();
 	void shortcutList();
+	// Focus mode: the panels and the toolbar slide out of the window (gui/panel_layout.hpp)
+	bool focusButton(bool raised);
+	void setFocus(bool on);
+	// The search palette (app_search.cpp; what it finds: gui/search.hpp): opening it with a query, its
+	// button in the panel header, drawing it, and doing what was chosen
+	void openSearch(std::string_view query);
+	bool searchButton();
+	void searchPalette();
+	void choose(const search::Entry& entry);
+	void doAction(std::string_view id);
 	// Keys the app handles itself (quit, panels, about). Returns true when used.
 	bool appKey(const sf::Event::KeyPressed& key);
 	Mode& mode() { return *modes_[static_cast<size_t>(active_)]; }
@@ -130,6 +143,9 @@ private:
 	panel_layout::Tween leftShown_{panel_layout::LEFT.initial};
 	panel_layout::Tween rightShown_{panel_layout::RIGHT.initial};
 	bool panelsSettled_ = false;
+	// Focus mode (not kept between runs), and how much of the toolbar shows: 1 = all, 0 = slid out
+	bool focus_ = false;
+	panel_layout::Tween toolbarShown_{1.f};
 	// An edge drag: which panel, where the mouse and the shown and open widths were when it started
 	std::optional<panel_layout::Side> dragging_;
 	float dragMouse_ = 0.f;
@@ -138,6 +154,16 @@ private:
 	bool imguiReady_ = false;
 	bool openAbout_ = false;
 	bool openShortcuts_ = false;
+	// The search palette: shown (it takes every key then), its text, the entries it was opened with, the
+	// results of the text and the selected one, and the recently chosen algorithms
+	bool searchOpen_ = false;
+	bool searchOpening_ = false;
+	std::array<char, 128> searchText_{};
+	std::vector<search::Entry> searchEntries_;
+	std::vector<search::Result> searchResults_;
+	int searchSelected_ = 0;
+	bool searchScroll_ = false; // bring the selected result into view
+	std::vector<std::string> recent_;
 	float scaleSetting_ = 0.f;           // interface scale chosen by the user; 0 = automatic
 	std::filesystem::path settingsFile_; // empty: settings are not kept (screenshots)
 

@@ -10,6 +10,7 @@ import {
 } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { RouterLink, RouterLinkActive } from '@angular/router';
+import { focusMode, setFocusMode } from './focus';
 import { Chevron } from './icons';
 import {
   COLLAPSED,
@@ -20,6 +21,7 @@ import {
   fit,
   isOpen,
   loadPanels,
+  panelKey,
   savePanels,
   shownWidth,
   widthOf,
@@ -53,7 +55,8 @@ const KEY_STEP = 16;
  * edges. It writes the widths as custom properties on the page element: --left-col / --right-col
  * (the grid columns, which ease with a CSS transition) and --left-open / --right-open (the panels'
  * own width, so their content slides instead of wrapping anew while they move). Keys: Ctrl+[ and
- * Ctrl+] (also [ and ]). The same behaviour as the desktop app (gui/panel_layout.hpp, App).
+ * Ctrl+] (also [ and ]), and Z for focus mode (focus.ts), in which the panels leave nothing behind.
+ * The same behaviour as the desktop app (gui/panel_layout.hpp, App).
  */
 @Component({
   selector: 'app-panels',
@@ -62,6 +65,7 @@ const KEY_STEP = 16;
   host: {
     '[class.left-closed]': '!view().leftOpen',
     '[class.right-closed]': '!view().rightOpen',
+    '[class.focus]': 'focus()',
     '[class.dragging]': 'dragging() !== null',
     '(window:keydown)': 'onKey($event)',
   },
@@ -301,6 +305,21 @@ const KEY_STEP = 16;
     :host(.dragging) .edge {
       transition: none;
     }
+    /* Focus mode: the bars slide shut with their panels, and nothing stays, also not for the keyboard */
+    :host(.focus) .bar {
+      padding-inline: 0;
+      border-width: 0;
+      visibility: hidden;
+      transition:
+        width var(--motion),
+        visibility 0s linear var(--motion-base);
+    }
+    :host(.focus) .strip.left,
+    :host(.focus) .strip.right,
+    :host(.focus) .edge {
+      visibility: hidden;
+      transition: none;
+    }
     @media (max-width: 1100px) {
       :host {
         display: none;
@@ -317,6 +336,7 @@ export class Panels {
     { route: '/structures', short: 'Data', name: 'Data structures' },
   ];
   protected readonly view = state.asReadonly();
+  protected readonly focus = focusMode;
   /** The panel whose edge is being dragged */
   protected readonly dragging = signal<Side | null>(null);
   private readonly pageWidth = signal(typeof window === 'undefined' ? 1500 : window.innerWidth);
@@ -327,7 +347,8 @@ export class Panels {
   /** Both shown widths times this keep the drawing area its share */
   private readonly fitFactor = computed(() => {
     const s = state();
-    return fit(shownWidth(s, 'left'), shownWidth(s, 'right'), this.pageWidth());
+    const focus = focusMode();
+    return fit(shownWidth(s, 'left', focus), shownWidth(s, 'right', focus), this.pageWidth());
   });
 
   constructor() {
@@ -335,14 +356,15 @@ export class Panels {
     effect(() => {
       const s = state();
       const f = this.fitFactor();
+      const focus = focusMode();
       const target = page ?? this.host;
       const px = (n: number) => `${Math.round(n * f)}px`;
-      target.style.setProperty('--left-col', px(shownWidth(s, 'left')));
-      target.style.setProperty('--right-col', px(shownWidth(s, 'right')));
+      target.style.setProperty('--left-col', px(shownWidth(s, 'left', focus)));
+      target.style.setProperty('--right-col', px(shownWidth(s, 'right', focus)));
       target.style.setProperty('--left-open', px(s.leftWidth));
       target.style.setProperty('--right-open', px(s.rightWidth));
-      target.classList.toggle('left-closed', !s.leftOpen);
-      target.classList.toggle('right-closed', !s.rightOpen);
+      target.classList.toggle('left-closed', !s.leftOpen || focus);
+      target.classList.toggle('right-closed', !s.rightOpen || focus);
       // No easing while an open panel follows the mouse (a snap shut still eases)
       const side = this.dragging();
       target.classList.toggle('panels-dragging', side !== null && isOpen(s, side));
@@ -445,13 +467,21 @@ export class Panels {
     const tag = target?.tagName;
     if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || target?.isContentEditable)
       return;
+    if ((e.key === 'z' || e.key === 'Z') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      setFocusMode(!focusMode());
+      e.preventDefault();
+      return;
+    }
     if (matchMedia(STACKED).matches) return;
     // The [ and ] keys, also where a layout types other letters there (with Ctrl)
     const ctrl = (e.ctrlKey || e.metaKey) && !e.altKey;
     const left = e.key === '[' || (ctrl && e.code === 'BracketLeft');
     const right = e.key === ']' || (ctrl && e.code === 'BracketRight');
     if (!left && !right) return;
-    this.toggle(left ? 'left' : 'right');
+    // In focus mode they leave it with that panel open
+    const next = panelKey(state(), focusMode(), left ? 'left' : 'right');
+    setFocusMode(next.focus);
+    changePanels(next.state);
     e.preventDefault();
   }
 }

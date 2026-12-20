@@ -20,6 +20,7 @@
 #include <format>
 #include <numbers>
 #include <tuple>
+#include <utility>
 
 namespace {
 
@@ -420,6 +421,12 @@ bool GridMode::setOption(std::string_view name, std::string_view value) {
 		toolbarAction(value);
 		return toolId(tool_) == value;
 	}
+	if (name == "menu") {
+		int x = 0;
+		int y = 0;
+		menuOption_ = value;
+		return std::sscanf(menuOption_.c_str(), "%d,%d", &x, &y) == 2 && grid_.inside(x, y);
+	}
 	if (name != "edit") {
 		return PlayerMode::setOption(name, value);
 	}
@@ -513,8 +520,7 @@ void GridMode::editCell(int cell, Drag drag) {
 		grid_.setWeight(cell, 1);
 		break;
 	case Drag::Paint:
-		if (tool_ == Tool::Wall && algorithm().walks && !building_ && !player_.state().group.empty() &&
-		    player_.state().group[static_cast<size_t>(cell)] == 1) {
+		if (tool_ == Tool::Wall && agentOn(cell)) {
 			return; // never wall in the agent
 		}
 		grid_.setWeight(cell, tool_ == Tool::Wall ? Grid::WALL : tool_ == Tool::Weight ? brushWeight_ : 1);
@@ -524,6 +530,12 @@ void GridMode::editCell(int cell, Drag drag) {
 	}
 	lastEditedCell_ = cell;
 	runOutdated_ = true; // update() restarts the run, at most every RESTART_INTERVAL while dragging
+}
+
+bool GridMode::agentOn(int cell) const {
+	const std::vector<int>& group = player_.state().group;
+	return algorithm().walks && !building_ && static_cast<size_t>(cell) < group.size() &&
+	       group[static_cast<size_t>(cell)] == 1;
 }
 
 void GridMode::editLine(int from, int to, Drag drag) {
@@ -574,18 +586,27 @@ void GridMode::undoEdit(bool redo) {
 	}
 }
 
+void GridMode::rightPress(sf::Vector2f point, int cell) {
+	rightPress_.down(point.x, point.y);
+	rightCell_ = cell;
+}
+
 void GridMode::mouseEvent(const sf::Event& event, sf::Vector2f mouse, sf::FloatRect area) {
+	mouse_ = mouse;
+	lastArea_ = area;
 	if (view_ == View::Race) {
 		return; // walls are painted in the Animation view
 	}
 	if (const auto* pressed = event.getIf<sf::Event::MouseButtonPressed>()) {
 		auto cell = cellAt(mouse, area);
-		if (!cell || drag_ != Drag::None) {
+		if (!cell || drag_ != Drag::None || rightPress_.active()) {
 			return;
 		}
 		if (pressed->button == sf::Mouse::Button::Right) {
-			drag_ = Drag::Erase;
-		} else if (pressed->button == sf::Mouse::Button::Left) {
+			rightPress(mouse, *cell);
+			return;
+		}
+		if (pressed->button == sf::Mouse::Button::Left) {
 			if (*cell == grid_.start() || tool_ == Tool::Start) {
 				drag_ = Drag::Start;
 			} else if (*cell == grid_.goal() || tool_ == Tool::Goal) {
@@ -595,6 +616,14 @@ void GridMode::mouseEvent(const sf::Event& event, sf::Vector2f mouse, sf::FloatR
 			}
 		}
 		editCell(*cell, drag_);
+	} else if (event.is<sf::Event::MouseMoved>() && rightPress_.active()) {
+		auto cell = cellAt(mouse, area);
+		if (cell && *cell != rightCell_ && rightPress_.far(mouse.x, mouse.y, scale::px(context_menu::SLOP))) {
+			rightPress_.cancel();
+			drag_ = Drag::Erase;
+			editCell(rightCell_, drag_);
+			editLine(rightCell_, *cell, drag_);
+		}
 	} else if (event.is<sf::Event::MouseMoved>() && drag_ != Drag::None) {
 		auto cell = cellAt(mouse, area);
 		if (cell && *cell != lastEditedCell_) {
@@ -606,8 +635,114 @@ void GridMode::mouseEvent(const sf::Event& event, sf::Vector2f mouse, sf::FloatR
 			}
 		}
 	} else if (event.is<sf::Event::MouseButtonReleased>() || event.is<sf::Event::FocusLost>()) {
+		const auto* released = event.getIf<sf::Event::MouseButtonReleased>();
+		if (released && released->button == sf::Mouse::Button::Right && rightPress_.up()) {
+			openMenu(mouse, rightCell_);
+		}
+		rightPress_.cancel();
 		drag_ = Drag::None;
 		lastEditedCell_ = -1;
+	}
+}
+
+void GridMode::openMenu(sf::Vector2f point, int cell, bool byKey) {
+	menuCell_ = cell;
+	menu_.open(context_menu::Target::Cell, point, byKey);
+}
+
+context_menu::State GridMode::menuState() const {
+	context_menu::State state;
+	state.canUndo = toolbarLook("undo").enabled;
+	state.canRedo = toolbarLook("redo").enabled;
+	for (int cell = 0; cell < grid_.nodeCount(); cell++) {
+		state.anyWalls = state.anyWalls || grid_.isWall(cell);
+		state.anyWeights = state.anyWeights || grid_.weight(cell) > 1;
+	}
+	// The cell as drawn: an earlier step of a dynamic run, or of a maze being built, may differ from the
+	// edited grid
+	const Grid shown = shownGrid();
+	if (menuCell_ >= 0 && menuCell_ < shown.nodeCount()) {
+		state.isStart = menuCell_ == shown.start();
+		state.isGoal = menuCell_ == shown.goal();
+		state.wall = shown.isWall(menuCell_);
+		state.weight = shown.weight(menuCell_);
+		state.agent = agentOn(menuCell_);
+	}
+	return state;
+}
+
+void GridMode::menuAction(std::string_view id, int value) {
+	const context_menu::State state = menuState();
+	if (!context_menu::enabled(id, state)) {
+		return;
+	}
+	if (id == "undo" || id == "redo" || id == "clear_walls" || id == "clear_weights") {
+		toolbarAction(id);
+		return;
+	}
+	if (menuCell_ < 0 || menuCell_ >= grid_.nodeCount()) {
+		return;
+	}
+	if (id == "cell_start") {
+		editCell(menuCell_, Drag::Start);
+	} else if (id == "cell_goal") {
+		editCell(menuCell_, Drag::Goal);
+	} else if (id == "wall") {
+		grid_.setWeight(menuCell_, state.wall ? 1 : Grid::WALL);
+		runOutdated_ = true;
+	} else if (id == "cell_weight" && value != state.weight) {
+		grid_.setWeight(menuCell_, std::max(value, 1));
+		runOutdated_ = true;
+	}
+	lastEditedCell_ = -1;
+}
+
+void GridMode::drawMenu(sf::FloatRect area) {
+	auto centreOf = [&](int cell) {
+		Layout layout = layoutFor(grid_, area);
+		return layout.origin + sf::Vector2f{static_cast<float>(grid_.xOf(cell)) + 0.5f,
+		                                    static_cast<float>(grid_.yOf(cell)) + 0.5f} *
+		                           layout.cell;
+	};
+	if (!menuOption_.empty()) {
+		int x = 0;
+		int y = 0;
+		if (std::sscanf(std::exchange(menuOption_, {}).c_str(), "%d,%d", &x, &y) == 2 && grid_.inside(x, y)) {
+			openMenu(centreOf(grid_.index(x, y)), grid_.index(x, y));
+		}
+	}
+	std::string name;
+	if (menu_.target() != context_menu::Target::None) {
+		if (menuCell_ >= 0 && menuCell_ < grid_.nodeCount()) {
+			name = std::format("({}, {})", grid_.xOf(menuCell_), grid_.yOf(menuCell_));
+		} else {
+			menu_.close(); // the grid became smaller
+		}
+	}
+	bool open = menu_.target() != context_menu::Target::None;
+	if (auto pick = menu_.draw(open ? menuState() : context_menu::State{}, name)) {
+		menuAction(pick->id, pick->value);
+	}
+	// A right press beside the open menu closed it; it also begins the next click or stroke
+	auto at = menu_.takePressBeside();
+	auto cell = at ? cellAt(*at, area) : std::nullopt;
+	if (cell) {
+		if (sf::Mouse::isButtonPressed(sf::Mouse::Button::Right)) {
+			rightPress(*at, *cell);
+		} else {
+			openMenu(*at, *cell);
+		}
+	}
+}
+
+void GridMode::switchView(std::string_view to) {
+	if (to == view()) {
+		return;
+	}
+	view_ = to == "race" ? View::Race : View::Animation;
+	if (view_ == View::Race) {
+		player_.pause();
+		restartRace();
 	}
 }
 
@@ -617,12 +752,8 @@ void GridMode::controls() {
 	    ui::segmented("show", {"Animation", "Race"}, view_ == View::Race ? 1 : 0,
 	                  {"Watch one search step by step, and paint walls and weights",
 	                   "2 to 4 searches on the same grid side by side, one cell operation per tick"});
-	if (picked == 0 && view_ != View::Animation) {
-		view_ = View::Animation;
-	} else if (picked == 1 && view_ != View::Race) {
-		view_ = View::Race;
-		player_.pause();
-		restartRace();
+	if (picked >= 0) {
+		switchView(picked == 1 ? "race" : "animation");
 	}
 
 	if (view_ == View::Race) {
@@ -1202,6 +1333,9 @@ void GridMode::update(double seconds) {
 }
 
 bool GridMode::keyPressed(const sf::Event::KeyPressed& key) {
+	if (menu_.keyPressed(key)) {
+		return true; // the open menu's own keys
+	}
 	if (int action = ui::undoRedoKey(key)) {
 		undoEdit(action > 0);
 		return true;
@@ -1219,6 +1353,16 @@ bool GridMode::keyPressed(const sf::Event::KeyPressed& key) {
 	}
 	if (view_ == View::Race) {
 		return race_.keyPressed(key);
+	}
+	if (context_menu::opensMenu(key) && drag_ == Drag::None) {
+		// The cell under the mouse, else the start
+		auto cell = cellAt(mouse_, lastArea_);
+		Layout layout = layoutFor(grid_, lastArea_);
+		int start = grid_.start();
+		sf::Vector2f corner{static_cast<float>(grid_.xOf(start) + 1),
+		                    static_cast<float>(grid_.yOf(start) + 1)};
+		openMenu(cell ? mouse_ : layout.origin + corner * layout.cell, cell.value_or(start), true);
+		return true;
 	}
 	if (const toolbar::Item* item = ui::toolbarKey(toolbarItems(), key)) {
 		if (drag_ == Drag::None) { // a stroke ends with the tool it began with
@@ -1281,10 +1425,13 @@ void GridMode::toolbarAction(std::string_view id) {
 }
 
 void GridMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
+	lastArea_ = area;
 	if (view_ == View::Race) {
+		menu_.hide();
 		race_.draw(target, area);
 		return;
 	}
+	drawMenu(area);
 	// Walls, weights, start and goal as the run sees them at this step (or as edited), the rest from the run
 	const Grid shown = shownGrid();
 	const Grid& grid = shown;

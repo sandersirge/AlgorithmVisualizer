@@ -455,9 +455,15 @@ summary {
     text-align: center;
   }
 
-  // Where the "?" button is in the corner (tabs without a toolbar) the caption leaves it free
-  &:has(> app-help-button) .caption {
-    max-width: calc(100% - 88px);
+  // Where the focus and "?" buttons are in the corner (tabs without a toolbar, focus mode) the caption
+  // leaves them free; on a phone it starts at the left edge instead of losing as much there
+  &:has(app-help-button) .caption {
+    max-width: calc(100% - 152px);
+
+    @media (max-width: 720px) {
+      margin-inline: var(--space-3) auto;
+      max-width: calc(100% - 112px);
+    }
   }
 
   // The graph's canvas shares its box with the card of the selected node or edge
@@ -682,6 +688,20 @@ summary {
   .stage {
     height: 75vh;
     order: -1;
+  }
+
+  // Focus mode: the drawing and the playback bar fill the screen, the rest is not there to scroll to
+  .focus-mode .page-grid {
+    height: 100%;
+  }
+
+  .focus-mode .stage {
+    height: 100%;
+  }
+
+  .focus-mode .controls,
+  .focus-mode .info {
+    display: none;
   }
 }
 

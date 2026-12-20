@@ -264,6 +264,25 @@ bool SortMode::applyCustomInput() {
 	return true;
 }
 
+std::string_view SortMode::view() const {
+	return view_ == View::Race ? "race" : view_ == View::Benchmark ? "benchmark" : "animation";
+}
+
+void SortMode::switchView(std::string_view to) {
+	if (to == view()) {
+		return;
+	}
+	if (to == "animation") {
+		view_ = View::Animation;
+	} else {
+		view_ = to == "race" ? View::Race : View::Benchmark;
+		player_.pause();
+		if (view_ == View::Race) {
+			restartRace();
+		}
+	}
+}
+
 void SortMode::controls() {
 	// Animation | Race | Benchmark, as the web app's switch at the top of the controls
 	int shown = view_ == View::Race ? 1 : view_ == View::Benchmark ? 2 : 0;
@@ -271,15 +290,8 @@ void SortMode::controls() {
 	                           {"Watch one algorithm sort, step by step",
 	                            "2 to 4 algorithms sort the same input side by side, one operation per tick",
 	                            "Count the work of several algorithms for n = 8 .. 2048 and plot it"});
-	if (picked == 0 && view_ != View::Animation) {
-		view_ = View::Animation;
-	} else if (picked == 1 && view_ != View::Race) {
-		view_ = View::Race;
-		player_.pause();
-		restartRace();
-	} else if (picked == 2 && view_ != View::Benchmark) {
-		view_ = View::Benchmark;
-		player_.pause();
+	if (picked >= 0) {
+		switchView(picked == 1 ? "race" : picked == 2 ? "benchmark" : "animation");
 	}
 
 	if (view_ == View::Race) {

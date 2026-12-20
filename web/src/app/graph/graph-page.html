@@ -212,13 +212,15 @@
         </div>
         @if (sel.kind === 'node') {
           <div class="segmented">
-            <button (click)="setStart()">Start here</button>
-            <button (click)="setGoal()">Goal here</button>
+            <button (click)="setStart()">{{ labelOf('node', 'start') }}</button>
+            <button (click)="setGoal()">{{ labelOf('node', 'goal') }}</button>
           </div>
-          <button class="wide danger" (click)="deleteSelected()">Delete node (Del)</button>
+          <button class="wide danger" (click)="deleteSelected()">
+            {{ labelOf('node', 'delete_node') }} (Del)
+          </button>
         } @else {
           <label class="field">
-            <span>Weight</span>
+            <span>{{ labelOf('edge', 'weight') }}</span>
             <input
               type="number"
               min="-99"
@@ -236,6 +238,11 @@
         }
       </div>
     }
+    <app-context-menu
+      [menu]="menu()"
+      (picked)="menuAction($event.id, $event.value)"
+      (closed)="menu.set(null)"
+    />
   </div>
   <app-playback-bar [ctrl]="ctrl" [unit]="unit()" />
 </main>

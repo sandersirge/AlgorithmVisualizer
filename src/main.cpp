@@ -73,6 +73,10 @@ Screenshots (the window opens, renders a few frames, saves the picture and close
   --option section.<tab>.<id>=open|closed  fold a side-panel card (tabs sort, grid, graph, structures;
                           ids are the card titles in snake_case, e.g. section.grid.maze)
   --option status_bar=off hide the status bar at the bottom
+  --option menu=B         the open right-click menu: graph tab a node, menu=B-C an edge, menu=empty;
+                          grid tab a cell, menu=X,Y
+  --option focus=on       focus mode: the drawing fills the window, without panels and toolbar
+  --option search=TEXT    the open search palette with this text (empty: the recent algorithms and the tab's)
   --step N                jump to playback step N
   --scale F               interface scale, e.g. 1.5 (default 1)
 

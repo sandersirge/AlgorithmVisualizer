@@ -10,10 +10,13 @@ import {
   clampWidth,
   drag,
   easeOut,
+  escapeLeaves,
   fit,
   loadPanels,
+  panelKey,
   room,
   savePanels,
+  shownWidth,
 } from './panel-layout';
 import { Settings } from './settings';
 
@@ -144,5 +147,40 @@ describe('panel layout', () => {
       Settings.parse('{"layout.left_open": "off", "layout.right_open": "0"}', false),
     );
     expect([switches.leftOpen, switches.rightOpen]).toEqual([false, false]);
+  });
+});
+
+// Mirrors testFocus in tests/gui_logic_test.cpp
+describe('focus mode', () => {
+  const before: PanelState = {
+    leftWidth: 400,
+    rightWidth: 500,
+    leftOpen: true,
+    rightOpen: false,
+    reducedMotion: false,
+  };
+
+  it('hides both panels and their strips, and the saved layout stays', () => {
+    expect([shownWidth(before, 'left', true), shownWidth(before, 'right', true)]).toEqual([0, 0]);
+    expect([shownWidth(before, 'left'), shownWidth(before, 'right')]).toEqual([400, COLLAPSED]);
+    const saved = Settings.parse(null, false);
+    savePanels(before, saved);
+    expect(loadPanels(saved)).toEqual(before);
+    expect(saved.get('layout.left_open')).toBe('true');
+  });
+
+  it('ends with [ or ], which show that panel', () => {
+    const right = panelKey(before, true, 'right');
+    expect(right).toEqual({ state: { ...before, rightOpen: true }, focus: false });
+    const left = panelKey(right.state, true, 'left');
+    expect(left).toEqual(right); // never hides one
+    expect(panelKey(left.state, false, 'left').state.leftOpen).toBe(false);
+  });
+
+  it('ends with Escape after popups and edits had their turn', () => {
+    expect(escapeLeaves(true, false, false)).toBe(true);
+    expect(escapeLeaves(true, true, false)).toBe(false);
+    expect(escapeLeaves(true, false, true)).toBe(false);
+    expect(escapeLeaves(false, false, false)).toBe(false);
   });
 });

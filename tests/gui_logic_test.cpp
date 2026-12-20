@@ -3,13 +3,17 @@
 // checked by gui_smoke.py, which takes screenshots.)
 #include "check.hpp"
 #include "core/graph_algorithms.hpp"
+#include "core/mazes.hpp"
 #include "core/paths.hpp"
 #include "core/scenario.hpp"
 #include "core/settings.hpp"
 #include "core/sorts.hpp"
+#include "core/structures.hpp"
+#include "gui/context_menu.hpp"
 #include "gui/graph_mode.hpp"
 #include "gui/grid_mode.hpp"
 #include "gui/panel_layout.hpp"
+#include "gui/search.hpp"
 #include "gui/sections.hpp"
 #include "gui/sort_mode.hpp"
 #include "gui/sound.hpp"
@@ -747,6 +751,189 @@ void testPanelLayout() {
 	      "bad layout options are refused, others told apart");
 }
 
+// Focus mode: both panels gone, the kept layout untouched, and what [, ] and Escape do in it
+void testFocus() {
+	using namespace panel_layout;
+	const State before{400.f, 500.f, true, false, false};
+	State state = before;
+	bool focus = true;
+	check(shown(state, Side::Left, focus) == 0.f && shown(state, Side::Right, focus) == 0.f,
+	      "focus mode: no panels and no strips");
+	check(shown(state, Side::Left, false) == 400.f && shown(state, Side::Right, false) == COLLAPSED,
+	      "leaving focus mode: the panels as they were");
+	Settings saved;
+	save(state, saved);
+	check(state == before && load(saved) == before && saved.get("layout.left_open") == "true",
+	      "focus mode is not in the saved layout");
+
+	panelKey(state, focus, Side::Right);
+	check(!focus && state.leftOpen && state.rightOpen, "] in focus mode: leaves it with the panel open");
+	focus = true;
+	panelKey(state, focus, Side::Left);
+	check(!focus && state.leftOpen && state.rightOpen, "[ in focus mode never hides a panel");
+	panelKey(state, focus, Side::Left);
+	check(!focus && !state.leftOpen && state.rightOpen, "outside focus mode [ hides the panel");
+
+	check(escapeLeaves(true, false, false) && !escapeLeaves(true, true, false) &&
+	          !escapeLeaves(true, false, true) && !escapeLeaves(false, false, false),
+	      "Escape leaves focus mode after popups and edits had their turn");
+}
+
+// The search palette: what is found for a query, the order, the highlighted letters, the recent list and
+// the actions. search.spec.ts (web) has the same table.
+void testSearch() {
+	using namespace search;
+	auto ids = [](std::string_view query, std::string_view tab, std::size_t count) {
+		std::vector<Entry> all = entries({.tab = tab});
+		std::string out;
+		for (const Result& r : find(all, query, {}, tab)) {
+			if (count-- == 0) {
+				break;
+			}
+			out += (out.empty() ? "" : " ") + all[r.entry].id;
+		}
+		return out;
+	};
+	struct Case {
+		std::string_view tab, query, first;
+	};
+	constexpr Case CASES[] = {
+	    {"sort", "a*", "grid/astar graph/astar grid/weighted_astar"},
+	    {"graph", "a*", "graph/astar grid/astar graph/weighted_astar"},
+	    {"sort", "astar", "grid/astar graph/astar"},
+	    {"sort", "dstar", "grid/dstar_lite graph/dstar_lite"},
+	    {"sort", "D star LITE", "grid/dstar_lite graph/dstar_lite"},
+	    {"sort", "theta star", "grid/theta_star"},
+	    {"sort", "boruvka", "graph/boruvka grid/grid_boruvka"},
+	    {"graph", "Borůvka", "graph/boruvka grid/grid_boruvka"},
+	    {"grid", "prim", "grid/grid_prim graph/prim maze/1"},
+	    {"sort", "quick 3", "sort/quick3"},
+	    {"sort", "3 QUICK", "sort/quick3"},
+	    {"grid", "quicksort", "sort/quick sort/quick3 sort/dual_pivot_quick sort/pdq"},
+	    {"sort", "sort merge", "sort/merge sort/inplace_merge"},
+	    {"sort", "sel", "sort/selection"},
+	    {"sort", "bidir dij", "grid/bidijkstra graph/bidijkstra"},
+	    {"graph", "dijkstra", "graph/dijkstra grid/dijkstra graph/bidijkstra"},
+	    {"sort", "bfs", "grid/bfs graph/bfs grid/bidirectional_bfs"},
+	    {"graph", "mst", "graph/prim graph/kruskal graph/boruvka grid/grid_prim"},
+	    {"sort", "shortest path", "grid/bfs grid/dfs"},
+	    {"graph", "shortest path", "graph/bfs graph/dfs"},
+	    {"sort", "max flow", "graph/edmonds_karp graph/dinic"},
+	    {"sort", "salesman", "graph/tsp_nearest graph/tsp_2opt"},
+	    {"sort", "priority queue", "structures/binary_heap"},
+	    {"structures", "heap", "structures/binary_heap sort/heap"},
+	    {"sort", "grid a*", "grid/astar grid/weighted_astar"},
+	    {"sort", "qsrt", "sort/quick sort/quick3"},
+	    {"sort", "eller", "maze/11"},
+	    {"sort", "bipartite", "preset/7 graph/bipartite"},
+	    {"sort", "race", "action/view_race"},
+	    {"sort", "light", "action/theme_light"},
+	    {"sort", "fullscreen", "action/focus_on"},
+	    {"sort", "go to", "action/tab_grid action/tab_graph action/tab_structures"},
+	    {"sort", "xyzzy", ""},
+	};
+	for (const Case& c : CASES) {
+		std::string got = ids(c.query, c.tab, 1 + static_cast<std::size_t>(std::ranges::count(c.first, ' ')));
+		check(got == c.first, std::format("search \"{}\" in {}: {}", c.query, c.tab, got));
+	}
+	check(listingHash() == 0x3226B01DU, std::format("the tables are the web app's: {:x}", listingHash()));
+
+	// Every registered algorithm once per tab, the mazes and the presets
+	const std::vector<Entry> all = entries({});
+	auto count = [&](Kind kind) {
+		return static_cast<std::size_t>(std::ranges::count(all, kind, &Entry::kind));
+	};
+	std::vector<std::string> names;
+	names.reserve(all.size());
+	for (const Entry& e : all) {
+		names.push_back(e.id);
+		// Every algorithm is the first result for its whole name in its tab
+		check(e.kind != Kind::Algorithm || ids(e.name, e.tab, 1) == e.id, std::format("found: {}", e.id));
+	}
+	std::ranges::sort(names);
+	check(std::ranges::adjacent_find(names) == names.end(), "entries have different ids");
+	auto inGraph =
+	    static_cast<std::size_t>(std::ranges::count(pathAlgorithms(), false, &PathAlgorithm::gridOnly));
+	check(count(Kind::Algorithm) == sortAlgorithms().size() + gridAlgorithms().size() + inGraph +
+	                                    graphAlgorithms().size() + dataStructures().size() &&
+	          count(Kind::Maze) == std::size(ALL_MAZES) && count(Kind::Preset) == std::size(ALL_PRESETS),
+	      "every registered algorithm is an entry");
+
+	// The matched letters (offsets in bytes)
+	auto marks = [&](std::string_view query, std::string_view id) {
+		for (const Result& r : find(all, query, {}, "sort")) {
+			if (all[r.entry].id == id) {
+				return std::pair{r.name, r.detail};
+			}
+		}
+		return std::pair<std::vector<Mark>, std::vector<Mark>>{};
+	};
+	using Marks = std::vector<Mark>;
+	check(marks("quick 3", "sort/quick3").first == Marks{{0, 1}, {6, 5}} &&
+	          marks("quicksort", "sort/quick").first == Marks{{0, 5}, {6, 4}} &&
+	          marks("dstar", "grid/dstar_lite").first == Marks{{0, 2}} &&
+	          marks("flow", "graph/edmonds_karp").first == Marks{{18, 4}} && // an alias too
+	          marks("path", "graph/dijkstra").second == Marks{{18, 4}} &&
+	          marks("qsrt", "sort/quick").first == Marks{{0, 1}, {6, 1}, {8, 2}} &&
+	          marks("bubble exch", "sort/bubble") == std::pair{Marks{{0, 6}}, Marks{{11, 4}}},
+	      "the matched letters are marked");
+	check(fold("  Bor\u016Fvka\u2013\u017D\u00C1K  D* (Lite)_2") == "boruvka zak d* lite 2" &&
+	          fold("\u00D7\u00F7 \u2026").empty(),
+	      "case, accents and punctuation are folded");
+
+	// An empty query: the recent algorithms that exist, then the current tab's
+	const std::vector<std::string> chosen{"grid/astar", "sort/quick", "grid/gone"};
+	std::vector<Result> list = find(all, "  ", chosen, "sort");
+	check(list.size() == 1 + sortAlgorithms().size() && all[list[0].entry].id == "grid/astar" &&
+	          all[list[1].entry].id == "sort/quick" && all[list[2].entry].id == "sort/bubble" &&
+	          list[0].heading == "Recent" && list[1].heading.empty() && list[2].heading == "Sorting" &&
+	          list[3].heading.empty(),
+	      "an empty query lists the recent algorithms, then the tab's");
+	std::vector<std::string> recent;
+	for (const char* id : {"a/1", "a/2", "a/3", "a/4", "a/5", "a/6", "a/3"}) {
+		remember(recent, id);
+	}
+	Settings settings;
+	saveRecent(recent, settings);
+	check(settings.get("search.recent") == "a/3,a/6,a/5,a/4,a/2" && loadRecent(settings) == recent,
+	      "five are remembered, newest first");
+	settings.set("search.recent", ",x/1,,x/1,x/2,x/3,x/4,x/5,x/6");
+	check(loadRecent(settings) == std::vector<std::string>{"x/1", "x/2", "x/3", "x/4", "x/5"},
+	      "a bad recent list is cleaned up");
+
+	// The actions that apply
+	auto actions = [](const Context& context) {
+		std::string out;
+		for (const Entry& e : entries(context)) {
+			if (e.kind == Kind::Action) {
+				out += (out.empty() ? "" : " ") + std::string(e.key_id());
+			}
+		}
+		return out;
+	};
+	check(actions({}) == "tab_grid tab_graph tab_structures play restart end random view_race view_benchmark "
+	                     "theme_light palette_safe motion_off focus_on fold unfold help about",
+	      std::format("the actions at the start: {}", actions({})));
+	std::string graph = actions({.tab = "graph",
+	                             .dark = false,
+	                             .standardPalette = false,
+	                             .reducedMotion = true,
+	                             .focus = true,
+	                             .canUndo = true,
+	                             .canRedo = true,
+	                             .app = toolbar::App::Web});
+	check(graph == "tab_sort tab_grid tab_structures play restart end random undo redo theme_dark "
+	               "palette_standard motion_on focus_off link help about",
+	      std::format("the actions in focus mode: {}", graph));
+	check(actions({.view = "benchmark"}).contains("play view_animation view_race theme") &&
+	          actions({.tab = "grid", .view = "race"}).contains("random view_animation theme"),
+	      "the actions of the benchmark and race views");
+
+	check(move(0, -1, 5) == 4 && move(4, 1, 5) == 0 && move(1, 8, 5) == 4 && move(3, -8, 5) == 0 &&
+	          move(0, 1, 0) == 0,
+	      "one line wraps around, a page stops at the ends");
+}
+
 // The design tokens (theme::tokens) have the values of the web app's (TOKENS in shared/theme.ts and the
 // custom properties of styles.scss, checked by theme.spec.ts against the same list), the ease-out curve
 // is the CSS cubic-bezier, and the button colours derived from the theme keep their text readable
@@ -1100,7 +1287,7 @@ void testToolbar() {
 	}
 
 	// Every tab's shortcuts: no key twice (the quiz takes 1 to 4 while it waits, before the tab)
-	check(listingHash() == 0xA1D89DA2U, "the tables are the web app's (toolbar.spec.ts has the same hash)");
+	check(listingHash() == 0xC8A10B02U, "the tables are the web app's (toolbar.spec.ts has the same hash)");
 	for (std::string_view tab : {"sort", "grid", "graph", "structures"}) {
 		for (App app : {App::Desktop, App::Web}) {
 			std::vector<std::string> keys;
@@ -1275,6 +1462,212 @@ void testTools() {
 	      "no edit tools in the sorting and data structures tabs");
 }
 
+// The right-click menus: the same checks as web/src/app/shared/context-menu.spec.ts
+void testContextMenuTable() {
+	using namespace context_menu;
+	check(listingHash() == 0x4E8C3B04U,
+	      std::format("context menu: the table and rules are the web app's ({:#x})", listingHash()));
+	auto labels = [](Target target, const State& state) {
+		std::string all;
+		for (const Item& item : items(target)) {
+			all += std::format("{}{}{}", all.empty() ? "" : ", ", enabled(item.id, state) ? "" : "-",
+			                   label(item, state));
+		}
+		return all;
+	};
+	State node{.isStart = true, .nodes = 3};
+	check(labels(Target::Node, node) == "-Set as start, Set as goal, Add edge from here, Delete node",
+	      "context menu: the start node");
+	check(labels(Target::Edge, {}) == "Weight, -Reverse direction, Delete edge",
+	      "context menu: an undirected edge");
+	check(labels(Target::Empty, {.canUndo = true, .inside = true}) ==
+	          "Add node here, Undo, -Redo, -Arrange nodes, -Fit view",
+	      "context menu: an empty graph");
+	check(labels(Target::Cell, {.wall = true, .anyWalls = true}) ==
+	          "Set start here, Set goal here, Remove wall, Set weight, Clear walls, -Clear weights, -Undo, "
+	          "-Redo",
+	      "context menu: a wall");
+	check(labels(Target::Cell, {.agent = true, .weight = 1}) ==
+	          "Set start here, Set goal here, -Make wall, Set weight, -Clear walls, -Clear weights, -Undo, "
+	          "-Redo",
+	      "context menu: the agent's cell");
+	check(byKey(Target::Edge, "Delete")->id == "delete_edge" && !byKey(Target::Cell, "Delete") &&
+	          !byKey(Target::Node, ""),
+	      "context menu: found by the shortcut");
+
+	// A press that did not move is a click
+	Press press;
+	check(!press.up(), "press: nothing is down");
+	press.down(10.f, 10.f);
+	check(press.active() && !press.far(12.f, 12.f) && press.far(14.f, 10.f), "press: 4 px away is a drag");
+	check(press.up() && !press.active() && !press.up(), "press: a click once");
+	press.down(10.f, 10.f);
+	press.cancel();
+	check(!press.up(), "press: a drag is no click");
+}
+
+// The menus of the two tabs with real mouse and key events, without a window
+void testContextMenus() {
+	using context_menu::Target;
+	using Button = sf::Mouse::Button;
+	const sf::FloatRect area{{0.f, 0.f}, {1000.f, 700.f}};
+	auto move = [&](Mode& mode, sf::Vector2f at) {
+		mode.mouseEvent(sf::Event::MouseMoved{sf::Vector2i(at)}, at, area);
+	};
+	auto down = [&](Mode& mode, sf::Vector2f at, Button button = Button::Right) {
+		move(mode, at);
+		mode.mouseEvent(sf::Event::MouseButtonPressed{button, sf::Vector2i(at)}, at, area);
+	};
+	auto up = [&](Mode& mode, sf::Vector2f at, Button button = Button::Right) {
+		move(mode, at);
+		mode.mouseEvent(sf::Event::MouseButtonReleased{button, sf::Vector2i(at)}, at, area);
+	};
+	const sf::Vector2f a{300.f, 300.f};
+	const sf::Vector2f b{600.f, 300.f};
+	const sf::Vector2f between{450.f, 300.f};
+	const sf::Vector2f empty{450.f, 500.f};
+	std::vector<std::string> notes;
+
+	// The graph: each test has its own tab, whose menu was never open
+	auto twoNodes = [&](GraphMode& mode) {
+		Graph graph;
+		graph.setDirected(true);
+		(void)mode.loadScenario(Scenario{"bfs", 0, GraphInput{graph}}, notes);
+		for (sf::Vector2f at : {a, b}) {
+			down(mode, at, Button::Left);
+			up(mode, at, Button::Left);
+		}
+		(void)mode.loadScenario(*mode.scenario(), notes); // records the undo step, as a frame does
+	};
+	auto graphOf = [](const GraphMode& mode) { return std::get<GraphInput>(mode.scenario()->input).graph; };
+	{
+		GraphMode mode;
+		twoNodes(mode);
+		down(mode, a);
+		move(mode, between);
+		up(mode, b);
+		check(graphOf(mode).edgeCount() == 1 && mode.menuTarget() == Target::None,
+		      "menu: a right-drag still adds an edge, without a menu");
+		down(mode, a);
+		move(mode, between);
+		up(mode, a);
+		check(graphOf(mode).edgeCount() == 1 && mode.menuTarget() == Target::None,
+		      "menu: dragged away and back opens none");
+		down(mode, between);
+		check(mode.menuTarget() == Target::None, "menu: nothing opens while the button is down");
+		up(mode, between);
+		check(mode.menuTarget() == Target::Edge, "menu: a right click on an edge");
+		mode.menuAction("weight", 2000);
+		check(graphOf(mode).edges()[0].weight == 999, "menu: the weight, within its limits");
+		mode.menuAction("reverse");
+		check(graphOf(mode).edgeCount() == 1 && graphOf(mode).edges()[0].from == 1, "menu: reversed");
+	}
+	{
+		GraphMode mode;
+		twoNodes(mode);
+		Graph before = graphOf(mode);
+		down(mode, b);
+		up(mode, b + sf::Vector2f{2.f, 1.f});
+		check(mode.menuTarget() == Target::Node && graphOf(mode) == before, "menu: a right click on a node");
+		mode.menuAction("goal");
+		check(graphOf(mode).goal() == 1 && mode.menuState().isGoal, "menu: Set as goal");
+		mode.menuAction("edge");
+		check(mode.toolbarLook("edge").active && mode.status().state == status_bar::State::Editing,
+		      "menu: Add edge from here waits for the other node");
+		down(mode, a, Button::Left);
+		up(mode, a, Button::Left);
+		check(graphOf(mode).edgeCount() == 1 && graphOf(mode).edges()[0].from == 1,
+		      "menu: the next click ends the edge");
+		mode.menuAction("delete_node");
+		check(graphOf(mode).nodeCount() == 1, "menu: Delete node");
+	}
+	{
+		GraphMode mode;
+		twoNodes(mode);
+		down(mode, empty);
+		up(mode, empty);
+		check(mode.menuTarget() == Target::Empty && mode.menuState().inside && !mode.menuState().canRedo,
+		      "menu: a right click on empty space");
+		mode.menuAction("add_node");
+		check(graphOf(mode).nodeCount() == 3, "menu: Add node here");
+		mode.menuAction("undo");
+		check(graphOf(mode).nodeCount() == 2, "menu: Undo");
+		mode.menuAction("redo");
+		check(graphOf(mode).nodeCount() == 3 && !mode.menuState().canRedo, "menu: Redo");
+	}
+
+	// The grid: the press edits nothing until it reaches another cell
+	auto cells = [](const GridMode& mode) { return std::get<GridInput>(mode.scenario()->input).grid; };
+	auto tab = [&](GridMode& mode, std::string_view id) {
+		Grid grid(11, 7);
+		grid.setWeight(0, 5);
+		grid.setWeight(1, Grid::WALL);
+		(void)mode.loadScenario(Scenario{std::string(id), 0, GridInput{grid, Heuristic::Default, 20}}, notes);
+		return grid;
+	};
+	// The corner cell of the 11x7 grid and its right neighbour
+	const sf::Vector2f first{60.f, 110.f};
+	const sf::Vector2f second{140.f, 110.f};
+	{
+		GridMode mode;
+		Grid before = tab(mode, "bfs");
+		down(mode, first);
+		move(mode, first + sf::Vector2f{6.f, 0.f});
+		check(cells(mode) == before && mode.status().state != status_bar::State::Editing,
+		      "menu: a right press erases nothing yet");
+		up(mode, first + sf::Vector2f{6.f, 0.f});
+		check(cells(mode) == before && mode.menuTarget() == Target::Cell, "menu: a right click on a cell");
+		check(mode.menuState().weight == 5 && mode.menuState().anyWalls, "menu: the cell's state");
+		mode.menuAction("wall");
+		check(cells(mode).isWall(0) && mode.menuState().wall, "menu: Make wall");
+		mode.menuAction("wall");
+		check(cells(mode).weight(0) == 1, "menu: Remove wall");
+		mode.menuAction("cell_weight", 7);
+		check(cells(mode).weight(0) == 7, "menu: Set weight");
+		mode.menuAction("cell_start");
+		check(cells(mode).start() == 0 && mode.menuState().isStart, "menu: Set start here");
+		mode.menuAction("wall");
+		check(cells(mode).weight(0) == 7, "menu: the start does not become a wall");
+		mode.menuAction("clear_walls");
+		mode.menuAction("clear_weights");
+		check(cells(mode).uniform() && !cells(mode).isWall(1), "menu: Clear walls and weights");
+	}
+	{
+		GridMode mode;
+		Grid before = tab(mode, "bfs");
+		down(mode, first);
+		move(mode, second);
+		check(cells(mode).weight(0) == 1 && cells(mode).weight(1) == 1,
+		      "menu: a right-drag erases, from the cell it began on");
+		up(mode, second);
+		check(mode.menuTarget() == Target::None, "menu: and opens none");
+		mode.toolbarAction("undo");
+		check(cells(mode) == before, "menu: the stroke is one undo step");
+		down(mode, first);
+		mode.mouseEvent(sf::Event::FocusLost{}, {}, area);
+		up(mode, first);
+		check(mode.menuTarget() == Target::None, "menu: a lost focus ends the press");
+	}
+	{
+		// D* Lite runs on when its grid is edited
+		GridMode mode;
+		(void)tab(mode, "dstar_lite");
+		mode.seek(40);
+		down(mode, first);
+		up(mode, first);
+		mode.menuAction("wall");
+		check(cells(mode).isWall(0), "menu: a wall while D* Lite runs");
+	}
+	{
+		GridMode mode;
+		(void)tab(mode, "bfs");
+		(void)static_cast<Mode&>(mode).selectView("race");
+		down(mode, first);
+		up(mode, first);
+		check(mode.menuTarget() == Target::None, "menu: none in the race");
+	}
+}
+
 } // namespace
 
 int main() {
@@ -1289,10 +1682,14 @@ int main() {
 	testScenarios();
 	testTheme();
 	testPanelLayout();
+	testFocus();
+	testSearch();
 	testTokens();
 	testStatusBar();
 	testSections();
 	testToolbar();
 	testTools();
+	testContextMenuTable();
+	testContextMenus();
 	return test::report("gui_logic_test");
 }

@@ -128,6 +128,10 @@ dragging from node to node or by clicking one and then the other, so it also wor
 web two fingers zoom and move the view. The *Select* tool does everything with the mouse: click adds
 a node, dragging moves one, right-drag adds an edge, and a click on a node or edge opens its options.
 
+A **right-click** on a node, an edge, empty space or a grid cell opens a menu of what you can do there:
+set the start or goal, add or delete, change a weight, undo. Shift+F10 or the Menu key opens it from
+the keyboard, and a long press on a touch screen (web). Right-drag still adds an edge or erases cells.
+
 Build your own graph or start from a preset: random nearest-neighbour graph,
 mesh, DAG, negative weights (no negative cycle), a negative cycle, two components, a flow network,
 a bipartite graph, a graph with an Euler circuit, a large random graph (60+ nodes) and a grid mesh.
@@ -269,6 +273,8 @@ npx ng test --watch=false
 | Shift+Left / Shift+Right | a whole step back / forward: a pass, merge, partition, node expansion, ... |
 | Home / End | restart / jump to the end |
 | + / - | faster / slower |
+| Ctrl+K (Cmd+K) | search algorithms and actions |
+| Z | focus mode on / off |
 | ? | the list of shortcuts of the current tab |
 | R | new random input / maze / graph / operations; in the benchmark: measure again |
 | V A E X S G (graph) | tools: select, add node, add edge, delete, set start, set goal |
@@ -282,6 +288,14 @@ npx ng test --watch=false
 | F1 | about: version, links and licences |
 | Ctrl+ / Ctrl- / Ctrl+0 | larger / smaller / automatic interface size |
 | Ctrl+Q | exit (or the Exit button at the bottom of the left panel) |
+
+**Search** (Ctrl+K, or the magnifier) finds any algorithm, data structure, maze, graph preset or action
+by name, abbreviation or topic, such as `a*`, `dstar`, `quick 3`, `mst` or `max flow`. Open it with a
+text with `--option search=TEXT` (web: `?search=TEXT`).
+
+**Focus mode** (Z, or the button beside `?`): the drawing, its caption and the playback bar fill the
+window. Z, Esc or the corner button brings everything back as it was; `[` or `]` leaves it with that
+panel open. Start in it with `--option focus=on` (web: `?focus=on`).
 
 The side panels can be resized by dragging their inner edge (double-click it for the default width;
 drag it far enough in to collapse the panel) and collapsed with the double-arrow button in their

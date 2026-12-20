@@ -9,6 +9,7 @@
 #include "core/paths.hpp"
 #include "core/player.hpp"
 #include "gui/caption.hpp"
+#include "gui/context_popup.hpp"
 #include "gui/grid_race_view.hpp"
 #include "gui/player_mode.hpp"
 
@@ -34,6 +35,8 @@ public:
 	bool selectAlgorithm(std::string_view id) override;
 	bool selectPreset(int index) override;
 	bool selectView(std::string_view view) override;
+	std::string_view view() const override { return view_ == View::Race ? "race" : "animation"; }
+	void switchView(std::string_view view) override;
 	void seek(std::size_t step) override;
 	void playback() override;
 	// The edit tools; none in the race, whose grid is painted in the Animation view
@@ -42,6 +45,7 @@ public:
 	void toolbarAction(std::string_view id) override;
 	int* brushWeight() override { return &brushWeight_; }
 	// tool=wall|erase|weight|start|goal: the toolbar's tool
+	// menu=X,Y: the open menu of a cell
 	// edit=STEP:X1,Y1-X2,Y2[:WEIGHT]: paints a wall (or weight) line at that step of a dynamic run, as
 	// the mouse would (for screenshots of a repair); heuristic=ID (heuristicId), weight=W (weighted A*,
 	// 1..5); other options as PlayerMode
@@ -63,6 +67,12 @@ public:
 	std::optional<Scenario> scenario() const override;
 	// The grid replaces the edited one (an undo step); the animation view opens
 	std::string loadScenario(const Scenario& scenario, std::vector<std::string>& notes) override;
+
+	// The menu asked for or open and whether an item is enabled (for the tests)
+	context_menu::Target menuTarget() const { return menu_.target(); }
+	context_menu::State menuState() const;
+	// Carries out an item of the menu on the cell it belongs to
+	void menuAction(std::string_view id, int value = 0);
 
 private:
 	enum class Tool { Wall, Erase, Weight, Start, Goal };
@@ -100,6 +110,13 @@ private:
 	// The cell under a point of the drawing area, if any
 	std::optional<int> cellAt(sf::Vector2f point, sf::FloatRect area) const;
 	void editCell(int cell, Drag drag);
+	// D* Lite's agent or a wall follower's stands there at the step shown: no wall may go there
+	bool agentOn(int cell) const;
+	void openMenu(sf::Vector2f point, int cell, bool byKey = false);
+	void drawMenu(sf::FloatRect area);
+	// The right button went down on a cell: a stroke that erases once it reaches another cell, else a
+	// click that opens the menu
+	void rightPress(sf::Vector2f point, int cell);
 	// Edits every cell on the straight line from `from` (exclusive) to `to`, so a fast stroke has no gaps
 	void editLine(int from, int to, Drag drag);
 	// Records the edits made since the last call as one undo step, once no edit is in progress;
@@ -151,6 +168,13 @@ private:
 	bool showRecent_ = true; // the cells changed by the last steps glow
 	Drag drag_ = Drag::None;
 	int lastEditedCell_ = -1;
+	context_menu::Press rightPress_; // on rightCell_, may still become a click
+	int rightCell_ = -1;
+	ContextPopup menu_;
+	int menuCell_ = -1;
+	std::string menuOption_; // --option menu=X,Y: opened when the drawing's place is known
+	sf::Vector2f mouse_;
+	sf::FloatRect lastArea_;
 	bool runOutdated_ = false;  // grid_ was edited after the run started
 	double sinceRestart_ = 0.0; // seconds
 	Grid committed_{41, 37};    // grid_ as of the last undo step

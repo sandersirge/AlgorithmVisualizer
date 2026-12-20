@@ -5,11 +5,13 @@ import {
   ElementRef,
   afterNextRender,
   computed,
+  forwardRef,
   inject,
   input,
   output,
   signal,
 } from '@angular/core';
+import { FOCUS_ICON, LEAVE_FOCUS_ICON, focusMode, setFocusMode } from './focus';
 import { MORE_ICON, ToolItem, fitTools, iconPath, shortcutsOpen } from './toolbar';
 
 /** Gap between neighbours, what a divider adds, and the bar's padding (px, as app_toolbar.cpp) */
@@ -49,7 +51,10 @@ export class ToolIcon {
   protected readonly path = computed(() => iconPath(this.icon()));
 }
 
-/** The look of the bar's buttons, shared by the bar and the "?" button alone */
+const FOCUS_TIP = 'Focus mode: the drawing fills the window  (Z)';
+const LEAVE_FOCUS_TIP = 'Leave focus mode: show the panels again  (Z or Esc)';
+
+/** The look of the bar's buttons, shared by the bar and the buttons in the corner */
 const BUTTON_STYLES = `
   button {
     display: inline-flex;
@@ -72,20 +77,25 @@ const BUTTON_STYLES = `
 /**
  * The toolbar above the drawing area, as the desktop app's (app_toolbar.cpp): the active tool is
  * filled and edged in the accent colour; labels show when there is room, and what does not fit goes
- * into the More menu (fitTools).
+ * into the More menu (fitTools). In focus mode the bar closes and only its last two buttons are left, in
+ * the drawing's corner.
  */
 @Component({
   selector: 'app-tool-bar',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ToolIcon],
+  imports: [ToolIcon, forwardRef(() => HelpButton)],
   host: {
+    '[class.closed]': 'focus()',
     role: 'group',
     'aria-label': 'Edit tools',
     '(document:pointerdown)': 'outside($event)',
     '(keydown.escape)': 'escape($event)',
   },
   template: `
-    @for (item of items(); track item.id; let i = $index) {
+    @if (focus()) {
+      <app-help-button [icon]="items().at(-1)!.icon" />
+    }
+    @for (item of focus() ? [] : items(); track item.id; let i = $index) {
       @if (item.id === 'help') {
         <span class="end"></span>
         @if (fit().overflow) {
@@ -120,6 +130,14 @@ const BUTTON_STYLES = `
             }
           </span>
         }
+        <button
+          class="flat"
+          [title]="focusTip"
+          aria-label="Focus mode"
+          (click)="enterFocus($event)"
+        >
+          <app-tool-icon [icon]="focusIcon" />
+        </button>
       }
       @if (fit().shown[i] && (item.id !== 'brush' || active() === 'weight')) {
         @if (divided(i)) {
@@ -177,6 +195,17 @@ const BUTTON_STYLES = `
         z-index: 4;
         background: var(--panel);
         border-bottom: var(--border-width) solid var(--border);
+        transition:
+          min-height var(--motion-base) var(--ease-out),
+          padding var(--motion-base) var(--ease-out);
+      }
+      /* Focus mode. Not positioned: the buttons go to the corner of the drawing area */
+      :host(.closed) {
+        position: static;
+        min-height: 0;
+        height: 0;
+        padding-block: 0;
+        border: none;
       }
       /* Fingers need bigger buttons */
       @media (pointer: coarse) {
@@ -287,6 +316,9 @@ export class ToolBar {
   readonly brushChange = output<number>();
 
   protected readonly moreIcon = MORE_ICON;
+  protected readonly focus = focusMode;
+  protected readonly focusIcon = FOCUS_ICON;
+  protected readonly focusTip = FOCUS_TIP;
   protected readonly menuOpen = signal(false);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   /** The bar's width, a button's size and the width of a text; changes with the window and text size */
@@ -309,7 +341,8 @@ export class ToolBar {
       i.wide ? Math.ceil(text(i.label)) + 16 + 6 + 16 + 2 : compact[k],
     );
     this.host.style.setProperty('--value-width', String(value));
-    const room = width - 2 * PADDING;
+    // The focus button, beside the "?", is in every tab and so not one of the items
+    const room = width - 2 * PADDING - button - GAP;
     return fitTools(this.items(), labelled, compact, room, GAP, DIVIDER, button);
   });
   protected readonly overflow = computed(() => this.items().filter((_, i) => !this.fit().shown[i]));
@@ -352,6 +385,12 @@ export class ToolBar {
     else this.picked.emit(id);
   }
 
+  protected enterFocus(e: MouseEvent): void {
+    this.menuOpen.set(false);
+    if (e.detail > 0) (e.currentTarget as HTMLElement).blur();
+    setFocusMode(true);
+  }
+
   protected outside(e: PointerEvent): void {
     const more = this.host.querySelector('.more');
     if (this.menuOpen() && !more?.contains(e.target as Node)) this.menuOpen.set(false);
@@ -365,14 +404,23 @@ export class ToolBar {
   }
 }
 
-/** The "?" button alone, over the drawing's corner in tabs without edit tools */
+/**
+ * The focus and "?" buttons alone, over the drawing's corner: in tabs without edit tools, and in every
+ * tab in focus mode
+ */
 @Component({
   selector: 'app-help-button',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [ToolIcon],
-  template: `<button title="Keyboard shortcuts  (?)" aria-label="Shortcuts" (click)="open($event)">
-    <app-tool-icon [icon]="icon()" />
-  </button>`,
+  template: `<button
+      [title]="focus() ? leaveTip : focusTip"
+      [attr.aria-label]="focus() ? 'Leave focus mode' : 'Focus mode'"
+      (click)="toggle($event)"
+    >
+      <app-tool-icon [icon]="focus() ? leaveIcon : focusIcon" /></button
+    ><button title="Keyboard shortcuts  (?)" aria-label="Shortcuts" (click)="open($event)">
+      <app-tool-icon [icon]="icon()" />
+    </button>`,
   styles: [
     BUTTON_STYLES,
     `
@@ -382,6 +430,8 @@ export class ToolBar {
         top: var(--space-3);
         right: var(--space-3);
         z-index: 3;
+        display: flex;
+        gap: var(--space-1);
       }
       @media (pointer: coarse) {
         :host {
@@ -393,6 +443,16 @@ export class ToolBar {
 })
 export class HelpButton {
   readonly icon = input.required<string>();
+  protected readonly focus = focusMode;
+  protected readonly focusIcon = FOCUS_ICON;
+  protected readonly leaveIcon = LEAVE_FOCUS_ICON;
+  protected readonly focusTip = FOCUS_TIP;
+  protected readonly leaveTip = LEAVE_FOCUS_TIP;
+
+  protected toggle(e: MouseEvent): void {
+    if (e.detail > 0) (e.currentTarget as HTMLElement).blur();
+    setFocusMode(!focusMode());
+  }
 
   protected open(e: MouseEvent): void {
     if (e.detail > 0) (e.currentTarget as HTMLElement).blur();

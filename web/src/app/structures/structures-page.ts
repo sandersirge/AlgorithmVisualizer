@@ -33,6 +33,7 @@ import {
   randomOperations,
 } from '../core/structures';
 import { Scenario, checkOperations, scenarioCode } from '../core/scenario';
+import { provideCommands } from '../shared/commands';
 import { ExportPanel } from '../shared/export-panel';
 import { PlaybackBar } from '../shared/playback-bar';
 import { Caption, RunController, follow } from '../shared/run-controller';
@@ -251,6 +252,12 @@ export class StructuresPage implements OnInit, OnDestroy {
     if (step > 0) this.ctrl.seek(step);
     // ?scenario=CODE: its structure, operations and step
     this.scenarioNotice.set(scenarioFromAddress('structures', this.loadScenario));
+    this.stopCommands = provideCommands({
+      tab: 'structures',
+      view: () => 'animation',
+      select: (id) => this.selectStructure(id),
+      link: this.link,
+    });
   }
 
   /** The status bar: the run of the operations */
@@ -263,8 +270,12 @@ export class StructuresPage implements OnInit, OnDestroy {
     ),
   );
 
+  /** What the search palette asks of this tab */
+  private stopCommands?: () => void;
+
   ngOnDestroy(): void {
     this.stopStatus();
+    this.stopCommands?.();
     this.ctrl.stop();
   }
 

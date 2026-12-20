@@ -8,6 +8,7 @@
 #include "core/paths.hpp"
 #include "core/player.hpp"
 #include "gui/caption.hpp"
+#include "gui/context_popup.hpp"
 #include "gui/file_dialog.hpp"
 #include "gui/player_mode.hpp"
 
@@ -51,6 +52,12 @@ public:
 	// The graph replaces the edited one (an undo step); an algorithm that needs a directed or an
 	// undirected graph switches Directed (with a note), as choosing it does
 	std::string loadScenario(const Scenario& scenario, std::vector<std::string>& notes) override;
+
+	// The menu asked for or open, what it belongs to, and whether an item is enabled (for the tests)
+	context_menu::Target menuTarget() const { return menu_.target(); }
+	context_menu::State menuState() const;
+	// Carries out an item of the menu
+	void menuAction(std::string_view id, int value = 0);
 
 private:
 	// One entry of the algorithm list: a path search or a graph algorithm
@@ -124,7 +131,11 @@ private:
 	// The text above the matrix: how to query, or the queried path and its cost
 	void queryText();
 	bool setOption(std::string_view name, std::string_view value) override;
-	void popups();
+	// The menu of the node, else the edge, else the empty space at a point of the window
+	void openMenu(sf::Vector2f point, int node, int edge, bool byKey = false);
+	void drawMenu();
+	// The right button went down: an edge drawn from the node there, or a click that opens the menu
+	void rightPress(sf::Vector2f point, sf::FloatRect area);
 
 	Graph graph_;
 	std::vector<Entry> entries_;
@@ -157,18 +168,21 @@ private:
 	// Editing
 	int dragNode_ = -1;
 	bool dragged_ = false;
-	int edgeFrom_ = -1; // right-drag from this node makes an edge, with any tool
+	context_menu::Press rightPress_; // may still become a click
+	int edgeFrom_ = -1;              // right-drag from this node makes an edge, with any tool
 	toolbar::GraphTool tool_ = toolbar::GraphTool::Select;
 	toolbar::EdgeDraft draft_; // the edge being made with the Add edge tool
 	sf::Vector2f mouse_;
 	int hoverNode_ = -1;
 	int hoverEdge_ = -1;
-	int popupNode_ = -1;
-	int popupEdge_ = -1;
-	int queryFrom_ = -1; // the clicked distance matrix cell (row, column), -1 = none
+	// The menu, its node or edge, and its place in the unit square (Add node here)
+	ContextPopup menu_;
+	int menuNode_ = -1;
+	int menuEdge_ = -1;
+	sf::Vector2f menuAt_;
+	std::string menuOption_; // --option menu=...: opened when the drawing's place is known
+	int queryFrom_ = -1;     // the clicked distance matrix cell (row, column), -1 = none
 	int queryTo_ = -1;
-	bool openNodePopup_ = false;
-	bool openEdgePopup_ = false;
 	sf::FloatRect lastArea_;
 	Graph committed_; // graph_ as of the last undo step
 	EditHistory<Graph> history_;

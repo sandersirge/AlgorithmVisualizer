@@ -155,9 +155,30 @@ export function widthOf(state: PanelState, side: Side): number {
 export function isOpen(state: PanelState, side: Side): boolean {
   return side === 'left' ? state.leftOpen : state.rightOpen;
 }
-/** The width the panel takes at rest: its open width, or the strip */
-export function shownWidth(state: PanelState, side: Side): number {
+/**
+ * The width the panel takes at rest: its open width, or the strip. Nothing in focus mode, where the
+ * drawing, its caption and the playback bar fill the window; the state stays as it is, so leaving shows
+ * the panels as they were.
+ */
+export function shownWidth(state: PanelState, side: Side, focus = false): number {
+  if (focus) return 0;
   return isOpen(state, side) ? widthOf(state, side) : COLLAPSED;
+}
+/**
+ * The [ and ] keys: hide or show the panel. In focus mode they leave it with that panel open (the other
+ * as it was), since asking for a panel is asking for the panels back.
+ */
+export function panelKey(
+  state: PanelState,
+  focus: boolean,
+  side: Side,
+): { state: PanelState; focus: boolean } {
+  const open = focus || !isOpen(state, side);
+  return { state: { ...state, [side === 'left' ? 'leftOpen' : 'rightOpen']: open }, focus: false };
+}
+/** Whether Escape leaves focus mode: open dialogs and menus and a half-made edit have their turn first */
+export function escapeLeaves(focus: boolean, popupOpen: boolean, editing: boolean): boolean {
+  return focus && !popupOpen && !editing;
 }
 
 const LEFT_WIDTH = 'layout.left_width';

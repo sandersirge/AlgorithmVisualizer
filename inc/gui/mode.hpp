@@ -59,6 +59,10 @@ public:
 	// Switches what the tab shows ("benchmark" for the sorting tab's chart; used by --screenshot).
 	// Returns false if the mode has no such view.
 	virtual bool selectView(std::string_view /*view*/) { return false; }
+	// The view shown now, and switching as the buttons at the top of the controls do (used by the search
+	// palette): nothing is measured to its end first
+	virtual std::string_view view() const { return "animation"; }
+	virtual void switchView(std::string_view /*view*/) {}
 	// A tab-specific setting by name (used by --screenshot --option name=value). False if unknown.
 	virtual bool setOption(std::string_view /*name*/, std::string_view /*value*/) { return false; }
 	// Generates the input from a preset (graph presets, grid mazes) by index (used by --screenshot)

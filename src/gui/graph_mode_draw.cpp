@@ -94,7 +94,7 @@ float flowWidth(long long flow, long long capacity) {
 
 void GraphMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 	lastArea_ = area;
-	popups();
+	drawMenu();
 	// While an edge waits for its second node the caption says so
 	Caption shown = captionFor(player_.current());
 	if (draft_.waiting()) {

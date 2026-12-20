@@ -37,6 +37,18 @@ import {
 import { Optimality, PATH_ALGORITHMS, PathAlgorithm } from '../core/paths';
 import { Rng } from '../core/random';
 import { Scenario, scenarioCode } from '../core/scenario';
+import { provideCommands } from '../shared/commands';
+import { ContextMenuPopup, OpenMenu } from '../shared/context-menu-popup';
+import {
+  LONG_PRESS,
+  MenuPress,
+  MenuState,
+  NO_STATE,
+  TOUCH_SLOP,
+  labelOf,
+  menuEnabled,
+  opensMenu,
+} from '../shared/context-menu';
 import { ExportPanel } from '../shared/export-panel';
 import { PlaybackBar } from '../shared/playback-bar';
 import { Caption, RunController, follow } from '../shared/run-controller';
@@ -103,8 +115,6 @@ const LAYOUT_TIME = 600;
 const ERRORS_SHOWN = 6;
 /** One click on the zoom buttons */
 const ZOOM_STEP = 1.25;
-/** A finger that moved less than this (px) tapped */
-const TAP_SLOP = 10;
 /** The size the popover of a node or edge is placed for (px) */
 const POPOVER = { width: 230, height: 130, gap: 26 };
 
@@ -127,6 +137,7 @@ const POPOVER = { width: 230, height: 130, gap: 26 };
     StageCanvas,
     ExportPanel,
     ScenarioPanel,
+    ContextMenuPopup,
   ],
   templateUrl: './graph-page.html',
   styles: `
@@ -304,9 +315,19 @@ export class GraphPage implements OnInit, OnDestroy {
   /** Where a finger went down, and what its tap does when it comes up in the same place */
   private touchFrom: [number, number] | null = null;
   private tap: (() => void) | null = null;
+  /** The right-click menu, its node or edge, and its place in the unit square (Add node here) */
+  protected readonly menu = signal<OpenMenu | null>(null);
+  protected readonly labelOf = labelOf;
+  private menuNode = -1;
+  private menuEdge = -1;
+  private menuAt: [number, number] = [0, 0];
+  /** The right button is down and may still become a click; a finger held still opens the menu too */
+  private readonly rightPress = new MenuPress();
+  private longPress: ReturnType<typeof setTimeout> | null = null;
   private hoverNode = -1;
   private hoverEdge = -1;
   private mouse: [number, number] = [0, 0];
+  private mouseInside = false;
 
   protected readonly unit = computed(() => this.entry().stepUnit ?? '');
   /** Max flow (Edmonds-Karp, Dinic): directed, source = start, sink = goal */
@@ -566,6 +587,20 @@ export class GraphPage implements OnInit, OnDestroy {
     if (step > 0) this.ctrl.seek(step);
     // ?scenario=CODE: its graph (with the edits), algorithm and step
     this.scenarioNotice.set(scenarioFromAddress('graph', this.loadScenario));
+    this.stopCommands = provideCommands({
+      tab: 'graph',
+      view: () => 'animation',
+      select: (id) => this.selectEntry(id),
+      preset: (index) => {
+        this.preset.set(ALL_PRESETS[index]);
+        this.generate(false);
+      },
+      canUndo: () => this.canUndo(),
+      canRedo: () => this.canRedo(),
+      undo: (redo) => this.undo(redo),
+      link: this.link,
+      escapeFirst: () => this.popover() || this.draft.active || this.busy(),
+    });
   }
 
   private nodeIndex(name: string): number {
@@ -653,8 +688,13 @@ export class GraphPage implements OnInit, OnDestroy {
     return this.editing() ? { ...status, state: 'editing' } : status;
   });
 
+  /** What the search palette asks of this tab */
+  private stopCommands?: () => void;
+
   ngOnDestroy(): void {
+    this.cancelLongPress();
     this.stopStatus();
+    this.stopCommands?.();
     this.ctrl.stop();
   }
 
@@ -801,15 +841,13 @@ export class GraphPage implements OnInit, OnDestroy {
     this.forget();
     this.changed();
   }
-  protected setEdgeWeight(weight: number): void {
-    const e = this.selectedEdge();
+  protected setEdgeWeight(weight: number, e = this.selectedEdge()): void {
     if (e < 0 || !Number.isFinite(weight)) return;
     this.remember();
     this.graph.setWeight(e, Math.max(-99, Math.min(999, Math.trunc(weight))));
     this.changed();
   }
-  protected reverseEdge(): void {
-    const e = this.selectedEdge();
+  protected reverseEdge(e = this.selectedEdge()): void {
     if (e < 0) return;
     this.remember();
     const edge = { ...this.graph.edges()[e] };
@@ -865,6 +903,112 @@ export class GraphPage implements OnInit, OnDestroy {
     this.popover.set(false);
   }
 
+  // The menu --------------------------------------------------------------------------------------
+
+  /** Opens the menu of what is at a point of the drawing: a node, else an edge, else empty space */
+  private openMenu(x: number, y: number, node: number, edge: number, byKey = false): void {
+    const rect = this.stage().element.getBoundingClientRect();
+    this.closePopover(); // one surface at a time
+    this.menuNode = node;
+    this.menuEdge = node >= 0 ? -1 : edge;
+    this.menuAt = toGraph(this.view, rect.width, rect.height, x, y);
+    const e = this.graph.edges()[this.menuEdge];
+    const arrow = this.graph.directed() ? '→' : '–';
+    this.menu.set({
+      target: node >= 0 ? 'node' : e ? 'edge' : 'empty',
+      name: e ? `${Graph.nodeName(e.from)} ${arrow} ${Graph.nodeName(e.to)}` : Graph.nodeName(node),
+      state: this.menuState(),
+      edgeWeight: e?.weight ?? 0,
+      x: rect.left + x,
+      y: rect.top + y,
+      byKey,
+    });
+  }
+
+  /** Shift+F10: what is under the mouse, else the node or edge selected, else the middle */
+  private openMenuByKey(): void {
+    const canvas = this.stage().element;
+    const [w, h] = [canvas.clientWidth, canvas.clientHeight];
+    let [node, edge] = [this.hoverNode, this.hoverEdge];
+    let at = this.mouse;
+    if (node < 0 && edge < 0 && !this.mouseInside) {
+      const e = this.graph.edges()[this.selectedEdge()];
+      const selected = this.selectedNode() < this.graph.nodeCount() ? this.selectedNode() : -1;
+      at = [w / 2, h / 2];
+      if (e || selected >= 0) {
+        [node, edge] = [e ? -1 : selected, this.selectedEdge()];
+        const ends = e ? [e.from, e.to] : [selected];
+        const places = ends.map((n) => nodePosition(this.graph, n, w, h, this.view));
+        const middle = (k: 0 | 1): number =>
+          places.reduce((sum, p) => sum + p[k], 0) / places.length;
+        at = [middle(0), middle(1)];
+      }
+    }
+    this.openMenu(at[0], at[1], node, edge, true);
+  }
+
+  private menuState(): MenuState {
+    const g = this.graph;
+    const [x, y] = this.menuAt;
+    return {
+      ...NO_STATE,
+      isStart: this.menuNode >= 0 && this.menuNode === g.start(),
+      isGoal: this.menuNode >= 0 && this.menuNode === g.goal(),
+      canUndo: this.canUndo(),
+      canRedo: this.canRedo(),
+      directed: g.directed(),
+      inside: x >= 0 && y >= 0 && x <= 1 && y <= 1,
+      full: g.nodeCount() >= Graph.MAX_NODES,
+      nodes: g.nodeCount(),
+    };
+  }
+
+  protected menuAction(id: string, value: number): void {
+    if (!menuEnabled(id, this.menuState())) return;
+    const [node, edge] = [this.menuNode, this.menuEdge];
+    switch (id) {
+      case 'start':
+      case 'goal':
+        return this.press(id === 'start' ? 'setStart' : 'setGoal', node, -1, 0, 0);
+      case 'edge':
+        // As the Add edge tool with this node clicked: the next click ends the edge
+        this.toolAction('edge');
+        this.draft.press(node);
+        this.draft.release(node);
+        this.draftWaiting.set(this.draft.waiting);
+        return this.editing.set(true);
+      case 'delete_node':
+      case 'delete_edge':
+        return this.remove(node, edge);
+      case 'weight':
+        return this.setEdgeWeight(value, edge);
+      case 'reverse':
+        return this.reverseEdge(edge);
+      case 'add_node':
+        return this.press('addNode', -1, -1, ...this.menuAt);
+      default:
+        return this.toolAction(id);
+    }
+  }
+
+  /** A finger went down: held still it opens the menu instead of its tap or drag */
+  private startLongPress(x: number, y: number): void {
+    this.cancelLongPress();
+    this.longPress = setTimeout(() => {
+      this.longPress = null;
+      const { width, height } = this.stage().element.getBoundingClientRect();
+      const node = nodeAt(this.graph, width, height, x, y, this.view);
+      this.dropGesture();
+      this.touchesSpent = true; // until the finger is up
+      this.openMenu(x, y, node, edgeAt(this.graph, width, height, x, y, this.view));
+    }, LONG_PRESS);
+  }
+
+  private cancelLongPress(): void {
+    if (this.longPress) clearTimeout(this.longPress);
+    this.longPress = null;
+  }
+
   private select(node: number, edge: number, popover = false): void {
     this.selectedNode.set(node);
     this.selectedEdge.set(edge);
@@ -897,15 +1041,12 @@ export class GraphPage implements OnInit, OnDestroy {
     }
     const node = nodeAt(this.graph, w, h, x, y, this.view);
     if (e.button === 2) {
+      // A drag from a node adds an edge; a click opens the menu
       this.cancelDraft();
       this.closePopover();
+      this.rightPress.down(x, y);
       if (node >= 0) this.edgeFrom = node;
-      this.editing.set(node >= 0);
-      if (node < 0) {
-        const edge = edgeAt(this.graph, w, h, x, y, this.view);
-        if (edge >= 0) this.select(-1, edge, true);
-      }
-      return;
+      return this.editing.set(node >= 0);
     }
     if (e.button !== 0) return;
     const edge = node >= 0 ? -1 : edgeAt(this.graph, w, h, x, y, this.view);
@@ -918,6 +1059,7 @@ export class GraphPage implements OnInit, OnDestroy {
     const inside = gx >= 0 && gy >= 0 && gx <= 1 && gy <= 1;
     const action = pressAction(this.tool(), node >= 0, edge >= 0, inside);
     this.touchFrom = touch ? [x, y] : null;
+    if (touch) this.startLongPress(x, y);
     if (action === 'dragNode') {
       this.dragNode = node;
       this.dragged = false;
@@ -956,7 +1098,13 @@ export class GraphPage implements OnInit, OnDestroy {
 
   private busy(): boolean {
     const drafting = this.draft.active && !this.draft.waiting;
-    return this.dragNode >= 0 || this.edgeFrom >= 0 || !!this.panFrom || drafting;
+    return (
+      this.dragNode >= 0 ||
+      this.edgeFrom >= 0 ||
+      this.rightPress.active ||
+      !!this.panFrom ||
+      drafting
+    );
   }
 
   /** The middle of the first two fingers and their distance */
@@ -980,6 +1128,8 @@ export class GraphPage implements OnInit, OnDestroy {
     const moved = this.dragNode >= 0 && this.dragged;
     this.dragNode = this.edgeFrom = -1;
     this.panFrom = this.touchFrom = this.tap = null;
+    this.rightPress.cancel();
+    this.cancelLongPress();
     this.cancelDraft();
     if (moved) this.changed();
   }
@@ -999,10 +1149,13 @@ export class GraphPage implements OnInit, OnDestroy {
       if (this.touchesSpent) return;
       if (this.touchFrom) {
         // A finger is never quite still: nothing moves until it is clearly dragged
-        if (Math.hypot(x - this.touchFrom[0], y - this.touchFrom[1]) < TAP_SLOP) return;
+        if (Math.hypot(x - this.touchFrom[0], y - this.touchFrom[1]) < TOUCH_SLOP) return;
         this.touchFrom = this.tap = null;
+        this.cancelLongPress();
       }
     }
+    this.mouseInside = x >= 0 && y >= 0 && x < w && y < h;
+    if (this.rightPress.far(x, y)) this.rightPress.cancel(); // a drag: an edge, or nothing
     if (this.panFrom) {
       this.view = { ...this.view, panX: x - this.panFrom[0], panY: y - this.panFrom[1] };
       return;
@@ -1021,6 +1174,7 @@ export class GraphPage implements OnInit, OnDestroy {
 
   protected pointerUp(e: PointerEvent): void {
     const [x, y, w, h] = this.local(e);
+    this.cancelLongPress();
     if (this.touches.delete(e.pointerId)) {
       if (this.touches.size < 2) this.pinch = null;
       if (this.touchesSpent) {
@@ -1038,6 +1192,13 @@ export class GraphPage implements OnInit, OnDestroy {
       return;
     }
     const node = nodeAt(this.graph, w, h, x, y, this.view);
+    if (this.rightPress.up()) {
+      const from = this.edgeFrom;
+      this.edgeFrom = -1;
+      this.editing.set(false);
+      this.openMenu(x, y, from, edgeAt(this.graph, w, h, x, y, this.view));
+      return;
+    }
     if (this.dragNode >= 0) {
       if (this.dragged)
         this.changed(); // positions change the A* heuristic
@@ -1045,7 +1206,6 @@ export class GraphPage implements OnInit, OnDestroy {
       this.dragNode = -1;
     } else if (this.edgeFrom >= 0) {
       if (node >= 0 && node !== this.edgeFrom) this.connect(this.edgeFrom, node);
-      else if (node >= 0) this.select(node, -1, true);
       this.edgeFrom = -1;
     } else if (this.draft.active) {
       const from = this.draft.from;
@@ -1069,6 +1229,7 @@ export class GraphPage implements OnInit, OnDestroy {
 
   protected pointerLeave(): void {
     this.hoverNode = this.hoverEdge = -1;
+    this.mouseInside = false;
   }
 
   /** A new edge with a weight that fits its length */
@@ -1104,6 +1265,11 @@ export class GraphPage implements OnInit, OnDestroy {
       return;
     }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (opensMenu(e) && target.tagName !== 'A') {
+      if (!this.busy()) this.openMenuByKey();
+      e.preventDefault();
+      return;
+    }
     if (e.key === 'Delete' || e.key === 'Backspace') {
       if (!this.busy()) this.deleteSelected();
       e.preventDefault();

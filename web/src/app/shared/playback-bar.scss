@@ -22,7 +22,12 @@
 }
 
 button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
   min-width: 40px;
+  padding-inline: var(--space-2);
 }
 
 .play {
@@ -61,5 +66,46 @@ button {
     min-width: 140px;
     text-align: right;
     font-variant-numeric: tabular-nums;
+  }
+}
+
+// Phones: the buttons share the row, the speed slider takes its own
+@media (max-width: 720px) {
+  :host {
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .buttons,
+  .speed {
+    flex: 1 1 100%;
+  }
+
+  .buttons {
+    gap: var(--space-1);
+  }
+
+  button {
+    flex: 1 1 0;
+    min-width: 0;
+    padding-inline: 0;
+  }
+
+  .play {
+    flex: 0 0 auto;
+    min-width: calc(84px * var(--text-scale, 1));
+  }
+
+  .speed input {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .speed span,
+  .scrub .step {
+    min-width: 0;
+  }
+
+  .scrub input {
+    min-width: 0;
   }
 }

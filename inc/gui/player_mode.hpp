@@ -107,10 +107,11 @@ public:
 	status_bar::Info status() const override {
 		status_bar::Info info;
 		using status_bar::State;
-		info.state = player_.playing()                       ? State::Playing
-		             : quiz_ && player_.waitingAtGate()      ? State::Quiz
-		             : player_.finished() && player_.atEnd() ? State::Finished
-		                                                     : State::Paused;
+		info.state = player_.playing()                  ? State::Playing
+		             : quiz_ && player_.waitingAtGate() ? State::Quiz
+		             : player_.cursor() > 0 && player_.finished() && player_.atEnd()
+		                 ? State::Finished
+		                 : status_bar::restState(player_.cursor());
 		info.algorithm = std::string(algorithmName());
 		info.step = player_.cursor();
 		info.total = player_.recorded();
@@ -218,7 +219,7 @@ protected:
 	}
 	// The "Smooth motion" checkbox of a tab's View section
 	void motionCheckbox() {
-		ImGui::Checkbox("Smooth motion", &smoothMotion_);
+		ui::checkbox("Smooth motion", &smoothMotion_);
 		ImGui::SetItemTooltip("Animate each step: bars travel, cells and nodes fade in, the path glows.\n"
 		                      "Fades out at fast playback (above about %.0f steps/s) and when jumping.",
 		                      StepClock::MAX_SPEED);
@@ -233,20 +234,16 @@ protected:
 		return playback::shortcut(player_, key, !stepUnit().empty());
 	}
 
-	// Info panel: counters (the step count is added), the current step and the pseudocode, whose
-	// lines toggle breakpoints when clicked
+	// Info panel: the current step, the pseudocode (its lines toggle breakpoints when clicked), the call
+	// stack and the counters (the step count is added). The tabs draw the rest below: the quiz, their
+	// complexity. The web app's panels have the same order.
 	void progressSections(std::vector<std::pair<std::string, std::string>> counters) {
-		if (ui::beginSection("Counters")) {
-			counters.emplace_back("step", std::format("{} / {}{}", player_.cursor(), player_.recorded(),
-			                                          player_.finished() ? "" : "+"));
-			ui::stats(counters);
-			ui::endSection();
-		}
-
-		quizSection();
-
 		if (ui::beginSection("Current step")) {
 			ui::stepCard(captionFor(player_.current()));
+			ui::endSection();
+		}
+		if (ui::beginSection("Pseudocode")) {
+			codeContent();
 			ui::endSection();
 		}
 
@@ -264,10 +261,16 @@ protected:
 			ui::endSection();
 		}
 
-		// The pseudocode, or (when the algorithm has one) its Python code with the same step highlighted
-		if (!ui::beginSection("Pseudocode")) {
-			return;
+		if (ui::beginSection("Counters")) {
+			counters.emplace_back("step", std::format("{} / {}{}", player_.cursor(), player_.recorded(),
+			                                          player_.finished() ? "" : "+"));
+			ui::stats(counters);
+			ui::endSection();
 		}
+	}
+
+	// The pseudocode, or (when the algorithm has one) its Python code with the same step highlighted
+	void codeContent() {
 		const CodeSnippet* code = findCode(algorithmId());
 		if (code) {
 			ui::codeViewToggle();
@@ -290,21 +293,35 @@ protected:
 				player_.setBreakpoints(breakpoints_);
 			}
 		}
-		ui::endSection();
 	}
 
 	// Quiz mode: a checkbox, and while playback waits at a question, the question with its choices
 	void quizSection() {
-		if (quiz_ && player_.waitingAtGate()) {
-			ui::openSection("quiz"); // the question must be seen
+		// A new question must be seen: the card opens and the panel scrolls to it, while it unfolds
+		bool waiting = quiz_ && player_.waitingAtGate();
+		if (waiting && quizShownAt_ != player_.cursor()) {
+			quizShownAt_ = player_.cursor();
+			quizShowUntil_ = ImGui::GetTime() + 2.0 * theme::tokens::MOTION_BASE / 1000.0;
+			ui::openSection("quiz");
+		} else if (!waiting) {
+			quizShownAt_ = static_cast<std::size_t>(-1);
 		}
+		float top = ImGui::GetCursorScreenPos().y;
 		if (ui::beginSection("Quiz")) {
 			quizContent();
 			ui::endSection();
 		}
+		if (waiting && ImGui::GetTime() < quizShowUntil_) {
+			float viewTop = ImGui::GetWindowPos().y;
+			float below = ImGui::GetCursorScreenPos().y - (viewTop + ImGui::GetWindowHeight());
+			float above = viewTop - top;
+			if (below > 0.f || above > 0.f) {
+				ImGui::SetScrollY(ImGui::GetScrollY() + (below > 0.f ? below : -above));
+			}
+		}
 	}
 	void quizContent() {
-		if (ImGui::Checkbox("Ask me what happens next", &quiz_)) {
+		if (ui::checkbox("Ask me what happens next", &quiz_)) {
 			applyQuizGate();
 			quizRight_ = 0;
 			quizAsked_ = 0;
@@ -470,6 +487,8 @@ private:
 	};
 	bool quiz_ = false;
 	Question question_;
+	std::size_t quizShownAt_ = static_cast<std::size_t>(-1); // the step whose question was scrolled to
+	double quizShowUntil_ = 0.0;
 	bool resumeAfterQuiz_ = false;
 	int quizRight_ = 0;
 	int quizAsked_ = 0;

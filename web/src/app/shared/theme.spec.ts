@@ -314,6 +314,7 @@ describe('design tokens', () => {
     ['font-stage', 18],
     ['font-mono', 13],
     ['control-height', 30],
+    ['check-size', 18],
     ['motion-fast', 120],
     ['motion-base', 180],
     ['motion-slow', 240],

@@ -9,6 +9,8 @@ namespace status_bar {
 
 std::string_view stateLabel(State state) {
 	switch (state) {
+	case State::Ready:
+		return "Ready";
 	case State::Playing:
 		return "Playing";
 	case State::Paused:

@@ -138,7 +138,7 @@ bool GridRaceView::controls() {
 			ImGui::TableNextColumn();
 			bool on = chosen_[i];
 			ImGui::BeginDisabled((!on && count >= MAX_RACERS) || (on && count <= 1));
-			if (ImGui::Checkbox(std::string(all[i].name).c_str(), &on)) {
+			if (ui::checkbox(std::string(all[i].name).c_str(), &on)) {
 				chosen_[i] = on;
 				changed = true;
 			}
@@ -254,15 +254,6 @@ void GridRaceView::info() {
 		ImGui::PushTextWrapPos(0.f);
 		ui::hint("Ops = cell operations to finish. Green path = the cheapest among the racers.");
 		ImGui::PopTextWrapPos();
-		ui::endSection();
-	}
-
-	if (ui::beginSection("Keys")) {
-		ui::keys("Space", "play / pause");
-		ui::keys("← →", "one operation (Shift: 10)");
-		ui::keys("Home  End", "start / finish");
-		ui::keys("+  -", "faster / slower");
-		ui::keys("R", "new maze or walls");
 		ui::endSection();
 	}
 }

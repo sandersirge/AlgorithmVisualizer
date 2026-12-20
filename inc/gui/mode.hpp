@@ -4,6 +4,7 @@
 #include "core/settings.hpp"
 #include "gui/caption.hpp"
 #include "gui/status_bar.hpp"
+#include "gui/toolbar.hpp"
 
 #include <SFML/Graphics/Rect.hpp>
 #include <SFML/Graphics/RenderTarget.hpp>
@@ -11,9 +12,18 @@
 
 #include <cstddef>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
+
+// How a toolbar item looks now
+struct ToolbarLook {
+	bool active = false; // the selected tool
+	bool enabled = true;
+	bool shown = true;
+	std::string text = {}; // of a value ("120%")
+};
 
 // One tab of the app (sorting, grid pathfinding, graph algorithms). The app owns the window and the
 // panel layout; a mode fills the panels with ImGui widgets and draws its drawing area with SFML.
@@ -62,6 +72,12 @@ public:
 	virtual std::string loadScenario(const Scenario& /*scenario*/, std::vector<std::string>& /*notes*/) {
 		return "This tab has no scenarios.";
 	}
+	// The toolbar above the drawing area (gui/toolbar.hpp): its items (none: only the "?" button), how
+	// each looks and what clicking one does; brushWeight: the number its slider edits
+	virtual std::span<const toolbar::Item> toolbarItems() const { return {}; }
+	virtual ToolbarLook toolbarLook(std::string_view /*id*/) const { return {}; }
+	virtual void toolbarAction(std::string_view /*id*/) {}
+	virtual int* brushWeight() { return nullptr; }
 	// What the tab does now, for the status bar (the app adds the tab name and a GIF recording)
 	virtual status_bar::Info status() const { return {}; }
 	// Settings kept between runs; each mode uses keys with its own prefix ("sort.", "grid.", ...)

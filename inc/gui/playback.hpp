@@ -27,19 +27,19 @@ inline bool focusSpeed = false;
 template <typename State>
 void bar(Player<State>& player, std::string_view unit = {}) {
 	using scale::px;
-	// Six buttons plus Play (1.5 wide) in one row: narrower than 48 px when the bar is too narrow for
+	// Six buttons plus Play (2 wide) in one row: narrower than 48 px when the bar is too narrow for
 	// them (large interface scale on a small screen), so they never run off the edge
 	float spacing = ImGui::GetStyle().ItemSpacing.x;
-	float buttonWidth = std::min(px(48.f), (ImGui::GetContentRegionAvail().x - 6.f * spacing) / 7.5f);
+	float buttonWidth = std::min(px(48.f), (ImGui::GetContentRegionAvail().x - 6.f * spacing) / 8.f);
 	const ImVec2 button{buttonWidth, 0.f};
-	const ImVec2 playButton{buttonWidth * 1.5f, 0.f};
-	if (ui::button("|<", button)) {
+	const ImVec2 playButton{buttonWidth * 2.f, 0.f};
+	if (ui::mediaButton("start", ui::MediaIcon::Start, button)) {
 		player.restart();
 	}
 	ImGui::SetItemTooltip("Restart (Home)");
 	ImGui::SameLine();
 	ImGui::BeginDisabled(unit.empty());
-	if (ui::button("<<", button)) {
+	if (ui::mediaButton("unit_back", ui::MediaIcon::UnitBack, button)) {
 		player.pause();
 		player.stepUnitBack();
 	}
@@ -51,25 +51,26 @@ void bar(Player<State>& player, std::string_view unit = {}) {
 		                      unit.data());
 	}
 	ImGui::SameLine();
-	if (ui::button("<", button)) {
+	if (ui::mediaButton("back", ui::MediaIcon::Back, button)) {
 		player.pause();
 		player.stepBack();
 	}
 	ImGui::SetItemTooltip("Step back (Left)");
 	ImGui::SameLine();
-	if (ui::button(player.playing() ? "Pause###play" : "Play###play", playButton, ui::ButtonKind::Primary)) {
+	if (ui::mediaButton("play", player.playing() ? ui::MediaIcon::Pause : ui::MediaIcon::Play, playButton,
+	                    player.playing() ? "Pause" : "Play", ui::ButtonKind::Primary)) {
 		player.togglePlay();
 	}
 	ImGui::SetItemTooltip("Play / pause (Space); stops at breakpoints");
 	ImGui::SameLine();
-	if (ui::button(">", button)) {
+	if (ui::mediaButton("forward", ui::MediaIcon::Forward, button)) {
 		player.pause();
 		player.stepForward();
 	}
 	ImGui::SetItemTooltip("Step forward (Right)");
 	ImGui::SameLine();
 	ImGui::BeginDisabled(unit.empty());
-	if (ui::button(">>", button)) {
+	if (ui::mediaButton("unit_forward", ui::MediaIcon::UnitForward, button)) {
 		player.pause();
 		player.stepUnitForward();
 	}
@@ -81,7 +82,7 @@ void bar(Player<State>& player, std::string_view unit = {}) {
 		                      static_cast<int>(unit.size()), unit.data());
 	}
 	ImGui::SameLine();
-	if (ui::button(">|", button)) {
+	if (ui::mediaButton("end", ui::MediaIcon::End, button)) {
 		player.toEnd();
 	}
 	ImGui::SetItemTooltip("Jump to the end (End)");

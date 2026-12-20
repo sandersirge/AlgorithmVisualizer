@@ -49,6 +49,7 @@ const PILL_COLOUR: Record<StatusState, string> = {
   editing: 'var(--warning)',
   recording: 'var(--swap-on-status)',
   raceFinished: 'var(--gold)',
+  ready: 'var(--accent-2)',
   paused: 'var(--accent-2)',
   racePaused: 'var(--accent-2)',
 };

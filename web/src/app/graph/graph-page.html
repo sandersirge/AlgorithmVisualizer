@@ -48,18 +48,8 @@
     </label>
     <div class="segmented">
       <button (click)="generate(false)">Generate</button>
-      <button (click)="generate(true)" title="N">New seed (N)</button>
-    </div>
-    <div class="segmented gap-above">
-      <button
-        (click)="layoutGraph()"
-        title="Arranges the nodes with a force-directed layout: edges pull, nodes push apart"
-      >
-        Layout (L)
-      </button>
-      <button (click)="fit()" title="Zoom and move the view so the graph fills it">
-        Fit view (F)
-      </button>
+      <button (click)="generate(true)" title="A new random graph (R)">New seed (R)</button>
+      <button (click)="clearGraph()" title="Removes every node and edge">Clear</button>
     </div>
     <p class="hint">{{ counts() }}</p>
     <label class="check gap-above"
@@ -88,48 +78,6 @@
     >
   </app-section>
 
-  <app-section title="Edit">
-    <p class="hint">
-      Click empty space: add a node. Drag a node to move it. Right-drag from node to node: add an
-      edge. Click a node or edge to change it. Wheel: zoom at the mouse. Middle-drag: move the view.
-    </p>
-    @if (selection(); as sel) {
-      <div class="selection">
-        @if (sel.kind === 'node') {
-          <div class="sel-title">Node {{ sel.name }}</div>
-          <div class="segmented">
-            <button (click)="setStart()">Start here</button>
-            <button (click)="setGoal()">Goal here</button>
-          </div>
-          <button class="wide danger" (click)="deleteSelected()">Delete node (Del)</button>
-        } @else {
-          <div class="sel-title">Edge {{ sel.name }}</div>
-          <label class="field">
-            <span>Weight</span>
-            <input
-              type="number"
-              min="-99"
-              max="999"
-              [value]="sel.weight"
-              (change)="setEdgeWeight($any($event.target).valueAsNumber)"
-            />
-          </label>
-          <div class="segmented">
-            @if (directed()) {
-              <button (click)="reverseEdge()">Reverse</button>
-            }
-            <button class="danger" (click)="deleteSelected()">Delete (Del)</button>
-          </div>
-        }
-      </div>
-    }
-    <div class="segmented gap-above">
-      <button (click)="undo()" [disabled]="!canUndo()" title="Undo (Ctrl+Z)">↶ Undo</button>
-      <button (click)="undo(true)" [disabled]="!canRedo()" title="Redo (Ctrl+Y)">↷ Redo</button>
-      <button (click)="clearGraph()">Clear</button>
-    </div>
-  </app-section>
-
   <app-section title="Edge list">
     <p class="hint">"A B 4" or "1 2 4" per line: from, to, weight</p>
     <textarea
@@ -156,14 +104,19 @@
         Directed</label
       >
     </div>
-    <label class="field">
-      <span>File</span>
+    <div class="file gap-above">
+      <button (click)="file.click()" title="Reads a text file into the box above">
+        Open file…
+      </button>
+      <span class="hint" [title]="importFile()">{{ importFile() || 'No file chosen' }}</span>
       <input
+        #file
         type="file"
+        hidden
         accept=".txt,.csv,.tsv,.edges,text/plain"
         (change)="loadFile($any($event.target))"
       />
-    </label>
+    </div>
     <div class="segmented gap-above">
       <button (click)="copyEdgeList()">Copy this graph</button>
       <button (click)="saveEdgeList()">Save</button>
@@ -214,43 +167,76 @@
       }
     </ul>
   </app-section>
-
-  <app-section title="Keys">
-    <dl class="keys">
-      <dt>Space</dt>
-      <dd>play / pause</dd>
-      <dt>← →</dt>
-      <dd>step back / forward</dd>
-      <dt>Shift+← →</dt>
-      <dd>a whole {{ unit() || 'step' }}</dd>
-      <dt>Del</dt>
-      <dd>delete the selection</dd>
-      <dt>N</dt>
-      <dd>new graph</dd>
-      <dt>L / F</dt>
-      <dd>layout / fit the view</dd>
-      <dt>Ctrl+Z / Y</dt>
-      <dd>undo / redo</dd>
-    </dl>
-  </app-section>
 </aside>
 
 <main class="stage">
-  <div class="caption"><app-caption [parts]="caption()" /></div>
-  <app-stage-canvas
-    #stage
-    class="canvas editable"
-    [draw]="drawFn"
-    [ctrl]="ctrl"
-    label="Graph: nodes, edges and the algorithm's marks"
-    [caption]="caption()"
-    (pointerdown)="pointerDown($event)"
-    (pointermove)="pointerMove($event)"
-    (pointerup)="pointerUp($event)"
-    (wheel)="wheel($event)"
-    (mousedown)="$event.button === 1 && $event.preventDefault()"
-    (contextmenu)="$event.preventDefault()"
+  <app-tool-bar
+    [items]="toolItems"
+    [active]="tool()"
+    [disabled]="disabledTools()"
+    [zoom]="zoomText()"
+    (picked)="toolAction($event)"
   />
+  <div class="caption"><app-caption [parts]="stageCaption()" /></div>
+  <div class="canvas editable">
+    <app-stage-canvas
+      #stage
+      [draw]="drawFn"
+      [ctrl]="ctrl"
+      label="Graph: nodes, edges and the algorithm's marks"
+      [caption]="stageCaption()"
+      (pointerdown)="pointerDown($event)"
+      (pointermove)="pointerMove($event)"
+      (pointerup)="pointerUp($event)"
+      (pointercancel)="pointerCancel($event)"
+      (pointerleave)="pointerLeave()"
+      (wheel)="wheel($event)"
+      (mousedown)="$event.button === 1 && $event.preventDefault()"
+      (contextmenu)="$event.preventDefault()"
+    />
+    @if (popoverPlace(); as place) {
+      @let sel = selection()!;
+      <div
+        class="popover"
+        role="dialog"
+        [attr.aria-label]="(sel.kind === 'node' ? 'Node ' : 'Edge ') + sel.name"
+        [style.left.px]="place.x"
+        [style.top.px]="place.y"
+        (keydown.escape)="closePopover(); $event.stopPropagation()"
+      >
+        <div class="sel-title">
+          {{ sel.kind === 'node' ? 'Node' : 'Edge' }} {{ sel.name }}
+          <button (click)="closePopover()" title="Close  (Esc)" aria-label="Close">
+            <app-tool-icon icon="M-4 -4 L4 4 M4 -4 L-4 4" />
+          </button>
+        </div>
+        @if (sel.kind === 'node') {
+          <div class="segmented">
+            <button (click)="setStart()">Start here</button>
+            <button (click)="setGoal()">Goal here</button>
+          </div>
+          <button class="wide danger" (click)="deleteSelected()">Delete node (Del)</button>
+        } @else {
+          <label class="field">
+            <span>Weight</span>
+            <input
+              type="number"
+              min="-99"
+              max="999"
+              [value]="sel.weight"
+              (change)="setEdgeWeight($any($event.target).valueAsNumber)"
+            />
+          </label>
+          <div class="segmented">
+            @if (directed()) {
+              <button (click)="reverseEdge()">Reverse</button>
+            }
+            <button class="danger" (click)="deleteSelected()">Delete (Del)</button>
+          </div>
+        }
+      </div>
+    }
+  </div>
   <app-playback-bar [ctrl]="ctrl" [unit]="unit()" />
 </main>
 
@@ -259,7 +245,23 @@
   <span class="chip">{{ entry().family }}</span>
   <p class="description">{{ entry().description }}</p>
 
-  <app-section title="Complexity"><app-stats [items]="properties()" /></app-section>
+  <app-section title="Current step"
+    ><div class="step-card"><app-caption [parts]="caption()" /></div
+  ></app-section>
+  <app-section title="Pseudocode">
+    <app-pseudocode
+      [lines]="entry().pseudocode"
+      [current]="currentLine()"
+      [breakpoints]="ctrl.breakpoints()"
+      (toggle)="ctrl.toggleBreakpoint($event)"
+      (clear)="ctrl.clearBreakpoints()"
+    />
+  </app-section>
+  @if (entry().calls?.length) {
+    <app-section title="Call stack"
+      ><app-call-stack [rows]="callRows()" (hover)="hoveredFrame.set($event)"
+    /></app-section>
+  }
   <app-section title="Counters"><app-stats [items]="counters()" /></app-section>
   @if (entry().graph?.usesMatrix) {
     <app-section title="Distance matrix">
@@ -297,23 +299,7 @@
     </app-section>
   }
   <app-section title="Quiz"><app-quiz [ctrl]="ctrl" /></app-section>
-  <app-section title="Current step"
-    ><div class="step-card"><app-caption [parts]="caption()" /></div
-  ></app-section>
-  @if (entry().calls?.length) {
-    <app-section title="Call stack"
-      ><app-call-stack [rows]="callRows()" (hover)="hoveredFrame.set($event)"
-    /></app-section>
-  }
-  <app-section title="Pseudocode">
-    <app-pseudocode
-      [lines]="entry().pseudocode"
-      [current]="currentLine()"
-      [breakpoints]="ctrl.breakpoints()"
-      (toggle)="ctrl.toggleBreakpoint($event)"
-      (clear)="ctrl.clearBreakpoints()"
-    />
-  </app-section>
+  <app-section title="Complexity"><app-stats [items]="properties()" /></app-section>
   <app-section title="Export">
     <app-export-panel [stage]="stage" [stepLog]="stepLog" [name]="entry().id" [link]="link" />
   </app-section>

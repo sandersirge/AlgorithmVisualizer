@@ -339,7 +339,7 @@ void SortMode::controls() {
 	}
 
 	if (ui::beginSection("View")) {
-		ImGui::Checkbox("Numbers", &showValues_);
+		ui::checkbox("Numbers", &showValues_);
 		ImGui::SetItemTooltip("Values on the bars and indexes below them (when the bars are wide enough).\n"
 		                      "The compared, swapped or written values are always labelled.");
 		ImGui::SameLine();
@@ -360,17 +360,6 @@ void SortMode::controls() {
 			}
 			ImGui::EndTable();
 		}
-		ui::endSection();
-	}
-
-	if (ui::beginSection("Keys")) {
-		ui::keys("Space", "play / pause");
-		ui::keys("← →", "step back / forward");
-		ui::keys("Shift+← →", "a whole step (pass, merge, ...)");
-		ui::keys("Home  End", "restart / jump to the end");
-		ui::keys("+  -", "faster / slower");
-		ui::keys("R", "new random input");
-		ui::keys("[  ]", "hide / show the side panels");
 		ui::endSection();
 	}
 }
@@ -541,7 +530,10 @@ void SortMode::info() {
 	const SortAlgorithm& algo = algorithm();
 	ui::title(algo.name, algo.family);
 	ui::paragraph(algo.description);
-	if (ui::beginSection("Complexity")) {
+	auto complexity = [&algo] {
+		if (!ui::beginSection("Complexity")) {
+			return;
+		}
 		ui::chips({{"Best", std::string(algo.complexity.best)},
 		           {"Average", std::string(algo.complexity.average)},
 		           {"Worst", std::string(algo.complexity.worst)}});
@@ -549,9 +541,10 @@ void SortMode::info() {
 		           {"Stable", algo.stable ? "yes" : "no"},
 		           {"In place", algo.inPlace ? "yes" : "no"}});
 		ui::endSection();
-	}
+	};
 	if (view_ == View::Benchmark) {
 		benchmark_.info(algo);
+		complexity();
 		return;
 	}
 
@@ -564,6 +557,8 @@ void SortMode::info() {
 		counters.emplace_back("helper writes", std::to_string(state.auxWrites));
 	}
 	progressSections(std::move(counters));
+	quizSection();
+	complexity();
 }
 
 void SortMode::playback() {
@@ -603,7 +598,7 @@ bool SortMode::setOption(std::string_view name, std::string_view value) {
 }
 
 void SortMode::soundCheckbox() {
-	ImGui::Checkbox("Sound", &sound_);
+	ui::checkbox("Sound", &sound_);
 	ImGui::SetItemTooltip("A short tone for each comparison and write: low values sound low, high values\n"
 	                      "high. At fast playback only the newest steps are heard. A sweep at the end.");
 	ImGui::SameLine();
@@ -679,6 +674,10 @@ bool SortMode::keyPressed(const sf::Event::KeyPressed& key) {
 	if (view_ == View::Benchmark) {
 		if (key.code == sf::Keyboard::Key::R) {
 			benchmark_.start();
+			return true;
+		}
+		if (key.code == sf::Keyboard::Key::Space) {
+			benchmark_.toggleRunning();
 			return true;
 		}
 		return false;

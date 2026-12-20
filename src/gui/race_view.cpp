@@ -134,11 +134,12 @@ bool RaceView::controls() {
 			// At most MAX_RACERS lanes; at least one stays chosen
 			ImGui::BeginDisabled((!on && count >= MAX_RACERS) || (on && count <= 1));
 			std::string label(all[i].name);
-			if (ImGui::Checkbox(label.c_str(), &on)) {
+			if (ui::checkbox(label.c_str(), &on)) {
 				chosen_[i] = on;
 				changed = true;
 			}
 			ImGui::EndDisabled();
+			ImGui::SetItemTooltip("%s", label.c_str());
 		}
 		ImGui::EndTable();
 	}
@@ -244,15 +245,6 @@ void RaceView::info() {
 		ImGui::PushTextWrapPos(0.f);
 		ui::hint("Cmp = comparisons, Moves = swaps + writes, Total = operations to finish.");
 		ImGui::PopTextWrapPos();
-		ui::endSection();
-	}
-
-	if (ui::beginSection("Keys")) {
-		ui::keys("Space", "play / pause");
-		ui::keys("← →", "one operation (Shift: 10)");
-		ui::keys("Home  End", "start / finish");
-		ui::keys("+  -", "faster / slower");
-		ui::keys("R", "new random input");
 		ui::endSection();
 	}
 }

@@ -8,6 +8,7 @@
 #include "core/paths.hpp"
 #include "core/player.hpp"
 #include "gui/caption.hpp"
+#include "gui/file_dialog.hpp"
 #include "gui/player_mode.hpp"
 
 #include <SFML/Graphics/Color.hpp>
@@ -32,10 +33,14 @@ public:
 	void mouseEvent(const sf::Event& event, sf::Vector2f mouse, sf::FloatRect area) override;
 	bool selectAlgorithm(std::string_view id) override;
 	bool selectPreset(int index) override;
+	std::span<const toolbar::Item> toolbarItems() const override { return toolbar::graphItems(); }
+	ToolbarLook toolbarLook(std::string_view id) const override;
+	// Selects a tool, or undo, redo, layout, fit, zoom_in, zoom_out, zoom (back to 100%)
+	void toolbarAction(std::string_view id) override;
 	// Editing while a node is dragged or an edge drawn
 	status_bar::Info status() const override {
 		status_bar::Info info = PlayerMode::status();
-		if ((dragNode_ >= 0 && dragged_) || edgeFrom_ >= 0) {
+		if ((dragNode_ >= 0 && dragged_) || edgeFrom_ >= 0 || draft_.active()) {
 			info.state = status_bar::State::Editing;
 		}
 		return info;
@@ -89,7 +94,13 @@ private:
 	void layoutGraph();
 	// Replaces the graph with the edge list in importText_ (an undo step); errors go to importErrors_
 	void importEdgeList();
+	// Reads the file importPath_ (UTF-8) into importText_; errors go to importErrors_
+	void loadEdgeFile();
 	void importExportPanel();
+	// A new edge with a weight that fits its length
+	void connect(int from, int to);
+	// Removes a node, else an edge (-1 = none). Returns false when there is neither.
+	bool removeAt(int node, int edge);
 	std::optional<int> nodeAt(sf::Vector2f point, sf::FloatRect area) const;
 	std::optional<int> edgeAt(sf::Vector2f point, sf::FloatRect area) const;
 	// The edge drawn between u and v in the run's state (path searches: the parent link)
@@ -136,6 +147,7 @@ private:
 	// Import and export of edge lists
 	std::string importText_;
 	std::string importPath_;
+	file_dialog::Dialog importDialog_;
 	bool importDirected_ = false;
 	std::vector<std::string> importErrors_;
 	std::string exportNote_;
@@ -145,7 +157,9 @@ private:
 	// Editing
 	int dragNode_ = -1;
 	bool dragged_ = false;
-	int edgeFrom_ = -1; // right-drag from this node makes an edge
+	int edgeFrom_ = -1; // right-drag from this node makes an edge, with any tool
+	toolbar::GraphTool tool_ = toolbar::GraphTool::Select;
+	toolbar::EdgeDraft draft_; // the edge being made with the Add edge tool
 	sf::Vector2f mouse_;
 	int hoverNode_ = -1;
 	int hoverEdge_ = -1;

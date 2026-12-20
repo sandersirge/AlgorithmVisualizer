@@ -48,13 +48,17 @@ std::string key(std::string_view tab, std::string_view id) {
 	return k;
 }
 
+bool defaultOpen(std::string_view key) {
+	return key.ends_with(".complexity") ? false : DEFAULT_OPEN;
+}
+
 bool Store::open(std::string_view key) const {
 	if (auto it = states_.find(key); it != states_.end()) {
 		return it->second;
 	}
 	std::optional<std::string> text = loaded_.get(key);
 	std::optional<bool> state = text ? parseState(*text) : std::nullopt;
-	return state.value_or(DEFAULT_OPEN);
+	return state.value_or(defaultOpen(key));
 }
 
 void Store::set(std::string_view key, bool open) {

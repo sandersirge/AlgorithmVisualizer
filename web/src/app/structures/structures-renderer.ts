@@ -24,10 +24,13 @@ import {
   font,
   mixColour,
   textOn,
+  textScale,
   withAlpha,
 } from '../shared/theme';
 
 const MARGIN = 24;
+/** How far the halo around the node being worked on reaches out of the node */
+const HALO = 8;
 
 export interface StructureFrame {
   state: StructureState;
@@ -362,7 +365,7 @@ export class StructuresRenderer {
         ctx.strokeStyle = withAlpha(THEME.current, 0.45);
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.arc(item.x, item.y, item.r + 7, 0, Math.PI * 2);
+        ctx.arc(item.x, item.y, item.r + HALO - 1, 0, Math.PI * 2);
         ctx.stroke();
       }
       const at =
@@ -371,7 +374,7 @@ export class StructuresRenderer {
           : item;
       ctx.globalAlpha = item.alpha;
       label(ctx, at.x, at.y, String(key), textOn(fill), item.r < 13 ? 11 : 14, true);
-      // Under the node: the AVL height and balance, the heap index; beside a root: its rank
+      // Under the node: the AVL height and balance, the heap index; above a root: its rank
       let below = '';
       let unbalanced = false;
       if (f.kind === StructureKind.Avl) {
@@ -386,9 +389,18 @@ export class StructuresRenderer {
         below = `rank ${cell(state, 1, id)}`;
       }
       if (below) {
-        const x = sets ? item.x + item.r + 22 : item.x;
-        const y = sets ? item.y - item.r * 0.6 : item.y + item.r + 9;
-        label(ctx, x, y, below, unbalanced ? THEME.swap : THEME.muted, 10);
+        // Above a root there are no edges and no neighbours. Clear of the halo around the node
+        // being worked on (always, so labels do not jump).
+        const size = 10 * textScale();
+        const clear = item.r + HALO + 1 + size / 2;
+        label(
+          ctx,
+          item.x,
+          item.y + (sets ? -clear : clear),
+          below,
+          unbalanced ? THEME.swap : THEME.muted,
+          10,
+        );
       }
       ctx.globalAlpha = 1;
     }

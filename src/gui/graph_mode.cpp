@@ -64,6 +64,7 @@ void GraphMode::loadSettings(const Settings& settings) {
 void GraphMode::forgetPointers() {
 	hoverNode_ = hoverEdge_ = -1;
 	dragNode_ = edgeFrom_ = -1;
+	draft_.cancel();
 	dragged_ = false;
 	popupNode_ = popupEdge_ = -1; // an open popup closes instead of editing another node or edge
 	layoutFrom_.clear();
@@ -229,27 +230,58 @@ bool GraphMode::keyPressed(const sf::Event::KeyPressed& key) {
 		generate(true);
 		return true;
 	}
-	if (key.code == Key::F && !key.control) {
-		fitView();
+	if (const toolbar::Item* item = ui::toolbarKey(toolbarItems(), key)) {
+		if (item->kind != toolbar::Kind::Tool || !busy) { // a drag ends with the tool it began with
+			toolbarAction(item->id);
+		}
 		return true;
 	}
-	if (key.code == Key::L && !key.control && !busy) {
-		layoutGraph();
+	if (key.code == Key::Escape && !busy) {
+		toolbarAction("select");
 		return true;
 	}
 	if ((key.code == Key::Delete || key.code == Key::Backspace) && !busy) {
-		if (hoverNode_ >= 0 && hoverNode_ < graph_.nodeCount()) {
-			graph_.removeNode(hoverNode_);
-		} else if (hoverEdge_ >= 0 && hoverEdge_ < graph_.edgeCount()) {
-			graph_.removeEdge(hoverEdge_);
-		} else {
-			return false;
-		}
-		forgetPointers();
-		restartRun();
-		return true;
+		return removeAt(hoverNode_, hoverEdge_);
 	}
 	return playbackKey(key);
+}
+
+ToolbarLook GraphMode::toolbarLook(std::string_view id) const {
+	ToolbarLook look;
+	look.active = id == toolbar::graphToolId(tool_);
+	if (id == "undo") {
+		look.enabled = history_.canUndo() || !(graph_ == committed_);
+	} else if (id == "redo") {
+		look.enabled = history_.canRedo();
+	} else if (id == "layout" || id == "fit") {
+		look.enabled = graph_.nodeCount() > 0;
+	} else if (id == "zoom_out") {
+		look.enabled = zoom_ > MIN_ZOOM;
+	} else if (id == "zoom_in") {
+		look.enabled = zoom_ < MAX_ZOOM;
+	} else if (id == "zoom") {
+		look.text = std::format("{:.0f}%", zoom_ * 100.f);
+	}
+	return look;
+}
+
+void GraphMode::toolbarAction(std::string_view id) {
+	// Zooming with the buttons keeps the middle of the drawing where it is
+	constexpr float STEP = 1.25f;
+	if (toolbar::graphToolFromId(id, tool_)) {
+		draft_.cancel();
+	} else if (id == "undo" || id == "redo") {
+		undoEdit(id == "redo");
+	} else if (id == "layout") {
+		layoutGraph();
+	} else if (id == "fit") {
+		fitView();
+	} else if (id == "zoom_in" || id == "zoom_out") {
+		zoomAt(graphArea(lastArea_).getCenter(), id == "zoom_in" ? STEP : 1.f / STEP, lastArea_);
+	} else if (id == "zoom") {
+		zoom_ = 1.f;
+		pan_ = {};
+	}
 }
 
 void GraphMode::update(double seconds) {

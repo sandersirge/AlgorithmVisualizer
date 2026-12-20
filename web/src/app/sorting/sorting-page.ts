@@ -21,6 +21,8 @@ import { CallStack, CaptionView, Pseudocode, Quiz, Section, Stats } from '../sha
 import { SECTION_TAB } from '../shared/sections';
 import { DrawFn, StageCanvas } from '../shared/stage-canvas';
 import { ScenarioLoader, ScenarioPanel, scenarioFromAddress } from '../shared/scenario-panel';
+import { HelpButton } from '../shared/tool-bar';
+import { HELP_ICON } from '../shared/toolbar';
 import { THEME } from '../shared/theme';
 import { RaceBar } from '../shared/race-bar';
 import { Settings, shareLink, startSettings, urlOptions } from '../shared/settings';
@@ -50,6 +52,7 @@ const MAX_CUSTOM_VALUE = 999;
   imports: [
     Swatch,
     PlaybackBar,
+    HelpButton,
     CaptionView,
     Section,
     Stats,
@@ -70,6 +73,7 @@ const MAX_CUSTOM_VALUE = 999;
 })
 export class SortingPage implements OnInit, OnDestroy {
   protected readonly ctrl = new RunController<SortState>(sortStateOps);
+  protected readonly helpIcon = HELP_ICON;
   protected readonly algorithms = SORT_ALGORITHMS;
   protected readonly families = [...new Set(SORT_ALGORITHMS.map((a) => a.family))];
   protected readonly distributions = ALL_DISTRIBUTIONS.map((d) => ({
@@ -200,7 +204,9 @@ export class SortingPage implements OnInit, OnDestroy {
           ? 'benchmark'
           : bench.finished() && bench.benchmark.series.length > 0
             ? 'finished'
-            : 'paused',
+            : bench.progress() > 0
+              ? 'paused'
+              : 'ready',
         tab: 'Sorting',
         steps: false,
         progress: bench.progress(),
@@ -484,10 +490,12 @@ export class SortingPage implements OnInit, OnDestroy {
       if (e.key === ' ') {
         this.bench.toggleRunning();
         e.preventDefault();
+      } else if ((e.key === 'r' || e.key === 'R') && !e.ctrlKey && !e.metaKey) {
+        this.bench.start();
       }
       return;
     }
-    if (e.key === 'r' || e.key === 'R') {
+    if ((e.key === 'r' || e.key === 'R') && !e.ctrlKey && !e.metaKey) {
       this.newRandom();
       e.preventDefault();
       return;

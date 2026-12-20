@@ -32,6 +32,7 @@
 #include <fstream>
 #include <initializer_list>
 #include <numbers>
+#include <utility>
 
 namespace {
 
@@ -121,6 +122,9 @@ sf::Vector2u scaledSize(sf::Vector2u size, float factor) {
 App::App() : window_(sf::VideoMode(scaledSize(DESIGN_SIZE, 1.f)), "Algorithm Visualizer") {
 	window_.setVerticalSyncEnabled(true);
 	setWindowIcon(window_);
+#ifdef _WIN32
+	file_dialog::setOwner(window_.getNativeHandle());
+#endif
 	imguiReady_ = ImGui::SFML::Init(window_, false);
 	ImGui::GetIO().IniFilename = nullptr; // the layout is fixed; App keeps its own settings file
 	// Tab moves the keyboard focus through the panels' controls (arrows, Space and Enter then work on
@@ -320,9 +324,10 @@ void App::panelEdge(panel_layout::Side side, float height) {
 sf::FloatRect App::canvasArea() const {
 	auto size = sf::Vector2f(window_.getSize());
 	float m = scale::px(theme::CANVAS_MARGIN);
-	return {{leftWidth() + m, m},
+	float top = toolbarHeight() + m;
+	return {{leftWidth() + m, top},
 	        {size.x - leftWidth() - rightWidth() - 2 * m,
-	         size.y - scale::px(theme::PLAYBACK_HEIGHT) - statusHeight() - 2 * m}};
+	         size.y - top - scale::px(theme::PLAYBACK_HEIGHT) - statusHeight() - m}};
 }
 
 bool App::appKey(const sf::Event::KeyPressed& key) {
@@ -452,7 +457,7 @@ void App::leftPanel(float height) {
 		}
 		ImGui::SetCursorPosY(height - 2.f * ImGui::GetFrameHeight() - ImGui::GetStyle().ItemSpacing.y -
 		                     ImGui::GetStyle().WindowPadding.y);
-		if (ImGui::Button("?", ImVec2{width, 0.f})) {
+		if (ImGui::Button("i", ImVec2{width, 0.f})) {
 			openAbout_ = true;
 		}
 		ImGui::SetItemTooltip("About Algorithm Visualizer  (F1)");
@@ -585,11 +590,13 @@ void App::layoutPanels() {
 	ImGui::Begin("Playback", nullptr, PANEL_FLAGS);
 	mode().playback();
 	ImGui::End();
+	toolBar();
 	// The edges last, so they are in front of the panels
 	panelEdge(panel_layout::Side::Left, height);
 	panelEdge(panel_layout::Side::Right, height);
 	statusBar();
 	aboutDialog();
+	shortcutList();
 }
 
 namespace {
@@ -701,9 +708,9 @@ void App::aboutDialog() {
 	// The look of the app: theme, palette, text size, patterns, motion and the interface size
 	ui::section("View");
 	ui::viewSettings();
-	ImGui::Checkbox("Reduce motion (side panels open and close at once)", &layout_.reducedMotion);
+	ui::checkbox("Reduce motion (side panels open and close at once)", &layout_.reducedMotion);
 	ImGui::SetItemTooltip("Also turns off the fades of buttons, tabs and dialogs");
-	ImGui::Checkbox("Status bar (state, step, speed, input and messages along the bottom)", &statusBarOn_);
+	ui::checkbox("Status bar (state, step, speed, input and messages along the bottom)", &statusBarOn_);
 	ImGui::AlignTextToFramePadding();
 	ImGui::TextUnformatted("Interface size");
 	ImGui::SameLine(scale::px(110.f));
@@ -808,6 +815,8 @@ int App::run(const std::optional<Screenshot>& screenshot, const std::filesystem:
 			           : sections::isOption(name)     ? sections::setOption(ui::sectionStore(), name, value)
 			           : name == "status_bar" || name == "app.status_bar"
 			               ? (value == "on" || value == "off") && ((statusBarOn_ = value == "on"), true)
+			           : name == "help"
+			               ? (value == "on" || value == "off") && ((openShortcuts_ = value == "on"), true)
 			               : mode().setOption(name, value);
 			if (!set) {
 				return 2;
@@ -861,7 +870,21 @@ int App::run(const std::optional<Screenshot>& screenshot, const std::filesystem:
 	int frames = 0;
 	int fadeTab = active_; // the tab whose drawing fades in, and how far (1: fully shown)
 	float tabFade = 1.f;
+	auto press = [this](const sf::Event::KeyPressed& key) {
+		const ImGuiIO& io = ImGui::GetIO();
+		if (!io.WantCaptureKeyboard && !appKey(key) && !io.NavVisible) {
+			mode().keyPressed(key);
+		}
+	};
 	while (window_.isOpen()) {
+		// "?" is typed with Shift and another key, which differs per keyboard layout (on some the + key,
+		// the shortcut for faster): a key pressed with Shift waits for the character it makes
+		std::optional<sf::Event::KeyPressed> held;
+		auto release = [&] {
+			if (held) {
+				press(*std::exchange(held, std::nullopt));
+			}
+		};
 		while (const std::optional event = window_.pollEvent()) {
 			const ImGuiIO& io = ImGui::GetIO();
 			// Keyboard navigation of the panels starts with Tab. Until then (and after a mouse click hides
@@ -876,8 +899,16 @@ int App::run(const std::optional<Screenshot>& screenshot, const std::filesystem:
 			} else if (const auto* resized = event->getIf<sf::Event::Resized>()) {
 				window_.setView(sf::View(sf::FloatRect({0.f, 0.f}, sf::Vector2f(resized->size))));
 			} else if (key) {
-				if (!io.WantCaptureKeyboard && !appKey(*key) && !io.NavVisible) {
-					mode().keyPressed(*key);
+				release();
+				if (key->shift && !key->control && !key->alt && !key->system) {
+					held = *key;
+				} else {
+					press(*key);
+				}
+			} else if (const auto* typed = event->getIf<sf::Event::TextEntered>()) {
+				if (typed->unicode == U'?' && !io.WantCaptureKeyboard) {
+					held.reset();
+					openShortcuts_ = true;
 				}
 			} else if (!io.WantCaptureMouse || event->is<sf::Event::MouseButtonReleased>() ||
 			           event->is<sf::Event::FocusLost>()) {
@@ -886,6 +917,7 @@ int App::run(const std::optional<Screenshot>& screenshot, const std::filesystem:
 				mode().mouseEvent(*event, mouse, canvasArea());
 			}
 		}
+		release();
 		if (!window_.isOpen()) {
 			break;
 		}
@@ -1213,10 +1245,28 @@ void App::scenarioSection() {
 	               "The same as a short code (the web app opens it in a link)")) {
 		copyScenarioCode();
 	}
-	float load = ImGui::CalcTextSize("Load").x + ImGui::GetStyle().FramePadding.x * 2.f;
-	ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - load - ImGui::GetStyle().ItemSpacing.x);
+	if (auto file = scenarioDialog_.take()) {
+		scenarioSource_ = displayPath(*file);
+		(void)openScenario(scenarioSource_, false, scenarioMessage_);
+	}
+	bool browse = file_dialog::available();
+	auto wide = [](const char* label) {
+		return ImGui::CalcTextSize(label).x + ImGui::GetStyle().FramePadding.x * 2.f +
+		       ImGui::GetStyle().ItemSpacing.x;
+	};
+	ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - wide("Load") -
+	                        (browse ? wide("Browse…") : 0.f));
 	bool entered = stringField("##scenario", "file, code or link", scenarioSource_);
 	ImGui::SameLine();
+	if (browse) {
+		ImGui::BeginDisabled(file_dialog::busy());
+		if (ui::button("Browse…", {0.f, 0.f}, ui::ButtonKind::Secondary,
+		               "Chooses a scenario file and loads it into this tab")) {
+			scenarioDialog_.open({.title = "Open a scenario", .kind = "Scenarios", .extensions = {"json"}});
+		}
+		ImGui::EndDisabled();
+		ImGui::SameLine();
+	}
 	if ((ui::button("Load", {0.f, 0.f}, ui::ButtonKind::Secondary,
 	                "Loads a scenario file (its path), a code or a web app link into this tab") ||
 	     entered) &&

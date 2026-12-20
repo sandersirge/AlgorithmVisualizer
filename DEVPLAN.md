@@ -135,6 +135,15 @@ Items marked **done** below are released: phase 1 in v1.1.0, 2.1, 2.2, 2.4 and 2
   logic with mirrored tests; `app.status_bar`), and a richer palette (deep indigo dark theme, warm
   light theme, card/borderStrong/accent2/canvasEdge/statusBar roles; theme.spec compares the C++ and
   TS tables).
+- Toolbar and interface fixes (not a numbered item): an edit toolbar above the graph and grid drawing
+  and a `?` shortcut list in every tab; tools, overflow rules, tap-tap edges and all shortcuts are data
+  in `gui/toolbar.hpp` and `web/src/app/shared/toolbar.ts`, kept equal by a table hash in both tests.
+  The Keys and Edit cards are gone; R makes a new input in every tab. Phone layout from 320 px; native
+  file dialogs (`gui/file_dialog`, own thread, no shell); shared playback icons, checkboxes and radio
+  buttons (`gui/ui_controls`, `shared/media-icon.ts`); the explanation panel starts with Current step
+  and Pseudocode, with Complexity folded; status "Ready" at step 0. Open: try the dialogs on macOS and
+  on Linux with a real zenity/kdialog; ideas left: right-click menu, focus mode, marks on the step
+  slider, algorithm search (Ctrl+K), first-run tour.
 - Exports: the web race and benchmark views got the Export section; `--record --motion K` draws each
   step's animation in K frames.
 - Also fixed on the way: grid drags could get stuck when the mouse was released over a panel;

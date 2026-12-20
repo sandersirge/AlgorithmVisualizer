@@ -95,7 +95,12 @@ float flowWidth(long long flow, long long capacity) {
 void GraphMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 	lastArea_ = area;
 	popups();
-	caption::draw(area, captionFor(player_.current()));
+	// While an edge waits for its second node the caption says so
+	Caption shown = captionFor(player_.current());
+	if (draft_.waiting()) {
+		shown = {{std::string(toolbar::graphHint(tool_, true)), theme::TEXT}};
+	}
+	caption::draw(area, shown);
 	const GraphState& state = player_.state();
 	const Event* current = player_.current();
 	bool sameShape =
@@ -393,9 +398,10 @@ void GraphMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 			}
 		}
 	}
-	// The edge being drawn with the right mouse button
-	if (edgeFrom_ != -1) {
-		addLine(shapes, positionOf(edgeFrom_, area), mouse_, px(2.f), theme::ink(140));
+	// The edge being drawn with the right mouse button or the Add edge tool
+	int drawnFrom = edgeFrom_ != -1 ? edgeFrom_ : draft_.from();
+	if (drawnFrom != -1) {
+		addLine(shapes, positionOf(drawnFrom, area), mouse_, px(2.f), theme::ink(140));
 	}
 	// A particle runs along the edge the step considers (reached through, or marked)
 	if (moving && motion_.forward()) {
@@ -487,7 +493,7 @@ void GraphMode::draw(sf::RenderTarget& target, sf::FloatRect area) {
 		} else if ((entry().path || flow) && v == graph_.goal()) {
 			circle.setOutlineColor(theme::GOAL);
 			circle.setOutlineThickness(px(3.5f));
-		} else if (v == hoverNode_) {
+		} else if (v == hoverNode_ || v == drawnFrom) {
 			circle.setOutlineColor(theme::ink(150));
 			circle.setOutlineThickness(px(2.f));
 		}

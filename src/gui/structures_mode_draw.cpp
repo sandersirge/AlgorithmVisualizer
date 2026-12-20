@@ -31,6 +31,9 @@ const sf::Color& BLACK_NODE = theme::active.blackNode;
 const sf::Color& CELL = theme::active.cellOpen;
 const sf::Color& MUTED = theme::active.muted;
 
+// How far (unscaled) the halo around the node being worked on reaches out of the node
+constexpr float HALO = 8.f;
+
 ImU32 u32(sf::Color color) {
 	return IM_COL32(color.r, color.g, color.b, color.a);
 }
@@ -349,14 +352,14 @@ void StructuresMode::drawTree(sf::FloatRect area, const StructureState* before, 
 		         motion::faded(ring, item.alpha), ringWidth);
 		if (isCurrent) {
 			sf::VertexArray halo(sf::PrimitiveType::Triangles);
-			motion::addRing(halo, item.at, item.radius + px(7.f), px(2.f),
+			motion::addRing(halo, item.at, item.radius + px(HALO - 1.f), px(2.f),
 			                motion::faded(theme::CURRENT, 0.45f));
 			target.draw(halo);
 		}
 		sf::Vector2f textAt = id == travelling ? lerp(travelFrom, item.at, t) : item.at;
 		caption::label({textAt.x, textAt.y}, std::to_string(key), labelOn(motion::faded(fill, item.alpha)),
 		               font * (item.radius < px(13.f) ? 0.8f : 1.f), false);
-		// Under the node: the AVL height and balance, the heap index, the union-find rank
+		// Under the node: the AVL height and balance, the heap index; above a root: its union-find rank
 		std::string below;
 		bool unbalanced = false;
 		if (kind() == StructureKind::Avl) {
@@ -371,13 +374,13 @@ void StructuresMode::drawTree(sf::FloatRect area, const StructureState* before, 
 			below = std::format("rank {}", state.cell(1, id));
 		}
 		if (!below.empty()) {
-			// The rank sits beside a root, clear of the edges going down
-			sf::Vector2f at =
-			    sets ? sf::Vector2f{item.at.x + item.radius + px(22.f), item.at.y - item.radius * 0.6f}
-			         : sf::Vector2f{item.at.x, item.at.y + item.radius + px(9.f)};
+			// Above a root there are no edges and no neighbours. Clear of the halo around the node being
+			// worked on (always, so labels do not jump).
+			float size = font * 0.72f;
+			float clear = item.radius + px(HALO + 1.f) + size / 2.f;
+			sf::Vector2f at{item.at.x, item.at.y + (sets ? -clear : clear)};
 			caption::label({at.x, at.y}, below,
-			               u32(motion::faded(unbalanced ? theme::SWAP : MUTED, item.alpha)), font * 0.72f,
-			               false);
+			               u32(motion::faded(unbalanced ? theme::SWAP : MUTED, item.alpha)), size, false);
 		}
 	}
 }

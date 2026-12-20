@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 import { Player } from '../core/player';
+import { MediaIcon } from './media-icon';
 import { RunController } from './run-controller';
 
 const LOG_MIN = Math.log(Player.MIN_SPEED);
@@ -9,21 +10,26 @@ const LOG_MAX = Math.log(Player.MAX_SPEED);
 @Component({
   selector: 'app-playback-bar',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [MediaIcon],
   template: `
     @let c = ctrl();
     <div class="row">
       <div class="buttons">
-        <button title="Restart (Home)" aria-label="Restart" (click)="c.restart()">⏮</button>
+        <button title="Restart (Home)" aria-label="Restart" (click)="c.restart()">
+          <app-media-icon icon="start" />
+        </button>
         @if (unit()) {
           <button
             [title]="'Back one ' + unit() + ' (Shift+←)'"
             [attr.aria-label]="'Back one ' + unit()"
             (click)="c.stepUnitBack()"
           >
-            ⏪
+            <app-media-icon icon="unitBack" />
           </button>
         }
-        <button title="Step back (←)" aria-label="Step back" (click)="c.stepBack()">◀</button>
+        <button title="Step back (←)" aria-label="Step back" (click)="c.stepBack()">
+          <app-media-icon icon="back" />
+        </button>
         <button
           class="play primary"
           [class.playing]="playing()"
@@ -31,10 +37,11 @@ const LOG_MAX = Math.log(Player.MAX_SPEED);
           [attr.aria-label]="playing() ? 'Pause' : 'Play'"
           (click)="c.togglePlay()"
         >
-          <span aria-hidden="true">{{ playing() ? '❚❚ Pause' : '▶ Play' }}</span>
+          <app-media-icon [icon]="playing() ? 'pause' : 'play'" />
+          <span aria-hidden="true">{{ playing() ? 'Pause' : 'Play' }}</span>
         </button>
         <button title="Step forward (→)" aria-label="Step forward" (click)="c.stepForward()">
-          ▶
+          <app-media-icon icon="forward" />
         </button>
         @if (unit()) {
           <button
@@ -42,11 +49,11 @@ const LOG_MAX = Math.log(Player.MAX_SPEED);
             [attr.aria-label]="'Forward one ' + unit()"
             (click)="c.stepUnitForward()"
           >
-            ⏩
+            <app-media-icon icon="unitForward" />
           </button>
         }
         <button title="Jump to the end (End)" aria-label="Jump to the end" (click)="c.toEnd()">
-          ⏭
+          <app-media-icon icon="end" />
         </button>
       </div>
       <label class="speed" title="Steps per second (+ / -)">

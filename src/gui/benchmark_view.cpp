@@ -131,6 +131,14 @@ void BenchmarkView::start() {
 	started_ = true;
 }
 
+void BenchmarkView::toggleRunning() {
+	if (benchmark_.finished()) {
+		start();
+	} else {
+		running_ = !running_;
+	}
+}
+
 void BenchmarkView::runToEnd() {
 	if (!started_) {
 		start();
@@ -171,7 +179,7 @@ void BenchmarkView::controls() {
 			for (std::size_t i = 0; i < all.size(); i++) {
 				ImGui::TableNextColumn();
 				bool on = selected_[i];
-				if (ImGui::Checkbox(std::string(all[i].name).c_str(), &on)) {
+				if (ui::checkbox(std::string(all[i].name).c_str(), &on)) {
 					selected_[i] = on;
 					changed = true;
 				}
@@ -205,7 +213,7 @@ void BenchmarkView::controls() {
 
 	if (ui::beginSection("Count")) {
 		for (BenchmarkMetric metric : ALL_METRICS) {
-			if (ImGui::RadioButton(std::string(metricName(metric)).c_str(), metric_ == metric)) {
+			if (ui::radioButton(std::string(metricName(metric)).c_str(), metric_ == metric)) {
 				metric_ = metric; // the runs already counted everything: nothing to measure again
 			}
 		}

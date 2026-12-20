@@ -129,6 +129,12 @@ void GridMode::buildInfo() {
 	const MazeInfo& maze = buildMaze();
 	ui::title(mazeName(maze.kind), "Maze generation");
 	ui::paragraph(maze.description);
+
+	const std::vector<std::uint8_t>& cells = player_.state().cells;
+	auto walls = std::ranges::count(cells, std::uint8_t{Grid::WALL});
+	progressSections(
+	    {{"open cells", std::to_string(std::ssize(cells) - walls)}, {"walls", std::to_string(walls)}});
+	quizSection();
 	if (ui::beginSection("Complexity")) {
 		ui::chips({{"Time", std::string(maze.time)}, {"Memory", std::string(maze.space)}});
 		ui::paragraph(mazeIsPerfect(maze.kind)
@@ -137,14 +143,10 @@ void GridMode::buildInfo() {
 		ui::paragraph(std::format("When it is built, {} runs on the finished maze.", algorithm().name));
 		ui::endSection();
 	}
-	const std::vector<std::uint8_t>& cells = player_.state().cells;
-	auto walls = std::ranges::count(cells, std::uint8_t{Grid::WALL});
-	progressSections(
-	    {{"open cells", std::to_string(std::ssize(cells) - walls)}, {"walls", std::to_string(walls)}});
 }
 
 void GridMode::buildControls() {
-	ImGui::Checkbox("Watch it being built", &watchBuild_);
+	ui::checkbox("Watch it being built", &watchBuild_);
 	ImGui::SetItemTooltip("Generate plays the maze generator step by step, with the playback bar,\n"
 	                      "captions and pseudocode; the search starts on the finished maze when it ends.");
 	if (building_ && ImGui::Button("Finish it, start the search", ImVec2{-1.f, 0.f})) {

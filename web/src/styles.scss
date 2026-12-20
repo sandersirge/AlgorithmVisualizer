@@ -18,6 +18,7 @@
   --font-stage: calc(18px * var(--text-scale, 1));
   --font-mono: calc(13px * var(--text-scale, 1));
   --control-height: 30px;
+  --check-size: 18px;
   --motion-fast: 120ms;
   --motion-base: 180ms;
   --motion-slow: 240ms;
@@ -71,10 +72,33 @@
   --text-scale: 1;
   --mono: ui-monospace, 'Cascadia Code', 'JetBrains Mono', Consolas, monospace;
   color-scheme: dark;
+  // Thin scrollbars in the theme's colours everywhere (the desktop app's ImGui scrollbars); inherited
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+// Browsers without scrollbar-color
+@supports not (scrollbar-color: auto) {
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: var(--border-strong);
+    border: 2px solid transparent;
+    border-radius: var(--radius-control);
+    background-clip: padding-box;
+  }
 }
 
 * {
   box-sizing: border-box;
+  scrollbar-width: thin;
 }
 
 // Keyboard focus: a clear ring on everything that can be focused (the mouse does not show it)
@@ -248,14 +272,76 @@ input:not([type]) {
   }
 }
 
-input[type='range'],
-input[type='checkbox'],
-input[type='radio'] {
+input[type='range'] {
   accent-color: var(--accent);
 
   &:disabled {
     opacity: 0.5;
     cursor: not-allowed;
+  }
+}
+
+// Checkboxes and radio buttons, as the desktop app's ui::checkbox and ui::radioButton: a field with an
+// edge, filled with the accent when on
+input[type='checkbox'],
+input[type='radio'] {
+  appearance: none;
+  flex: none;
+  display: inline-grid;
+  place-content: center;
+  --box: calc(var(--check-size) * var(--text-scale, 1));
+  width: var(--box);
+  height: var(--box);
+  margin: 0;
+  background: var(--frame);
+  border: var(--border-width) solid var(--border-strong);
+  border-radius: var(--radius-chip);
+  cursor: pointer;
+  transition:
+    background-color var(--motion-fast) var(--ease-out),
+    border-color var(--motion-fast) var(--ease-out);
+
+  &::before {
+    content: '';
+    width: calc(var(--box) * 0.5);
+    height: calc(var(--box) * 0.25);
+    // Two edges of a turned box make the tick (also visible in forced colours)
+    border: solid var(--on-accent);
+    border-width: 0 0 2px 2px;
+    transform: translateY(-15%) rotate(-45deg);
+    opacity: 0;
+    transition: opacity var(--motion-fast) var(--ease-out);
+  }
+
+  &:hover:not(:disabled) {
+    border-color: var(--accent);
+  }
+
+  &:checked {
+    background: var(--accent);
+    border-color: var(--accent);
+
+    &::before {
+      opacity: 1;
+    }
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+}
+
+input[type='radio'] {
+  border-radius: 50%;
+
+  &::before {
+    width: calc(var(--box) * 0.4);
+    height: calc(var(--box) * 0.4);
+    border: none;
+    border-radius: 50%;
+    background: var(--on-accent);
+    transform: none;
   }
 }
 
@@ -347,6 +433,7 @@ summary {
 }
 
 .stage {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -366,6 +453,22 @@ summary {
     min-height: 42px;
     max-width: calc(100% - var(--space-5));
     text-align: center;
+  }
+
+  // Where the "?" button is in the corner (tabs without a toolbar) the caption leaves it free
+  &:has(> app-help-button) .caption {
+    max-width: calc(100% - 88px);
+  }
+
+  // The graph's canvas shares its box with the card of the selected node or edge
+  div.canvas {
+    position: relative;
+    min-height: 0;
+
+    > app-stage-canvas {
+      position: absolute;
+      inset: 0;
+    }
   }
 
   .canvas {
@@ -451,7 +554,7 @@ summary {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  margin-bottom: var(--space-1);
+  min-height: var(--control-height);
   cursor: pointer;
 }
 
@@ -481,10 +584,16 @@ summary {
   list-style: none;
   padding: 0;
   margin: 0;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--space-1) var(--space-3);
   font-size: var(--font-caption);
+
+  // Two columns; an entry too long for half the card takes a row of its own instead of wrapping
+  li {
+    flex: 0 1 auto;
+    min-width: calc((100% - var(--space-3)) / 2);
+  }
 
   // Swatches (app-swatch): squares, or a line for edges
   i {
@@ -504,35 +613,18 @@ summary {
   }
 }
 
-// Key caps and what they do (the desktop app's ui::keys)
-.keys {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: var(--space-1) var(--space-3);
-  margin: 0;
-  font-size: var(--font-caption);
-
-  dt {
-    background: var(--panel-2);
-    border: var(--border-width) solid var(--border);
-    border-radius: var(--radius-chip);
-    padding: 0 var(--space-1);
-    justify-self: start;
-  }
-
-  dd {
-    margin: 0;
-    color: var(--muted);
-  }
-}
-
-// A row of equal buttons (Undo | Redo, Generate | New seed)
+// A row of equal buttons (Undo | Redo, Generate | New seed): labels stay on one line, and a row too
+// narrow for them breaks between the buttons
 .segmented {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
 
   button {
     flex: 1;
+    min-width: max-content;
+    padding-inline: var(--space-2);
+    white-space: nowrap;
   }
 
   & + & {
@@ -550,8 +642,10 @@ summary {
   background: var(--panel-2);
   border: var(--border-width) solid var(--border);
   border-radius: var(--radius-control);
+  flex-wrap: nowrap;
 
   button {
+    min-width: 0;
     min-height: calc(var(--control-height) - var(--space-1) - 2 * var(--border-width));
     padding: 0 var(--space-1);
     border: none;
@@ -572,10 +666,17 @@ summary {
   }
 }
 
+// Stacked: the drawing, then the controls and the explanation, in one scrolling page (app.ts: .page)
 @media (max-width: 1100px) {
   .page-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     height: auto;
+  }
+
+  .controls,
+  .info {
+    border: none;
+    border-top: var(--border-width) solid var(--border);
   }
 
   .stage {
@@ -598,20 +699,6 @@ summary {
 
 .tools button {
   padding: var(--space-1);
-}
-
-.selection {
-  margin-top: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  border: var(--border-width) solid var(--border);
-  border-radius: var(--radius-card);
-  background: var(--panel-2);
-  animation: appear var(--motion-base) var(--ease-out);
-
-  .sel-title {
-    font-weight: 600;
-    margin-bottom: var(--space-2);
-  }
 }
 
 .matrix-wrap {
@@ -692,7 +779,9 @@ summary {
   label {
     display: flex;
     align-items: center;
-    gap: var(--space-1);
+    gap: var(--space-2);
+    min-height: calc(var(--control-height) - var(--space-1));
+    cursor: pointer;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;

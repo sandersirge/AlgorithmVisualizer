@@ -10,6 +10,7 @@ import {
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { Panels, changePanels, panelState } from './shared/panels';
 import { Settings } from './shared/settings';
+import { ShortcutList } from './shared/shortcut-list';
 import { StatusFooter, statusBarSetting } from './shared/status-footer';
 import {
   Look,
@@ -26,7 +27,7 @@ import {
 @Component({
   selector: 'app-root',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, Panels, StatusFooter],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, Panels, StatusFooter, ShortcutList],
   host: {
     '(document:keydown.escape)': 'closeView(true)',
     '(document:pointerdown)': 'outside($event)',
@@ -122,14 +123,18 @@ import {
     @if (statusBar()) {
       <app-status-bar />
     }
+    <app-shortcut-list />
   `,
   styles: `
     :host {
       display: flex;
       flex-direction: column;
       height: 100vh;
+      height: 100dvh; /* a phone's address bar does not push the status bar off the screen */
     }
     header {
+      position: relative;
+      z-index: 20; /* the View popup over the page */
       display: flex;
       align-items: center;
       gap: var(--space-5);
@@ -153,8 +158,12 @@ import {
       display: flex;
       gap: var(--space-1);
       height: 100%;
+      min-width: 0;
+      overflow-x: auto;
+      scrollbar-width: none;
     }
     nav a {
+      flex: none;
       display: flex;
       align-items: center;
       padding: 0 var(--space-3);
@@ -241,6 +250,7 @@ import {
       display: inline-flex;
       align-items: center;
       gap: var(--space-2);
+      min-height: calc(var(--control-height) - var(--space-1));
       cursor: pointer;
     }
     .patterns {
@@ -257,6 +267,44 @@ import {
       /* app-panels sits over the page; panels sliding out are cut off at its sides */
       position: relative;
       overflow-x: clip;
+    }
+    /* Stacked panels scroll here, so the header and the status bar stay on the screen */
+    @media (max-width: 1100px) {
+      .page {
+        overflow-y: auto;
+      }
+    }
+    /* Phones: the tabs in a row of their own (it scrolls when they do not fit) */
+    @media (max-width: 720px) {
+      header {
+        flex-wrap: wrap;
+        height: auto;
+        gap: 0 var(--space-3);
+        padding: var(--space-2) var(--space-3) 0;
+      }
+      nav {
+        order: 1;
+        flex: 1 0 100%;
+        height: calc(40px * var(--text-scale, 1));
+      }
+      nav a {
+        padding: 0 var(--space-2);
+      }
+      .view {
+        position: static;
+      }
+      .popup {
+        top: calc(44px * var(--text-scale, 1));
+        left: var(--space-3);
+        right: var(--space-3);
+        width: auto;
+      }
+    }
+    /* The narrowest phones: room for the name, View and Source in one row */
+    @media (max-width: 360px) {
+      .logo {
+        display: none;
+      }
     }
   `,
 })

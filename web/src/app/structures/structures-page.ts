@@ -42,6 +42,8 @@ import { Settings, shareLink, startSettings, urlOptions } from '../shared/settin
 import { operationsInput, provideStatus, runStatus } from '../shared/status-bar';
 import { DrawFn, StageCanvas } from '../shared/stage-canvas';
 import { ScenarioLoader, ScenarioPanel, scenarioFromAddress } from '../shared/scenario-panel';
+import { HelpButton } from '../shared/tool-bar';
+import { HELP_ICON } from '../shared/toolbar';
 import { THEME, easeInOut } from '../shared/theme';
 import { currentOperation, structureCaption, structureDescribe } from './structure-captions';
 import { StructuresRenderer } from './structures-renderer';
@@ -78,6 +80,7 @@ function hint(kind: StructureKind): string {
   imports: [
     Swatch,
     PlaybackBar,
+    HelpButton,
     CaptionView,
     Section,
     Stats,
@@ -132,6 +135,7 @@ function hint(kind: StructureKind): string {
 })
 export class StructuresPage implements OnInit, OnDestroy {
   protected readonly ctrl = new RunController<StructureState>(structureStateOps);
+  protected readonly helpIcon = HELP_ICON;
   protected readonly structures = DATA_STRUCTURES;
   protected readonly families = [...new Set(DATA_STRUCTURES.map((s) => s.family))];
   protected readonly minSize = MIN_SIZE;

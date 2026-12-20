@@ -14,8 +14,10 @@
 // the web app has the same keys and numbers in web/src/app/shared/sections.ts.
 namespace sections {
 
-// Every section starts open, so a first start shows what earlier versions showed
+// Sections start open, except the Complexity cards
 inline constexpr bool DEFAULT_OPEN = true;
+// Whether a section (by its settings key) is open before it was ever folded or unfolded
+bool defaultOpen(std::string_view key);
 
 // A section's id from its title: lower case, runs of other characters as one '_' ("Current step" ->
 // "current_step", "Measured: x" -> "measured_x")
@@ -23,8 +25,8 @@ std::string slug(std::string_view title);
 // Its settings key: "section.sort.current_step"
 std::string key(std::string_view tab, std::string_view id);
 
-// The open state of every section by key. Keys not set yet come from the loaded settings, else the
-// default (open).
+// The open state of every section by key. Keys not set yet come from the loaded settings, else
+// defaultOpen().
 class Store {
 public:
 	bool open(std::string_view key) const;

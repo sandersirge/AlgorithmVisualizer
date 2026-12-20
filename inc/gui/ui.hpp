@@ -4,12 +4,14 @@
 #include "gui/caption.hpp"
 #include "gui/panel_layout.hpp"
 #include "gui/sections.hpp"
+#include "gui/toolbar.hpp"
 
 #include <SFML/Graphics/Color.hpp>
 #include <SFML/Window/Event.hpp>
 #include <imgui.h>
 
 #include <initializer_list>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -78,6 +80,15 @@ bool button(const char* label, ImVec2 size = {0.f, 0.f}, ButtonKind kind = Butto
             const char* tooltip = nullptr);
 // The colours of a button kind at rest and hovered (the web app's .primary / .danger buttons match)
 ImVec4 buttonColour(ButtonKind kind, bool hovered);
+// The playback buttons' icons, drawn in the button's text colour (the web app's app-media-icon), with an
+// optional label beside the icon (Play); the label is left out when the button is too narrow for both
+enum class MediaIcon { Start, UnitBack, Back, Play, Pause, Forward, UnitForward, End };
+bool mediaButton(const char* id, MediaIcon icon, ImVec2 size, const char* label = nullptr,
+                 ButtonKind kind = ButtonKind::Secondary);
+// A checkbox and a radio button as the web app's (18 px, filled with the accent when on) instead of
+// ImGui's, which are as tall as a button. Return true when clicked.
+bool checkbox(const char* label, bool* on);
+bool radioButton(const char* label, bool selected);
 // Equal segments in a rounded track, the selected one filled (Animation | Race, Pseudocode | Python).
 // `tooltips` may be empty or have one per label. Returns the clicked segment, -1 for none.
 int segmented(const char* id, std::initializer_list<const char*> labels, int selected,
@@ -161,13 +172,9 @@ bool pythonCode(const CodeSnippet& snippet, int current, std::vector<bool>* brea
 int callStack(const std::vector<std::string>& frames);
 // A colour square and a label; two per row when `sameLine` is set for the second
 void legend(sf::Color color, const char* label);
-// Key caps followed by an explanation, e.g. keys("Space", "play / pause")
-void keys(const char* keys, const char* what);
-
-// Undo and Redo buttons side by side (disabled when there is nothing to undo or redo).
-// Returns -1 when Undo was clicked, 1 for Redo, 0 otherwise.
-int undoRedoButtons(bool canUndo, bool canRedo);
 // -1 for Ctrl+Z (undo), 1 for Ctrl+Y or Ctrl+Shift+Z (redo), 0 for any other key
 int undoRedoKey(const sf::Event::KeyPressed& key);
+// The toolbar item whose shortcut is this key (a letter without Ctrl, Alt or Cmd), nullptr for none
+const toolbar::Item* toolbarKey(std::span<const toolbar::Item> items, const sf::Event::KeyPressed& key);
 
 } // namespace ui

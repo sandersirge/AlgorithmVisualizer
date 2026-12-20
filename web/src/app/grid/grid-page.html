@@ -129,7 +129,7 @@
     </label>
     <div class="segmented">
       <button (click)="generate(false)">Generate</button>
-      <button (click)="generate(true)" title="M">New seed (M)</button>
+      <button (click)="generate(true)" title="A new random maze (R)">New seed (R)</button>
     </div>
     <label
       class="check"
@@ -149,42 +149,6 @@
   </app-section>
 
   @if (view() !== 'race') {
-    <app-section title="Edit">
-      <div class="segmented tools">
-        @for (t of tools; track t.id) {
-          <button
-            [class.active]="tool() === t.id"
-            (click)="tool.set(t.id)"
-            [title]="t.label + ' (' + t.key + ')'"
-          >
-            {{ t.label }}
-          </button>
-        }
-      </div>
-      @if (tool() === 'weight') {
-        <label class="field">
-          <span>Weight</span>
-          <input
-            type="range"
-            min="1"
-            max="9"
-            [value]="brushWeight()"
-            (input)="brushWeight.set($any($event.target).valueAsNumber)"
-          />
-          <output>{{ brushWeight() }}</output>
-        </label>
-      }
-      <p class="hint">Drag on the grid to paint; right-drag erases. Drag S and G to move them.</p>
-      <div class="segmented">
-        <button (click)="undo()" [disabled]="!canUndo()" title="Undo (Ctrl+Z)">↶ Undo</button>
-        <button (click)="undo(true)" [disabled]="!canRedo()" title="Redo (Ctrl+Y)">↷ Redo</button>
-      </div>
-      <div class="segmented">
-        <button (click)="clearWalls()">Clear walls</button>
-        <button (click)="clearWeights()">Clear weights</button>
-      </div>
-    </app-section>
-
     <app-section title="View">
       <label class="check"
         ><input
@@ -243,46 +207,11 @@
       <li><app-swatch role="cellWall" />wall</li>
     </ul>
   </app-section>
-
-  @if (view() === 'race') {
-    <app-section title="Keys">
-      <dl class="keys">
-        <dt>Space</dt>
-        <dd>play / pause</dd>
-        <dt>← →</dt>
-        <dd>one operation (Shift: 10)</dd>
-        <dt>Home / End</dt>
-        <dd>start / finish</dd>
-        <dt>+ / -</dt>
-        <dd>faster / slower</dd>
-        <dt>M / D</dt>
-        <dd>new maze / diagonal</dd>
-      </dl>
-    </app-section>
-  } @else {
-    <app-section title="Keys">
-      <dl class="keys">
-        <dt>Space</dt>
-        <dd>play / pause</dd>
-        <dt>← →</dt>
-        <dd>step back / forward</dd>
-        <dt>Shift+← →</dt>
-        <dd>a whole {{ unit() || 'step' }}</dd>
-        <dt>W E H S G</dt>
-        <dd>wall, erase, weight, start, goal</dd>
-        <dt>1 – 9</dt>
-        <dd>weight brush</dd>
-        <dt>M / D</dt>
-        <dd>new maze / diagonal</dd>
-        <dt>Ctrl+Z / Y</dt>
-        <dd>undo / redo</dd>
-      </dl>
-    </app-section>
-  }
 </aside>
 
 <main class="stage">
   @if (view() === 'race') {
+    <app-help-button [icon]="helpIcon" />
     <div class="caption"><app-caption [parts]="raceModel.caption()" /></div>
     <app-stage-canvas
       #raceStage
@@ -294,6 +223,14 @@
     />
     <app-race-bar [ctrl]="$any(raceModel.ctrl)" />
   } @else {
+    <app-tool-bar
+      [items]="toolItems"
+      [active]="tool()"
+      [disabled]="disabledTools()"
+      [brush]="brushWeight()"
+      (brushChange)="brushWeight.set($event)"
+      (picked)="toolAction($event)"
+    />
     <div class="caption"><app-caption [parts]="caption()" /></div>
     <app-stage-canvas
       #stage
@@ -373,17 +310,9 @@
     <span class="chip">{{ shown().family }}</span>
     <p class="description">{{ shown().description }}</p>
 
-    <app-section title="Complexity"><app-stats [items]="properties()" /></app-section>
-    <app-section title="Counters"><app-stats [items]="counters()" /></app-section>
-    <app-section title="Quiz"><app-quiz [ctrl]="ctrl" /></app-section>
     <app-section title="Current step"
       ><div class="step-card"><app-caption [parts]="caption()" /></div
     ></app-section>
-    @if (algorithm().calls?.length && !building()) {
-      <app-section title="Call stack"
-        ><app-call-stack [rows]="callRows()" (hover)="hoveredFrame.set($event)"
-      /></app-section>
-    }
     <app-section title="Pseudocode">
       <app-pseudocode
         [lines]="shown().pseudocode"
@@ -393,6 +322,14 @@
         (clear)="ctrl.clearBreakpoints()"
       />
     </app-section>
+    @if (algorithm().calls?.length && !building()) {
+      <app-section title="Call stack"
+        ><app-call-stack [rows]="callRows()" (hover)="hoveredFrame.set($event)"
+      /></app-section>
+    }
+    <app-section title="Counters"><app-stats [items]="counters()" /></app-section>
+    <app-section title="Quiz"><app-quiz [ctrl]="ctrl" /></app-section>
+    <app-section title="Complexity"><app-stats [items]="properties()" /></app-section>
     <app-section title="Export">
       <app-export-panel [stage]="stage()!" [stepLog]="stepLog" [name]="shown().id" [link]="link" />
     </app-section>

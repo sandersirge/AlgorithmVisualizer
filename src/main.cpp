@@ -66,6 +66,7 @@ Screenshots (the window opens, renders a few frames, saves the picture and close
                           graph tab: zoom=F, layout=on, import=FILE (an edge list);
                           data structures tab: ops="insert 5 3 8, delete 3", size=N, seed=N;
                           any tab: code=python (the Python view next to the pseudocode)
+                          graph, grid tab: tool=edge, tool=weight, ...; any tab: help=on (the shortcuts)
   --preset P              grid maze or graph preset by index
   --hide left|right|both  collapse side panels
   --option layout.left_open=off, layout.right_width=500, reduced_motion=on: panel widths and state

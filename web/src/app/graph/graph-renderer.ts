@@ -581,7 +581,7 @@ export class GraphRenderer {
       const rings: [string, number][] = [];
       if ((s.pathSearch || s.flow) && v === g.start()) rings.push([THEME.start, 3]);
       if ((s.pathSearch || s.flow) && v === g.goal()) rings.push([THEME.goal, 3]);
-      if (v === s.hoverNode) rings.push([THEME.ink, 1.5]);
+      if (v === s.hoverNode || v === s.edgeFrom) rings.push([THEME.ink, 1.5]);
       rings.forEach(([c, lw], i) => {
         ctx.strokeStyle = c;
         ctx.lineWidth = lw;

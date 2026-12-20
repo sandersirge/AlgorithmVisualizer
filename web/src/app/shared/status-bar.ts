@@ -17,6 +17,7 @@ export const NOTICE_SECONDS = 6;
 export const NOTICE_FADE = 1;
 
 export type StatusState =
+  | 'ready'
   | 'playing'
   | 'paused'
   | 'finished'
@@ -71,6 +72,7 @@ export function statusInfo(change: Partial<StatusInfo> = {}): StatusInfo {
 }
 
 const LABELS: Record<StatusState, string> = {
+  ready: 'Ready',
   playing: 'Playing',
   paused: 'Paused',
   finished: 'Finished',
@@ -86,6 +88,11 @@ const LABELS: Record<StatusState, string> = {
 /** "Playing", "Paused", "Race running", ... */
 export function stateLabel(state: StatusState): string {
   return LABELS[state];
+}
+
+/** Not playing: 'ready' at step 0 (nothing has run yet), 'paused' further on */
+export function restState(step: number): StatusState {
+  return step > 0 ? 'paused' : 'ready';
 }
 
 /** The pill: the label with what it counts ("Recording GIF · 42 frames", "Benchmark 40%") */
@@ -256,9 +263,9 @@ export function runStatus<S>(
     ? 'playing'
     : ctrl.quizOn() && p.waitingAtGate()
       ? 'quiz'
-      : p.finished && p.atEnd()
+      : p.cursor > 0 && p.finished && p.atEnd()
         ? 'finished'
-        : 'paused';
+        : restState(p.cursor);
   return statusInfo({
     state,
     tab,
@@ -280,7 +287,13 @@ export function raceStatus<R extends Race<unknown>>(
   ctrl.version();
   const race = ctrl.race;
   return statusInfo({
-    state: ctrl.playing ? 'raceRunning' : ctrl.atEnd() ? 'raceFinished' : 'racePaused',
+    state: ctrl.playing
+      ? 'raceRunning'
+      : race.tick <= 0
+        ? 'ready'
+        : ctrl.atEnd()
+          ? 'raceFinished'
+          : 'racePaused',
     tab,
     algorithm: `${race.laneCount} racers`,
     step: Math.max(0, race.tick),

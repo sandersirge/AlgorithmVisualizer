@@ -37,7 +37,10 @@ template <typename Race>
 status_bar::Info status(const Race& race, const Clock& clock) {
 	using status_bar::State;
 	status_bar::Info info;
-	info.state = clock.playing ? State::RaceRunning : atEnd(race) ? State::RaceFinished : State::RacePaused;
+	info.state = clock.playing      ? State::RaceRunning
+	             : race.tick() <= 0 ? State::Ready
+	             : atEnd(race)      ? State::RaceFinished
+	                                : State::RacePaused;
 	info.algorithm = std::format("{} racers", race.laneCount());
 	info.step = static_cast<std::uint64_t>(std::max(0LL, race.tick()));
 	info.total = static_cast<std::uint64_t>(std::max(0LL, race.length()));
@@ -96,30 +99,31 @@ template <typename Race>
 void bar(Race& race, Clock& clock) {
 	using scale::px;
 	float spacing = ImGui::GetStyle().ItemSpacing.x;
-	float buttonWidth = std::min(px(48.f), (ImGui::GetContentRegionAvail().x - 4.f * spacing) / 5.5f);
+	float buttonWidth = std::min(px(48.f), (ImGui::GetContentRegionAvail().x - 4.f * spacing) / 6.f);
 	const ImVec2 button{buttonWidth, 0.f};
-	if (ui::button("|<", button)) {
+	if (ui::mediaButton("start", ui::MediaIcon::Start, button)) {
 		step(race, clock, -race.tick());
 	}
 	ImGui::SetItemTooltip("Back to the start (Home)");
 	ImGui::SameLine();
-	if (ui::button("<", button)) {
+	if (ui::mediaButton("back", ui::MediaIcon::Back, button)) {
 		step(race, clock, -1);
 	}
 	ImGui::SetItemTooltip("One operation back (Left; Shift: 10)");
 	ImGui::SameLine();
-	if (ui::button(clock.playing ? "Pause###play" : "Play###play", ImVec2{buttonWidth * 1.5f, 0.f},
-	               ui::ButtonKind::Primary)) {
+	if (ui::mediaButton("play", clock.playing ? ui::MediaIcon::Pause : ui::MediaIcon::Play,
+	                    ImVec2{buttonWidth * 2.f, 0.f}, clock.playing ? "Pause" : "Play",
+	                    ui::ButtonKind::Primary)) {
 		togglePlay(race, clock);
 	}
 	ImGui::SetItemTooltip("Play / pause (Space)");
 	ImGui::SameLine();
-	if (ui::button(">", button)) {
+	if (ui::mediaButton("forward", ui::MediaIcon::Forward, button)) {
 		step(race, clock, 1);
 	}
 	ImGui::SetItemTooltip("One operation forward (Right; Shift: 10)");
 	ImGui::SameLine();
-	if (ui::button(">|", button)) {
+	if (ui::mediaButton("end", ui::MediaIcon::End, button)) {
 		toEnd(race, clock);
 	}
 	ImGui::SetItemTooltip("Jump to the finish (End)");

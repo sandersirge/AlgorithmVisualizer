@@ -333,23 +333,11 @@ void StructuresMode::controls() {
 		}
 		ui::endSection();
 	}
-
-	if (ui::beginSection("Keys")) {
-		ui::keys("Space", "play / pause");
-		ui::keys("← →", "step back / forward");
-		ui::keys("Shift+← →", "a whole operation");
-		ui::keys("R", "new random operations");
-		ui::endSection();
-	}
 }
 
 void StructuresMode::info() {
 	ui::title(structure_->name, structure_->family);
 	ui::paragraph(structure_->description);
-	if (ui::beginSection("Complexity")) {
-		ui::chips({{"Time", std::string(structure_->time)}, {"Memory", std::string(structure_->space)}});
-		ui::endSection();
-	}
 
 	const StructureState& s = player_.state();
 	int started = std::max(0, currentOperation() + 1);
@@ -395,6 +383,11 @@ void StructuresMode::info() {
 	}
 	}
 	progressSections(std::move(counters));
+	quizSection();
+	if (ui::beginSection("Complexity")) {
+		ui::chips({{"Time", std::string(structure_->time)}, {"Memory", std::string(structure_->space)}});
+		ui::endSection();
+	}
 }
 
 // Words ------------------------------------------------------------------------------------------

@@ -121,14 +121,20 @@ and Dijkstra with the same path, while greedy best-first is quick but may take a
 
 ![Floyd-Warshall on a graph with negative weights](docs/graph.png)
 
-Build graphs with the mouse (click: node, right-drag: edge, click an edge: weight, right-click a
-node: start/goal/delete, Delete: remove) or start from a preset: random nearest-neighbour graph,
+The **toolbar** above the drawing has the edit tools (select, add node, add edge, delete, start,
+goal), undo and redo, layout, fit and zoom; the grid tab has one with walls, eraser, weights, start
+and goal. In a narrow window the less important buttons move into a *More* menu. *Add edge* works by
+dragging from node to node or by clicking one and then the other, so it also works by touch; on the
+web two fingers zoom and move the view. The *Select* tool does everything with the mouse: click adds
+a node, dragging moves one, right-drag adds an edge, and a click on a node or edge opens its options.
+
+Build your own graph or start from a preset: random nearest-neighbour graph,
 mesh, DAG, negative weights (no negative cycle), a negative cycle, two components, a flow network,
 a bipartite graph, a graph with an Euler circuit, a large random graph (60+ nodes) and a grid mesh.
 Up to 200 nodes (A-Z, then AA, AB, ...); edges can be directed and have negative weights. Zoom with
 the mouse wheel, move the view with the middle button, **Fit view** (F) frames the graph and
 **Layout** (L) arranges it with a force-directed layout. The **Edge list** section imports a pasted
-list or a file (`A B 4` or `1 2 4` per line, weight optional, `#` comments, `directed`, `start A`,
+list or a file picked in a dialog (`A B 4` or `1 2 4` per line, weight optional, `#` comments, `directed`, `start A`,
 `goal B`) and copies or saves the current graph in the same format.
 
 | Family | Algorithms |
@@ -184,7 +190,7 @@ only the part that changed is stored.
 
 **Scenarios:** the *Scenario* section (below Export) saves the tab's input, algorithm and step as a
 JSON file (`algoviz-<tab>-<date>.json` in the same folder) or copies it as a short code that fits in
-a link. *Load* takes a file path, a code or a web app link, and *Paste JSON* takes the text itself;
+a link. *Browse…* (web: *Open file…*) picks a file, *Load* takes a file path, a code or a web app link, and *Paste JSON* takes the text itself;
 files and codes work in both the desktop app and the web version. Loading a grid or graph is one undo
 step. Broken input gives a clear message; an unknown algorithm keeps the current one, with a note.
 In grid rows, `#` is a wall, `.` an open cell and `2`-`9` a weight. From the command line:
@@ -236,12 +242,12 @@ otherwise. Configure with `-DALGOVIZ_BUILD_GUI=OFF` to build only the algorithms
 
 ## Web version
 
-[`web/`](web/README.md) is an Angular 22 app with the same features as the desktop app: all three
+[`web/`](web/README.md) is an Angular 22 app with the same features as the desktop app: all four
 tabs and every algorithm, ported to TypeScript (generator functions in place of the C++ coroutines;
 the same seeds give the same inputs, mazes and graphs), the sorting race and benchmark, the grid race,
 quiz, breakpoints, saved settings and GIF recording. A parity test (`tests/parity_test.cpp` and
 `web/src/app/core/parity.spec.ts`) hashes the events of every algorithm on fixed inputs on both sides
-against one fixture, so the two versions cannot drift apart unnoticed. In place of command line
+against one fixture, so the two versions cannot drift apart unnoticed. It works on phones from 320 px wide. In place of command line
 options the web version takes them in the address, for example
 `#/sorting?view=race&size=40&seed=7&step=120` or `#/graph?algorithm=floyd_warshall&query=A,J`
 (any settings key works, and `no-settings` starts from the defaults); **Copy link** under Export
@@ -263,7 +269,14 @@ npx ng test --watch=false
 | Shift+Left / Shift+Right | a whole step back / forward: a pass, merge, partition, node expansion, ... |
 | Home / End | restart / jump to the end |
 | + / - | faster / slower |
-| R | new random input / maze / graph |
+| ? | the list of shortcuts of the current tab |
+| R | new random input / maze / graph / operations; in the benchmark: measure again |
+| V A E X S G (graph) | tools: select, add node, add edge, delete, set start, set goal |
+| L / F (graph) | arrange the nodes / fit the view |
+| Delete (graph) | delete the node or edge that is selected or under the mouse |
+| W E H S G (grid) | tools: wall, erase, weight, start, goal |
+| 1-9 / D (grid) | paint this weight / diagonal moves on or off |
+| Esc (graph, grid) | cancel the edge, back to the default tool |
 | Ctrl+[ / Ctrl+] (or [ and ]) | hide / show the left and right panel |
 | Ctrl+Z / Ctrl+Y | undo / redo an edit of the grid or graph (also Ctrl+Shift+Z) |
 | F1 | about: version, links and licences |
@@ -278,7 +291,7 @@ menu, or the system setting). Every category in the panels is a card that folds 
 Fold states are remembered as `section.<tab>.<id>` and can be set with
 `--option section.grid.maze=closed` (web: `?section.grid.maze=closed`).
 
-The status bar along the bottom shows what runs (playing, paused, finished, editing, recording a GIF,
+The status bar along the bottom shows what runs (ready, playing, paused, finished, editing, recording a GIF,
 quiz, race, benchmark), the step and percentage, the speed (click it to change the speed), the input,
 the theme (click it to switch) and the last message, which fades after a few seconds. It drops its
 least important items in a narrow window; turn it off under View (`--option status_bar=off`).
@@ -287,6 +300,8 @@ The app remembers its settings between runs (window size, open panels and their 
 speeds, input sizes and view options) in `%APPDATA%\AlgorithmVisualizer\settings.ini` on Windows,
 `~/Library/Application Support/AlgorithmVisualizer/` on macOS and `~/.config/algorithm-visualizer/`
 on Linux. Start with `algoviz --no-settings` to ignore them; `algoviz --help` lists all options.
+
+The file dialog on Linux needs `zenity` or `kdialog`; without them, type the path.
 
 On high-DPI screens the interface scales with the screen (Windows: the monitor's DPI; Linux:
 `GDK_SCALE`/`QT_SCALE_FACTOR`; macOS scales the window itself). The size can also be set by hand in

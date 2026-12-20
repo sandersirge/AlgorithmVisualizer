@@ -46,15 +46,29 @@ import { Settings, shareLink, startSettings, urlOptions } from '../shared/settin
 import { DrawFn, StageCanvas } from '../shared/stage-canvas';
 import { ScenarioLoader, ScenarioPanel, scenarioFromAddress } from '../shared/scenario-panel';
 import { THEME } from '../shared/theme';
+import { ToolBar, ToolIcon } from '../shared/tool-bar';
+import {
+  EdgeDraft,
+  GRAPH_ITEMS,
+  GraphTool,
+  Press,
+  byKey,
+  graphHint,
+  isGraphTool,
+  pressAction,
+} from '../shared/toolbar';
 import { Wording, captionWords, worded } from './graph-captions';
 import {
   GraphRenderer,
   GraphView,
   IDENTITY_VIEW,
+  MAX_ZOOM,
+  MIN_ZOOM,
   edgeAt,
   fitView,
   groupColour,
   nodeAt,
+  nodePosition,
   toGraph,
   zoomAt,
 } from './graph-renderer';
@@ -87,6 +101,12 @@ const MATRIX_SHOWN = 30;
 const LAYOUT_TIME = 600;
 /** Import errors listed at most */
 const ERRORS_SHOWN = 6;
+/** One click on the zoom buttons */
+const ZOOM_STEP = 1.25;
+/** A finger that moved less than this (px) tapped */
+const TAP_SLOP = 10;
+/** The size the popover of a node or edge is placed for (px) */
+const POPOVER = { width: 230, height: 130, gap: 26 };
 
 @Component({
   selector: 'app-graph-page',
@@ -95,6 +115,8 @@ const ERRORS_SHOWN = 6;
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     Swatch,
+    ToolBar,
+    ToolIcon,
     PlaybackBar,
     CaptionView,
     Section,
@@ -118,6 +140,49 @@ const ERRORS_SHOWN = 6;
       border: var(--border-width) solid var(--border);
       border-radius: var(--radius-control);
       padding: var(--space-1) var(--space-2);
+    }
+    .file {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+    }
+    .file button {
+      flex: none;
+    }
+    .file .hint {
+      min-width: 0;
+      margin: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .popover {
+      position: absolute;
+      z-index: 2;
+      width: 230px;
+      max-width: calc(100% - 2 * var(--space-2));
+      padding: var(--space-2) var(--space-3) var(--space-3);
+      cursor: default;
+      background: var(--popup);
+      border: var(--border-width) solid var(--border-strong);
+      border-radius: var(--radius-card);
+      box-shadow: 0 6px 24px rgb(0 0 0 / 0.3);
+      animation: fade-in var(--motion-fast) var(--ease-out);
+    }
+    .sel-title {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: var(--space-2);
+      font-weight: 600;
+    }
+    .sel-title button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      min-height: 28px;
+      padding: 0;
     }
   `,
   host: { class: 'page-grid', '(window:keydown)': 'onKey($event)' },
@@ -161,13 +226,21 @@ export class GraphPage implements OnInit, OnDestroy {
     return `${this.graph.nodeCount()} nodes, ${this.graph.edgeCount()} edges`;
   });
   /** Zoom and pan of the drawing */
-  private view: GraphView = IDENTITY_VIEW;
+  private readonly viewSignal = signal<GraphView>(IDENTITY_VIEW);
+  private get view(): GraphView {
+    return this.viewSignal();
+  }
+  private set view(view: GraphView) {
+    this.viewSignal.set(view);
+  }
   private panFrom: [number, number] | null = null;
   /** A layout moves the nodes from these positions (null: no animation) */
   private layoutFrom: GraphNode[] | null = null;
   private layoutStart = 0;
   // Import and export of edge lists
   protected readonly importText = signal('');
+  /** The name of the file last read into the box */
+  protected readonly importFile = signal('');
   protected readonly importDirected = signal(false);
   protected readonly importErrors = signal<string[]>([]);
   protected readonly exportNote = signal('');
@@ -186,6 +259,51 @@ export class GraphPage implements OnInit, OnDestroy {
   private dragNode = -1;
   private dragged = false;
   private edgeFrom = -1;
+  // The toolbar above the drawing (shared/toolbar.ts)
+  protected readonly toolItems = GRAPH_ITEMS;
+  protected readonly tool = signal<GraphTool>('select');
+  protected readonly zoomText = computed(() => `${Math.round(this.viewSignal().zoom * 100)}%`);
+  protected readonly disabledTools = computed(() => {
+    this.graphVersion();
+    const off: string[] = [];
+    if (!this.canUndo()) off.push('undo');
+    if (!this.canRedo()) off.push('redo');
+    if (this.graph.nodeCount() === 0) off.push('layout', 'fit');
+    if (this.viewSignal().zoom <= MIN_ZOOM) off.push('zoom_out');
+    if (this.viewSignal().zoom >= MAX_ZOOM) off.push('zoom_in');
+    return off;
+  });
+  /** The edge being made with the Add edge tool, and whether it waits for the second node */
+  private readonly draft = new EdgeDraft();
+  protected readonly draftWaiting = signal(false);
+  /** The card beside the selected node or edge is open */
+  private readonly popover = signal(false);
+  protected readonly popoverPlace = computed(() => {
+    if (!this.popover() || !this.selection()) return null;
+    const canvas = this.stage().element;
+    const [w, h] = [canvas.clientWidth, canvas.clientHeight];
+    const view = this.viewSignal();
+    const edge = this.graph.edges()[this.selectedEdge()];
+    const ends = edge ? [edge.from, edge.to] : [this.selectedNode()];
+    const at = ends.map((n) => nodePosition(this.graph, n, w, h, view));
+    const x = at.reduce((sum, p) => sum + p[0], 0) / at.length;
+    const y = at.reduce((sum, p) => sum + p[1], 0) / at.length;
+    // Under it, or over it near the bottom; always inside the drawing
+    const below = y + POPOVER.gap;
+    const top = below + POPOVER.height > h ? y - POPOVER.gap - POPOVER.height : below;
+    return {
+      x: Math.max(8, Math.min(w - POPOVER.width - 8, x - POPOVER.width / 2)),
+      y: Math.max(8, Math.min(h - POPOVER.height - 8, top)),
+    };
+  });
+  /** Fingers on the drawing; two of them zoom and move the view */
+  private readonly touches = new Map<number, [number, number]>();
+  private pinch: { view: GraphView; middle: [number, number]; distance: number } | null = null;
+  /** After a second finger nothing is edited until all are up */
+  private touchesSpent = false;
+  /** Where a finger went down, and what its tap does when it comes up in the same place */
+  private touchFrom: [number, number] | null = null;
+  private tap: (() => void) | null = null;
   private hoverNode = -1;
   private hoverEdge = -1;
   private mouse: [number, number] = [0, 0];
@@ -197,6 +315,10 @@ export class GraphPage implements OnInit, OnDestroy {
   );
   protected readonly isMatching = computed(() => this.entry().id === 'hopcroft_karp');
   protected readonly caption = follow(this.ctrl, () => this.captionFor(this.ctrl.player.current()));
+  /** The caption over the drawing: while an edge waits for its second node it says so */
+  protected readonly stageCaption = computed((): Caption =>
+    this.draftWaiting() ? [{ text: graphHint(this.tool(), true) }] : this.caption(),
+  );
   protected readonly currentLine = follow(this.ctrl, () => this.ctrl.player.current()?.line ?? -1);
   protected readonly callRows = follow(this.ctrl, () =>
     this.ctrl.player.state.frames.map((f) => this.ctrl.callText(f)),
@@ -372,7 +494,7 @@ export class GraphPage implements OnInit, OnDestroy {
       hoverNode: this.hoverNode,
       hoverEdge: this.hoverEdge,
       selectedEdge: this.selectedEdge(),
-      edgeFrom: this.edgeFrom,
+      edgeFrom: this.edgeFrom >= 0 ? this.edgeFrom : this.draft.from,
       mouse: this.mouse,
       callNodes: this.entry().path ? s.frames.map((f) => f.args[0]) : [],
       view: this.view,
@@ -430,6 +552,9 @@ export class GraphPage implements OnInit, OnDestroy {
     // ?zoom=2: zoomed around the middle (as the desktop --option zoom=2)
     const zoom = Number(urlOptions().get('zoom'));
     if (zoom >= 0.25 && zoom <= 12) this.view = { zoom, panX: 0, panY: 0 };
+    // ?tool=edge: the toolbar's tool (as the desktop --option tool=edge)
+    const tool = urlOptions().get('tool') ?? '';
+    if (isGraphTool(tool)) this.tool.set(tool);
     // ?layout=on: the force-directed layout (as the desktop --option layout=on)
     if (urlOptions().get('layout') === 'on') {
       this.layoutGraph();
@@ -601,6 +726,7 @@ export class GraphPage implements OnInit, OnDestroy {
     file.text().then(
       (text) => {
         this.importText.set(text);
+        this.importFile.set(file.name);
         this.importErrors.set([]);
       },
       () => this.importErrors.set([`Could not read ${file.name}`]),
@@ -660,16 +786,18 @@ export class GraphPage implements OnInit, OnDestroy {
     this.graph.setGoal(this.selectedNode());
     this.changed();
   }
+  /** The card's node or edge; without a card the one under the mouse, else the last selected */
   protected deleteSelected(): void {
-    if (this.selectedEdge() >= 0) {
-      this.remember();
-      this.graph.removeEdge(this.selectedEdge());
-    } else if (this.selectedNode() >= 0) {
-      this.remember();
-      this.graph.removeNode(this.selectedNode());
-    } else {
-      return;
-    }
+    const hovered = !this.popover() && (this.hoverNode >= 0 || this.hoverEdge >= 0);
+    if (hovered) this.remove(this.hoverNode, this.hoverEdge);
+    else this.remove(this.selectedNode(), this.selectedEdge());
+  }
+  /** Removes a node, else an edge (-1: none) */
+  private remove(node: number, edge: number): void {
+    if (node < 0 && edge < 0) return;
+    this.remember();
+    if (node >= 0) this.graph.removeNode(node);
+    else this.graph.removeEdge(edge);
     this.forget();
     this.changed();
   }
@@ -697,6 +825,52 @@ export class GraphPage implements OnInit, OnDestroy {
 
   // Editing with the mouse ------------------------------------------------------------------------
 
+  /** Selects a tool, or does what the toolbar's button says */
+  protected toolAction(id: string): void {
+    if (isGraphTool(id)) {
+      this.tool.set(id);
+      this.cancelDraft();
+      this.closePopover();
+      return;
+    }
+    const canvas = this.stage().element;
+    const [w, h] = [canvas.clientWidth, canvas.clientHeight];
+    switch (id) {
+      case 'undo':
+      case 'redo':
+        return this.undo(id === 'redo');
+      case 'layout':
+        return this.layoutGraph();
+      case 'fit':
+        return this.fit();
+      // Zooming with the buttons keeps the middle of the drawing where it is
+      case 'zoom_in':
+      case 'zoom_out': {
+        const factor = id === 'zoom_in' ? ZOOM_STEP : 1 / ZOOM_STEP;
+        this.view = zoomAt(this.view, w, h, w / 2, h / 2, factor);
+        return;
+      }
+      case 'zoom':
+        this.view = IDENTITY_VIEW;
+    }
+  }
+
+  private cancelDraft(): void {
+    this.draft.cancel();
+    this.draftWaiting.set(false);
+    this.editing.set(false);
+  }
+
+  protected closePopover(): void {
+    this.popover.set(false);
+  }
+
+  private select(node: number, edge: number, popover = false): void {
+    this.selectedNode.set(node);
+    this.selectedEdge.set(edge);
+    this.popover.set(popover);
+  }
+
   private local(e: PointerEvent): [number, number, number, number] {
     const rect = this.stage().element.getBoundingClientRect();
     return [e.clientX - rect.left, e.clientY - rect.top, rect.width, rect.height];
@@ -705,6 +879,16 @@ export class GraphPage implements OnInit, OnDestroy {
   protected pointerDown(e: PointerEvent): void {
     const [x, y, w, h] = this.local(e);
     (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
+    this.mouse = [x, y];
+    const touch = e.pointerType === 'touch';
+    if (touch) {
+      this.touches.set(e.pointerId, [x, y]);
+      if (this.touches.size > 1) {
+        this.startPinch();
+        return;
+      }
+    }
+    if (this.busy()) return; // one thing at a time
     if (e.button === 1) {
       // The middle button moves the view
       this.panFrom = [x - this.view.panX, y - this.view.panY];
@@ -713,35 +897,112 @@ export class GraphPage implements OnInit, OnDestroy {
     }
     const node = nodeAt(this.graph, w, h, x, y, this.view);
     if (e.button === 2) {
+      this.cancelDraft();
+      this.closePopover();
       if (node >= 0) this.edgeFrom = node;
       this.editing.set(node >= 0);
+      if (node < 0) {
+        const edge = edgeAt(this.graph, w, h, x, y, this.view);
+        if (edge >= 0) this.select(-1, edge, true);
+      }
       return;
     }
     if (e.button !== 0) return;
-    if (node >= 0) {
-      this.dragNode = node;
-      this.dragged = false;
-      return;
-    }
-    const edge = edgeAt(this.graph, w, h, x, y, this.view);
-    if (edge >= 0) {
-      this.selectedEdge.set(edge);
-      this.selectedNode.set(-1);
+    const edge = node >= 0 ? -1 : edgeAt(this.graph, w, h, x, y, this.view);
+    if (this.popover() && node < 0 && edge < 0) {
+      this.closePopover(); // a click beside the card only closes it
       return;
     }
     // Nodes live in the unit square (the faint frame when zoomed out)
     const [gx, gy] = toGraph(this.view, w, h, x, y);
-    if (gx < 0 || gy < 0 || gx > 1 || gy > 1) return;
-    this.remember();
-    const added = this.graph.addNode(gx, gy);
-    this.selectedNode.set(added);
-    this.selectedEdge.set(-1);
-    this.changed();
+    const inside = gx >= 0 && gy >= 0 && gx <= 1 && gy <= 1;
+    const action = pressAction(this.tool(), node >= 0, edge >= 0, inside);
+    this.touchFrom = touch ? [x, y] : null;
+    if (action === 'dragNode') {
+      this.dragNode = node;
+      this.dragged = false;
+    } else if (action === 'draftEdge') {
+      this.draft.press(node);
+      this.draftWaiting.set(false);
+      this.editing.set(this.draft.active);
+    } else if (touch) {
+      // A second finger may still make it a pinch: a tap counts when the finger comes up
+      this.tap = () => this.press(action, node, edge, gx, gy);
+    } else {
+      this.press(action, node, edge, gx, gy);
+    }
+  }
+
+  /** What a click does at once (dragging a node or an edge goes on in pointerMove and pointerUp) */
+  private press(action: Press, node: number, edge: number, gx: number, gy: number): void {
+    switch (action) {
+      case 'editEdge':
+        return this.select(-1, edge, true);
+      case 'addNode':
+        this.remember();
+        this.select(this.graph.addNode(gx, gy), -1);
+        return this.changed();
+      case 'deleteNode':
+      case 'deleteEdge':
+        return this.remove(node, edge);
+      case 'setStart':
+      case 'setGoal':
+        this.remember();
+        if (action === 'setStart') this.graph.setStart(node);
+        else this.graph.setGoal(node);
+        return this.changed();
+    }
+  }
+
+  private busy(): boolean {
+    const drafting = this.draft.active && !this.draft.waiting;
+    return this.dragNode >= 0 || this.edgeFrom >= 0 || !!this.panFrom || drafting;
+  }
+
+  /** The middle of the first two fingers and their distance */
+  private fingers(): { middle: [number, number]; distance: number } {
+    const [a, b] = [...this.touches.values()];
+    return {
+      middle: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2],
+      distance: Math.max(1, Math.hypot(a[0] - b[0], a[1] - b[1])),
+    };
+  }
+
+  /** A second finger: what the first one began is dropped, and the two zoom and move the view */
+  private startPinch(): void {
+    this.dropGesture();
+    this.touchesSpent = true;
+    this.pinch = { view: this.view, ...this.fingers() };
+  }
+
+  /** Ends a drag without its click; a node keeps the place it was dragged to */
+  private dropGesture(): void {
+    const moved = this.dragNode >= 0 && this.dragged;
+    this.dragNode = this.edgeFrom = -1;
+    this.panFrom = this.touchFrom = this.tap = null;
+    this.cancelDraft();
+    if (moved) this.changed();
   }
 
   protected pointerMove(e: PointerEvent): void {
     const [x, y, w, h] = this.local(e);
     this.mouse = [x, y];
+    if (this.touches.has(e.pointerId)) {
+      this.touches.set(e.pointerId, [x, y]);
+      if (this.pinch && this.touches.size > 1) {
+        const { view, middle, distance } = this.pinch;
+        const now = this.fingers();
+        const zoomed = zoomAt(view, w, h, ...middle, now.distance / distance);
+        const [dx, dy] = [now.middle[0] - middle[0], now.middle[1] - middle[1]];
+        this.view = { ...zoomed, panX: zoomed.panX + dx, panY: zoomed.panY + dy };
+      }
+      if (this.touchesSpent) return;
+      if (this.touchFrom) {
+        // A finger is never quite still: nothing moves until it is clearly dragged
+        if (Math.hypot(x - this.touchFrom[0], y - this.touchFrom[1]) < TAP_SLOP) return;
+        this.touchFrom = this.tap = null;
+      }
+    }
     if (this.panFrom) {
       this.view = { ...this.view, panX: x - this.panFrom[0], panY: y - this.panFrom[1] };
       return;
@@ -751,6 +1012,7 @@ export class GraphPage implements OnInit, OnDestroy {
     if (this.dragNode >= 0) {
       if (!this.dragged) this.remember();
       this.dragged = true;
+      this.closePopover();
       this.editing.set(true);
       const [gx, gy] = toGraph(this.view, w, h, x, y);
       this.graph.moveNode(this.dragNode, gx, gy);
@@ -759,33 +1021,62 @@ export class GraphPage implements OnInit, OnDestroy {
 
   protected pointerUp(e: PointerEvent): void {
     const [x, y, w, h] = this.local(e);
+    if (this.touches.delete(e.pointerId)) {
+      if (this.touches.size < 2) this.pinch = null;
+      if (this.touchesSpent) {
+        this.touchesSpent = this.touches.size > 0;
+        return;
+      }
+    }
     if (this.panFrom) {
       this.panFrom = null;
       return;
     }
+    if (this.tap) {
+      this.tap();
+      this.tap = this.touchFrom = null;
+      return;
+    }
+    const node = nodeAt(this.graph, w, h, x, y, this.view);
     if (this.dragNode >= 0) {
       if (this.dragged)
         this.changed(); // positions change the A* heuristic
-      else {
-        this.selectedNode.set(this.dragNode);
-        this.selectedEdge.set(-1);
-      }
+      else this.select(this.dragNode, -1, true);
       this.dragNode = -1;
     } else if (this.edgeFrom >= 0) {
-      const node = nodeAt(this.graph, w, h, x, y, this.view);
-      if (node >= 0 && node !== this.edgeFrom) {
-        this.remember();
-        const weight = Math.max(1, Math.round(this.graph.length(this.edgeFrom, node) / 4));
-        this.selectedEdge.set(this.graph.addEdge(this.edgeFrom, node, weight));
-        this.selectedNode.set(-1);
-        this.changed();
-      } else if (node >= 0) {
-        this.selectedNode.set(node);
-        this.selectedEdge.set(-1);
-      }
+      if (node >= 0 && node !== this.edgeFrom) this.connect(this.edgeFrom, node);
+      else if (node >= 0) this.select(node, -1, true);
       this.edgeFrom = -1;
+    } else if (this.draft.active) {
+      const from = this.draft.from;
+      const to = this.draft.release(node);
+      if (to >= 0) {
+        this.draft.cancel();
+        this.connect(from, to);
+      }
+      this.draftWaiting.set(this.draft.waiting);
     }
-    this.editing.set(false);
+    this.editing.set(this.draft.active);
+  }
+
+  /** The browser took the pointer (a system gesture): nothing is added */
+  protected pointerCancel(e: PointerEvent): void {
+    this.touches.delete(e.pointerId);
+    if (this.touches.size < 2) this.pinch = null;
+    this.touchesSpent = this.touches.size > 0;
+    this.dropGesture();
+  }
+
+  protected pointerLeave(): void {
+    this.hoverNode = this.hoverEdge = -1;
+  }
+
+  /** A new edge with a weight that fits its length */
+  private connect(from: number, to: number): void {
+    this.remember();
+    const weight = Math.max(1, Math.round(this.graph.length(from, to) / 4));
+    this.select(-1, this.graph.addEdge(from, to, weight));
+    this.changed();
   }
 
   /** The wheel zooms around the mouse */
@@ -812,25 +1103,26 @@ export class GraphPage implements OnInit, OnDestroy {
       e.preventDefault();
       return;
     }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === 'Delete' || e.key === 'Backspace') {
-      this.deleteSelected();
+      if (!this.busy()) this.deleteSelected();
       e.preventDefault();
       return;
     }
     if (e.key === 'Escape') {
+      // The card first, then an edge that waits, and back to the default tool
+      const card = this.popover();
       this.forget();
+      if (!card) this.tool.set('select');
       return;
     }
-    if (!e.ctrlKey && !e.metaKey && (e.key === 'n' || e.key === 'N')) {
-      this.generate(true);
+    if (['r', 'R', 'n', 'N'].includes(e.key)) {
+      this.generate(true); // N: the key before R was the same in every tab
       return;
     }
-    if (!e.ctrlKey && !e.metaKey && (e.key === 'f' || e.key === 'F')) {
-      this.fit();
-      return;
-    }
-    if (!e.ctrlKey && !e.metaKey && (e.key === 'l' || e.key === 'L')) {
-      this.layoutGraph();
+    const item = byKey(GRAPH_ITEMS, e.key);
+    if (item && item.id !== 'help') {
+      if (item.kind !== 'tool' || !this.busy()) this.toolAction(item.id);
       return;
     }
     if (this.ctrl.key(e)) e.preventDefault();
@@ -854,6 +1146,9 @@ export class GraphPage implements OnInit, OnDestroy {
     this.selectedEdge.set(-1);
     this.layoutFrom = null;
     this.hoverNode = this.hoverEdge = this.dragNode = this.edgeFrom = -1;
+    this.tap = null;
+    this.cancelDraft();
+    this.closePopover();
     this.query.set(null);
   }
 
@@ -941,7 +1236,7 @@ export class GraphPage implements OnInit, OnDestroy {
         { text: 'Play', colour: THEME.path },
         { text: ' (Space) or step with ' },
         { text: '→', colour: THEME.path },
-        { text: '   ·   click: add node, right-drag: add edge', colour: muted },
+        { text: `   ·   ${graphHint(this.tool())}`, colour: muted },
       ];
     }
     const s = this.ctrl.player.state;

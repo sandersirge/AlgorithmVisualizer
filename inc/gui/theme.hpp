@@ -163,6 +163,8 @@ inline constexpr float FONT_CAPTION = 12.f, FONT_BODY = 14.f, FONT_SECTION = 11.
                        FONT_STAGE = 18.f, FONT_MONO = 13.f;
 // Height of buttons, fields and sliders at text size 100%
 inline constexpr float CONTROL_HEIGHT = 30.f;
+// Checkboxes and radio buttons
+inline constexpr float CHECK_SIZE = 18.f;
 // Motion durations (milliseconds): hover and press fades, opening sections, larger changes
 inline constexpr float MOTION_FAST = 120.f, MOTION_BASE = 180.f, MOTION_SLOW = 240.f;
 // The one ease-out curve: cubic-bezier(0.33, 1, 0.68, 1) (ease-out cubic)
@@ -191,6 +193,7 @@ inline constexpr Token TABLE[] = {
     {"font-stage", FONT_STAGE},
     {"font-mono", FONT_MONO},
     {"control-height", CONTROL_HEIGHT},
+    {"check-size", CHECK_SIZE},
     {"motion-fast", MOTION_FAST},
     {"motion-base", MOTION_BASE},
     {"motion-slow", MOTION_SLOW},

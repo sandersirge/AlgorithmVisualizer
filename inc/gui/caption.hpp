@@ -28,6 +28,8 @@ inline float height() {
 // A larger font for captions (set once by the app after loading fonts; nullptr = the default font)
 void setFont(ImFont* font);
 ImFont* font();
+// Room the caption leaves free at each side of the area (the "?" button in its corner)
+void setSideRoom(float pixels);
 
 // Draws the caption centred at the top of area (with ImGui, on top of the SFML drawing)
 void draw(sf::FloatRect area, const Caption& parts);

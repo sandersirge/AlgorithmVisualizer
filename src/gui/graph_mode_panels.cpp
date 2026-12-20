@@ -6,6 +6,7 @@
 #include "core/edge_list.hpp"
 #include "core/random.hpp"
 #include "core/settings.hpp"
+#include "gui/file_dialog.hpp"
 #include "gui/playback.hpp"
 #include "gui/scale.hpp"
 #include "gui/theme.hpp"
@@ -264,17 +265,8 @@ void GraphMode::controls() {
 			forgetPointers();
 			restartRun();
 		}
-		if (ImGui::Button("Layout (L)", ImVec2{px(140.f), 0.f})) {
-			layoutGraph();
-		}
-		ImGui::SetItemTooltip(
-		    "Arranges the nodes with a force-directed layout: edges pull, nodes push apart");
-		ImGui::SameLine();
-		if (ImGui::Button("Fit view (F)", ImVec2{-1.f, 0.f})) {
-			fitView();
-		}
 		bool directed = graph_.directed();
-		if (ImGui::Checkbox("Directed", &directed)) {
+		if (ui::checkbox("Directed", &directed)) {
 			graph_.setDirected(directed);
 			restartRun();
 		}
@@ -285,30 +277,12 @@ void GraphMode::controls() {
 		ui::endSection();
 	}
 
-	if (ui::beginSection("Edit")) {
-		ui::keys("Click", "add a node");
-		ui::keys("Drag", "move a node");
-		ui::keys("Right-drag", "edge to another node");
-		ui::keys("Right-click", "node: start, goal, delete");
-		ui::keys("Click edge", "weight, direction, delete");
-		ui::keys("Delete", "remove what is under the mouse");
-		ui::keys("Wheel", "zoom at the mouse");
-		ui::keys("Middle-drag", "move the view");
-		ui::keys("Ctrl+Z  Ctrl+Y", "undo / redo an edit");
-		ui::keys("Shift+\u2190 \u2192", "a whole step (edge, round, ...)");
-		if (int action =
-		        ui::undoRedoButtons(history_.canUndo() || !(graph_ == committed_), history_.canRedo())) {
-			undoEdit(action > 0);
-		}
-		ui::endSection();
-	}
-
 	importExportPanel();
 
 	if (ui::beginSection("View")) {
-		ImGui::Checkbox("Weights", &showWeights_);
+		ui::checkbox("Weights", &showWeights_);
 		ImGui::SameLine();
-		ImGui::Checkbox("Values", &showValues_);
+		ui::checkbox("Values", &showValues_);
 		ImGui::SetItemTooltip("Distances, keys, indexes and labels next to the nodes");
 		motionCheckbox();
 		ui::endSection();
@@ -383,7 +357,23 @@ void GraphMode::controls() {
 	ui::endSection();
 }
 
+void GraphMode::loadEdgeFile() {
+	std::ifstream in{file_dialog::pathFromUtf8(importPath_)};
+	std::stringstream text;
+	text << in.rdbuf();
+	if (in) {
+		importText_ = text.str();
+		importErrors_.clear();
+	} else {
+		importErrors_ = {std::format("Could not read {}", importPath_)};
+	}
+}
+
 void GraphMode::importExportPanel() {
+	if (auto file = importDialog_.take()) {
+		importPath_ = file_dialog::pathToUtf8(*file);
+		loadEdgeFile();
+	}
 	if (!ui::beginSection("Edge list")) {
 		return;
 	}
@@ -395,20 +385,22 @@ void GraphMode::importExportPanel() {
 	ImGui::SetItemTooltip("Replaces the graph (undo brings it back). Also: '#' comments, \"directed\", "
 	                      "\"start A\", \"goal B\", a lone node \"K\".");
 	ImGui::SameLine();
-	ImGui::Checkbox("Directed##import", &importDirected_);
+	ui::checkbox("Directed##import", &importDirected_);
+	if (file_dialog::available()) {
+		ImGui::BeginDisabled(file_dialog::busy());
+		if (ui::button("Browse…", ImVec2{-1.f, 0.f}, ui::ButtonKind::Secondary,
+		               "Chooses a text file and reads it into the box above")) {
+			importDialog_.open({.title = "Open an edge list",
+			                    .kind = "Edge lists",
+			                    .extensions = {"txt", "csv", "tsv", "edges"}});
+		}
+		ImGui::EndDisabled();
+	}
 	ImGui::SetNextItemWidth(-px(70.f));
 	inputLine("##path", "or a file to load", importPath_);
 	ImGui::SameLine();
 	if (ImGui::Button("Load", ImVec2{-1.f, 0.f})) {
-		std::ifstream in{std::filesystem::path(importPath_)};
-		std::stringstream text;
-		text << in.rdbuf();
-		if (in) {
-			importText_ = text.str();
-			importErrors_.clear();
-		} else {
-			importErrors_ = {std::format("Could not read {}", importPath_)};
-		}
+		loadEdgeFile();
 	}
 	if (ImGui::Button("Copy this graph", ImVec2{px(140.f), 0.f})) {
 		std::string list = formatEdgeList(graph_);
@@ -453,7 +445,7 @@ Caption GraphMode::captionFor(const Event* event) const {
 		        {"Play", theme::PATH},
 		        {" (Space) or step with "},
 		        {"→", theme::PATH},
-		        {"   ·   click: add node, right-drag: add edge", MUTED}};
+		        {std::format("   ·   {}", toolbar::graphHint(tool_)), MUTED}};
 	}
 	const GraphState& state = player_.state();
 	const CaptionWords& words = captionWords(entry().id(), entry().family());
@@ -619,6 +611,10 @@ bool GraphMode::setOption(std::string_view name, std::string_view value) {
 		queryTo_ = to;
 		return true;
 	}
+	// tool=edge: the toolbar's tool
+	if (name == "tool") {
+		return toolbar::graphToolFromId(value, tool_);
+	}
 	// zoom=2: zoom around the middle of the view
 	if (name == "zoom") {
 		std::string text(value);
@@ -727,8 +723,9 @@ void GraphMode::matrixTable() {
 	}
 	ImGuiTableFlags flags = ImGuiTableFlags_Borders | ImGuiTableFlags_ScrollX | ImGuiTableFlags_ScrollY |
 	                        ImGuiTableFlags_SizingFixedFit;
+	// The whole table when it fits in half the panel, else it scrolls inside
 	float height =
-	    std::min(ImGui::GetContentRegionAvail().y, ImGui::GetFrameHeight() * static_cast<float>(n + 2));
+	    std::min(ImGui::GetWindowHeight() / 2.f, ImGui::GetFrameHeight() * static_cast<float>(n + 2));
 	if (ImGui::BeginTable("matrix", n + 1, flags, ImVec2{0.f, std::max(px(80.f), height)})) {
 		ImGui::TableSetupScrollFreeze(1, 1);
 		ImGui::TableSetupColumn("");
@@ -789,36 +786,26 @@ void GraphMode::info() {
 	const Entry& e = entry();
 	ui::title(e.name(), e.family());
 	ui::paragraph(e.path ? e.path->description : e.graph->description);
-	if (ui::beginSection("Complexity")) {
-		ui::chips({{"Time", std::string(e.path ? e.path->time : e.graph->time)},
-		           {"Memory", std::string(e.path ? e.path->space : e.graph->space)}});
-		if (e.path && runGraph_->hasNegativeWeight() && !e.path->negativeWeights) {
-			ui::note(std::format(
-			    "This graph has negative weights: {} may give a wrong answer. Bellman-Ford handles them.",
-			    e.path->name));
-		}
-		if (e.graph && e.graph->kind == GraphKind::Directed && !runGraph_->directed()) {
-			ui::note("Needs a directed graph: tick Directed or pick the DAG preset.");
-		}
-		if (e.graph && e.graph->kind == GraphKind::Undirected && runGraph_->directed()) {
-			ui::note(UNDIRECTED_NOTE, ui::ACCENT);
-		}
-		if (e.graph && e.graph->family == "Flow and matching") {
-			ui::paragraph(
-			    e.graph->id == "hopcroft_karp"
-			        ? "Try the Bipartite preset. The sides are found by colouring the graph."
-			        : "Weights are capacities. The source is the start node, the sink the goal node: "
-			          "try the Flow network preset.");
-		}
-		if (e.graph && e.graph->id == "hierholzer" && ALL_PRESETS[presetIndex_] != GraphPreset::Euler) {
-			ui::paragraph(EULER_HINT);
-		}
-		if (e.path && e.path->usesHeuristic) {
-			ui::paragraph(
-			    "h = straight-line distance \u00D7 the smallest weight per length of any edge, so it never "
-			    "overestimates (0 with negative weights).");
-		}
-		ui::endSection();
+	// Warnings and what to try stay in sight, not in the folded Complexity card
+	if (e.path && runGraph_->hasNegativeWeight() && !e.path->negativeWeights) {
+		ui::note(std::format(
+		    "This graph has negative weights: {} may give a wrong answer. Bellman-Ford handles them.",
+		    e.path->name));
+	}
+	if (e.graph && e.graph->kind == GraphKind::Directed && !runGraph_->directed()) {
+		ui::note("Needs a directed graph: tick Directed or pick the DAG preset.");
+	}
+	if (e.graph && e.graph->kind == GraphKind::Undirected && runGraph_->directed()) {
+		ui::note(UNDIRECTED_NOTE, ui::ACCENT);
+	}
+	if (e.graph && e.graph->family == "Flow and matching") {
+		ui::hint("%s", e.graph->id == "hopcroft_karp"
+		                   ? "Try the Bipartite preset. The sides are found by colouring the graph."
+		                   : "Weights are capacities. The source is the start node, the sink the goal node: "
+		                     "try the Flow network preset.");
+	}
+	if (e.graph && e.graph->id == "hierholzer" && ALL_PRESETS[presetIndex_] != GraphPreset::Euler) {
+		ui::hint("%s", EULER_HINT);
 	}
 
 	const GraphState& state = player_.state();
@@ -867,4 +854,15 @@ void GraphMode::info() {
 	}
 	progressSections(std::move(counters));
 	matrixTable();
+	quizSection();
+	if (ui::beginSection("Complexity")) {
+		ui::chips({{"Time", std::string(e.path ? e.path->time : e.graph->time)},
+		           {"Memory", std::string(e.path ? e.path->space : e.graph->space)}});
+		if (e.path && e.path->usesHeuristic) {
+			ui::paragraph(
+			    "h = straight-line distance \u00D7 the smallest weight per length of any edge, so it never "
+			    "overestimates (0 with negative weights).");
+		}
+		ui::endSection();
+	}
 }

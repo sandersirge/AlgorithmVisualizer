@@ -8,8 +8,13 @@ import { Settings, startSettings } from './settings';
  * app's gui/sections.hpp (tests/gui_logic_test.cpp testSections and sections.spec.ts check the same).
  */
 
-/** Every section starts open, so a first visit shows what earlier versions showed */
+/** Sections start open, except the Complexity cards */
 export const DEFAULT_OPEN = true;
+
+/** Whether a section is open before it was ever folded or unfolded (a saved state wins) */
+export function defaultOpen(key: string): boolean {
+  return key.endsWith('.complexity') ? false : DEFAULT_OPEN;
+}
 
 /** A section's id from its title: lower case, runs of other characters as one '_' */
 export function slug(title: string): string {
@@ -31,14 +36,14 @@ function parseState(text: string | undefined): boolean | null {
   return null;
 }
 
-/** The open state of every section by key; keys not set come from the loaded settings, else open */
+/** The open state of every section by key; keys not set: the loaded settings, else defaultOpen() */
 export class SectionStore {
   private readonly states = new Map<string, boolean>();
 
   constructor(private readonly loaded: Settings = Settings.parse(null, false)) {}
 
   open(key: string): boolean {
-    return this.states.get(key) ?? parseState(this.loaded.get(key)) ?? DEFAULT_OPEN;
+    return this.states.get(key) ?? parseState(this.loaded.get(key)) ?? defaultOpen(key);
   }
   set(key: string, open: boolean): void {
     this.states.set(key, open);

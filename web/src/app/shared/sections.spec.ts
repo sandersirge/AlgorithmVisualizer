@@ -37,6 +37,20 @@ describe('sections', () => {
     expect(store.open('section.sort.keys')).toBe(true);
   });
 
+  it('folds Complexity until it is opened; a saved state wins', () => {
+    const key = 'section.graph.complexity';
+    const store = new SectionStore();
+    expect(store.open(key)).toBe(false);
+    store.toggle(key);
+    expect(store.open(key)).toBe(true);
+    const saved = Settings.parse(null, false);
+    store.save(saved);
+    expect(new SectionStore(Settings.parse(saved.serialize(), false)).open(key)).toBe(true);
+    expect(new SectionStore(Settings.parse(JSON.stringify({ [key]: 'closed' }))).open(key)).toBe(
+      false,
+    );
+  });
+
   it('round trips through the settings', () => {
     const store = new SectionStore();
     store.set('section.sort.keys', false);

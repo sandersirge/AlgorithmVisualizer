@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/gif_writer.hpp"
+#include "gui/file_dialog.hpp"
 #include "gui/mode.hpp"
 #include "gui/panel_layout.hpp"
 
@@ -86,6 +87,11 @@ private:
 	float statusHeight() const;
 	void statusBar();
 	void watchNotices();
+	// The toolbar above the drawing area (app_toolbar.cpp): its height (0 in tabs without edit tools,
+	// where only the "?" button floats over the drawing), drawing it, and the list of shortcuts
+	float toolbarHeight() const;
+	void toolBar();
+	void shortcutList();
 	// Keys the app handles itself (quit, panels, about). Returns true when used.
 	bool appKey(const sf::Event::KeyPressed& key);
 	Mode& mode() { return *modes_[static_cast<size_t>(active_)]; }
@@ -131,6 +137,7 @@ private:
 	float dragWidth_ = 0.f;
 	bool imguiReady_ = false;
 	bool openAbout_ = false;
+	bool openShortcuts_ = false;
 	float scaleSetting_ = 0.f;           // interface scale chosen by the user; 0 = automatic
 	std::filesystem::path settingsFile_; // empty: settings are not kept (screenshots)
 
@@ -145,7 +152,8 @@ private:
 	};
 	std::optional<Recording> recording_;
 	sf::Texture captureTexture_;
-	std::string exportMessage_;   // "Saved ..." after an export
+	std::string exportMessage_; // "Saved ..." after an export
+	file_dialog::Dialog scenarioDialog_;
 	std::string scenarioSource_;  // the Load field: a file, code or link
 	std::string scenarioJson_;    // the Paste JSON box
 	std::string scenarioMessage_; // what the last save, copy or load did

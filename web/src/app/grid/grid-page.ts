@@ -49,13 +49,14 @@ import { SECTION_TAB } from '../shared/sections';
 import { DrawFn, StageCanvas } from '../shared/stage-canvas';
 import { ScenarioLoader, ScenarioPanel, scenarioFromAddress } from '../shared/scenario-panel';
 import { THEME } from '../shared/theme';
+import { HelpButton, ToolBar } from '../shared/tool-bar';
+import { GRID_ITEMS, GridTool, HELP_ICON, byKey, gridHint, isGridTool } from '../shared/toolbar';
 import { RaceBar } from '../shared/race-bar';
 import { Settings, shareLink, startSettings, urlOptions } from '../shared/settings';
 import { GridRaceModel, MAX_RACERS } from './grid-race-model';
 import { GridRenderer, cellAt, gridLayout, setColour } from './grid-renderer';
 import { Swatch } from '../shared/swatch';
 
-type Tool = 'wall' | 'erase' | 'weight' | 'start' | 'goal';
 type Drag = 'none' | 'paint' | 'erase' | 'weight' | 'start' | 'goal';
 
 /** While painting, the run restarts at most this often (ms), and once more when the mouse is released */
@@ -69,6 +70,8 @@ const MAX_UNDO = 100;
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     Swatch,
+    ToolBar,
+    HelpButton,
     PlaybackBar,
     CaptionView,
     Section,
@@ -96,13 +99,9 @@ export class GridPage implements OnInit, OnDestroy {
     name: heuristicName(h),
   }));
   protected readonly mazes = ALL_MAZES.map((k) => ({ kind: k, name: mazeName(k) }));
-  protected readonly tools: { id: Tool; label: string; key: string }[] = [
-    { id: 'wall', label: 'Wall', key: 'W' },
-    { id: 'erase', label: 'Erase', key: 'E' },
-    { id: 'weight', label: 'Weight', key: 'H' },
-    { id: 'start', label: 'Start', key: 'S' },
-    { id: 'goal', label: 'Goal', key: 'G' },
-  ];
+  /** The toolbar above the drawing (shared/toolbar.ts) */
+  protected readonly toolItems = GRID_ITEMS;
+  protected readonly helpIcon = HELP_ICON;
 
   protected readonly algorithm = signal<PathAlgorithm>(findPath('astar')!);
   /** The estimate of the informed searches, and weighted A*'s w in tenths (settings grid.heuristic, grid.weight) */
@@ -112,7 +111,7 @@ export class GridPage implements OnInit, OnDestroy {
   protected readonly columns = signal(41);
   protected readonly rows = signal(27);
   protected readonly diagonal = signal(true);
-  protected readonly tool = signal<Tool>('wall');
+  protected readonly tool = signal<GridTool>('wall');
   protected readonly brushWeight = signal(5);
   protected readonly maze = signal(MazeKind.RecursiveBacktracker);
   protected readonly seed = signal(1);
@@ -121,6 +120,10 @@ export class GridPage implements OnInit, OnDestroy {
   protected readonly hoveredFrame = signal(-1);
   protected readonly canUndo = signal(false);
   protected readonly canRedo = signal(false);
+  protected readonly disabledTools = computed(() => [
+    ...(this.canUndo() ? [] : ['undo']),
+    ...(this.canRedo() ? [] : ['redo']),
+  ]);
   protected readonly hoverText = signal('');
   protected readonly view = signal<'animation' | 'race'>('animation');
   /** What loading ?scenario= said */
@@ -298,6 +301,9 @@ export class GridPage implements OnInit, OnDestroy {
     this.ctrl.start();
     if (view === 'race') this.setView('race');
     // ?step=N: open at that step (or operation, in a race)
+    // ?tool=weight: the toolbar's tool (as the desktop --option tool=weight)
+    const tool = urlOptions().get('tool') ?? '';
+    if (isGridTool(tool)) this.tool.set(tool);
     const step = Number(urlOptions().get('step'));
     if (step > 0) {
       if (view === 'race') this.raceModel.ctrl.seek(step);
@@ -574,9 +580,17 @@ export class GridPage implements OnInit, OnDestroy {
 
   // Editing ---------------------------------------------------------------------------------------
 
+  /** Selects a tool, or does what the toolbar's button says */
+  protected toolAction(id: string): void {
+    if (isGridTool(id)) this.tool.set(id);
+    else if (id === 'undo' || id === 'redo') this.undo(id === 'redo');
+    else if (id === 'clear_walls') this.clearWalls();
+    else if (id === 'clear_weights') this.clearWeights();
+  }
+
   protected pointerDown(e: PointerEvent): void {
     const cell = this.cellUnder(e);
-    if (cell < 0) return;
+    if (cell < 0 || this.drag !== 'none') return; // one thing at a time (a second finger)
     (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
     e.preventDefault();
     if (cell === this.grid.start) this.drag = 'start';
@@ -699,9 +713,13 @@ export class GridPage implements OnInit, OnDestroy {
       this.ctrl.key(e);
       return;
     }
-    const tool = this.tools.find((t) => t.key.toLowerCase() === e.key.toLowerCase());
-    if (tool) {
-      this.tool.set(tool.id);
+    const item = byKey(GRID_ITEMS, e.key);
+    if (item && item.id !== 'help') {
+      this.toolAction(item.id);
+      return;
+    }
+    if (e.key === 'Escape') {
+      this.tool.set('wall');
       return;
     }
     if (e.key >= '1' && e.key <= '9') {
@@ -709,8 +727,8 @@ export class GridPage implements OnInit, OnDestroy {
       this.tool.set('weight');
       return;
     }
-    if (e.key === 'm' || e.key === 'M') {
-      this.generate(true);
+    if (['r', 'R', 'm', 'M'].includes(e.key)) {
+      this.generate(true); // M: the key before R was the same in every tab
       return;
     }
     if (e.key === 'd' || e.key === 'D') {
@@ -937,7 +955,7 @@ export class GridPage implements OnInit, OnDestroy {
         { text: 'Play', colour: THEME.path },
         { text: ' (Space) or step with ' },
         { text: '→', colour: THEME.path },
-        { text: '   ·   paint walls, drag the start and goal', colour: muted },
+        { text: `   ·   ${gridHint(this.tool())}`, colour: muted },
       ];
     }
     if (this.ctrl.player.atEnd()) {

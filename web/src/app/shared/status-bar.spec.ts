@@ -16,6 +16,7 @@ import {
   operationsInput,
   percent,
   pillText,
+  restState,
   sizeText,
   speedText,
   stateLabel,
@@ -28,6 +29,8 @@ describe('status bar', () => {
   it('names the states', () => {
     expect(stateLabel('playing')).toBe('Playing');
     expect(stateLabel('raceFinished')).toBe('Race finished');
+    expect(stateLabel(restState(0))).toBe('Ready');
+    expect(stateLabel(restState(1))).toBe('Paused');
     expect(pillText(statusInfo({ state: 'recording', frames: 42 }))).toBe(
       'Recording GIF · 42 frames',
     );

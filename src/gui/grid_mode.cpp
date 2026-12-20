@@ -416,6 +416,10 @@ bool GridMode::setOption(std::string_view name, std::string_view value) {
 		restartRun();
 		return true;
 	}
+	if (name == "tool") {
+		toolbarAction(value);
+		return toolId(tool_) == value;
+	}
 	if (name != "edit") {
 		return PlayerMode::setOption(name, value);
 	}
@@ -694,7 +698,7 @@ void GridMode::controls() {
 			resizeGrid();
 		}
 		bool diagonal = grid_.diagonal();
-		if (ImGui::Checkbox("Diagonal moves", &diagonal)) {
+		if (ui::checkbox("Diagonal moves", &diagonal)) {
 			grid_.setDiagonal(diagonal);
 			restartRun();
 		}
@@ -721,55 +725,19 @@ void GridMode::controls() {
 			generate(true);
 		}
 		buildControls();
-		if (ImGui::Button("Clear walls", ImVec2{scale::px(140.f), 0.f})) {
-			grid_.clearWalls();
-			gridEdited();
-		}
-		ImGui::SameLine();
-		if (ImGui::Button("Clear weights", ImVec2{-1.f, 0.f})) {
-			grid_.clearWeights();
-			gridEdited();
-		}
 		ui::endSection();
 	}
 
 	if (view_ != View::Race) {
-		// The left mouse button draws with the tool
-		if (ui::beginSection("Edit")) {
-			auto toolButton = [this](const char* label, Tool tool) {
-				if (ImGui::RadioButton(label, tool_ == tool)) {
-					tool_ = tool;
-				}
-			};
-			toolButton("Wall", Tool::Wall);
-			ImGui::SameLine();
-			toolButton("Erase", Tool::Erase);
-			ImGui::SameLine();
-			toolButton("Weight", Tool::Weight);
-			toolButton("Start", Tool::Start);
-			ImGui::SameLine();
-			toolButton("Goal", Tool::Goal);
-			if (tool_ == Tool::Weight) {
-				ui::field("Weight");
-				ImGui::SliderInt("##brush_weight", &brushWeight_, 2, Grid::MAX_WEIGHT);
-			}
-			ui::paragraph("Right mouse button erases. Drag the start (green) and goal (red) to move them.");
-			if (int action =
-			        ui::undoRedoButtons(history_.canUndo() || !(grid_ == committed_), history_.canRedo())) {
-				undoEdit(action > 0);
-			}
-			ui::endSection();
-		}
-
 		if (ui::beginSection("View")) {
-			ImGui::Checkbox("Numbers", &showNumbers_);
+			ui::checkbox("Numbers", &showNumbers_);
 			ImGui::SetItemTooltip("Weights and distances in the cells (when the cells are big enough)");
 			ImGui::SameLine();
-			ImGui::Checkbox("Parents", &showTree_);
+			ui::checkbox("Parents", &showTree_);
 			ImGui::SetItemTooltip("A line from each reached cell towards the cell it was reached from:\n"
 			                      "together they form the search tree, and the path follows them back.");
 			ImGui::SameLine();
-			ImGui::Checkbox("Recent", &showRecent_);
+			ui::checkbox("Recent", &showRecent_);
 			ImGui::SetItemTooltip("The cells changed by the last steps glow and fade out");
 			motionCheckbox();
 			ui::endSection();
@@ -821,19 +789,6 @@ void GridMode::controls() {
 			}
 			ImGui::EndTable();
 		}
-		ui::endSection();
-	}
-
-	if (view_ == View::Race) {
-		return;
-	}
-	if (ui::beginSection("Keys")) {
-		ui::keys("Space", "play / pause");
-		ui::keys("\u2190 \u2192", "step back / forward");
-		ui::keys("Shift+\u2190 \u2192", "a whole step (pass, merge, ...)");
-		ui::keys("R", "generate again");
-		ui::keys("Ctrl+Z  Ctrl+Y", "undo / redo an edit");
-		ui::keys("[  ]", "hide / show the side panels");
 		ui::endSection();
 	}
 }
@@ -908,7 +863,7 @@ Caption GridMode::captionFor(const Event* event) const {
 		        {"Play", theme::PATH},
 		        {" (Space) or step with "},
 		        {"→", theme::PATH},
-		        {"   ·   paint walls, drag the start and goal", muted}};
+		        {std::format("   ·   {}", toolbar::gridHint(toolId(tool_))), muted}};
 	}
 	if (player_.atEnd()) {
 		const std::vector<int>& path = tracer_->path();
@@ -1192,13 +1147,8 @@ void GridMode::info() {
 	const PathAlgorithm& algo = algorithm();
 	ui::title(algo.name, algo.family);
 	ui::paragraph(algo.description);
-	if (ui::beginSection("Complexity")) {
-		ui::chips({{"Time", std::string(algo.time)}, {"Memory", std::string(algo.space)}});
-		ui::paragraph(std::format("Finds {}.", optimalityText(algo)));
-		if (algo.ignoresWeights && !runGrid_->uniform()) {
-			ui::note("This grid has weights; this algorithm ignores them.");
-		}
-		ui::endSection();
+	if (algo.ignoresWeights && !runGrid_->uniform()) {
+		ui::note("This grid has weights; this algorithm ignores them.");
 	}
 
 	const GraphState& state = player_.state();
@@ -1223,6 +1173,12 @@ void GridMode::info() {
 		counters.push_back({"path cost", std::format("{:.1f}", static_cast<double>(pathCost()) / 10.0)});
 	}
 	progressSections(std::move(counters));
+	quizSection();
+	if (ui::beginSection("Complexity")) {
+		ui::chips({{"Time", std::string(algo.time)}, {"Memory", std::string(algo.space)}});
+		ui::paragraph(std::format("Finds {}.", optimalityText(algo)));
+		ui::endSection();
+	}
 }
 
 void GridMode::update(double seconds) {
@@ -1254,10 +1210,74 @@ bool GridMode::keyPressed(const sf::Event::KeyPressed& key) {
 		generate(true);
 		return true;
 	}
+	using Key = sf::Keyboard::Key;
+	bool plain = !key.control && !key.alt && !key.system;
+	if (key.code == Key::D && plain && drag_ == Drag::None) {
+		grid_.setDiagonal(!grid_.diagonal());
+		restartRun();
+		return true;
+	}
 	if (view_ == View::Race) {
 		return race_.keyPressed(key);
 	}
+	if (const toolbar::Item* item = ui::toolbarKey(toolbarItems(), key)) {
+		if (drag_ == Drag::None) { // a stroke ends with the tool it began with
+			toolbarAction(item->id);
+		}
+		return true;
+	}
+	if (key.code == Key::Escape && drag_ == Drag::None) {
+		tool_ = Tool::Wall;
+		return true;
+	}
+	// 1 to 9: paint this weight (the quiz takes 1 to 4 while it waits)
+	if (key.code >= Key::Num1 && key.code <= Key::Num9 && plain && drag_ == Drag::None &&
+	    !player_.waitingAtGate()) {
+		brushWeight_ = static_cast<int>(key.code) - static_cast<int>(Key::Num0);
+		tool_ = Tool::Weight;
+		return true;
+	}
 	return playbackKey(key);
+}
+
+std::string_view GridMode::toolId(Tool tool) {
+	constexpr std::string_view IDS[] = {"wall", "erase", "weight", "start", "goal"};
+	return IDS[static_cast<std::size_t>(tool)];
+}
+
+std::span<const toolbar::Item> GridMode::toolbarItems() const {
+	return view_ == View::Race ? std::span<const toolbar::Item>{} : toolbar::gridItems();
+}
+
+ToolbarLook GridMode::toolbarLook(std::string_view id) const {
+	ToolbarLook look;
+	look.active = id == toolId(tool_);
+	if (id == "undo") {
+		look.enabled = history_.canUndo() || !(grid_ == committed_);
+	} else if (id == "redo") {
+		look.enabled = history_.canRedo();
+	} else if (id == "brush") {
+		look.shown = tool_ == Tool::Weight;
+	}
+	return look;
+}
+
+void GridMode::toolbarAction(std::string_view id) {
+	for (Tool tool : {Tool::Wall, Tool::Erase, Tool::Weight, Tool::Start, Tool::Goal}) {
+		if (id == toolId(tool)) {
+			tool_ = tool;
+			return;
+		}
+	}
+	if (id == "undo" || id == "redo") {
+		undoEdit(id == "redo");
+	} else if (id == "clear_walls") {
+		grid_.clearWalls();
+		gridEdited();
+	} else if (id == "clear_weights") {
+		grid_.clearWeights();
+		gridEdited();
+	}
 }
 
 void GridMode::draw(sf::RenderTarget& target, sf::FloatRect area) {

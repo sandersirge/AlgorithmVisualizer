@@ -91,22 +91,10 @@
       }
     </ul>
   </app-section>
-
-  <app-section title="Keys">
-    <dl class="keys">
-      <dt>Space</dt>
-      <dd>play / pause</dd>
-      <dt>← →</dt>
-      <dd>step back / forward</dd>
-      <dt>Shift+← →</dt>
-      <dd>a whole operation</dd>
-      <dt>R</dt>
-      <dd>new random operations</dd>
-    </dl>
-  </app-section>
 </aside>
 
 <main class="stage">
+  <app-help-button [icon]="helpIcon" />
   <div class="caption"><app-caption [parts]="caption()" /></div>
   <app-stage-canvas
     #canvas
@@ -124,9 +112,6 @@
   <span class="chip">{{ structure().family }}</span>
   <p class="description">{{ structure().description }}</p>
 
-  <app-section title="Complexity"><app-stats [items]="properties()" /></app-section>
-  <app-section title="Counters"><app-stats [items]="counters()" /></app-section>
-  <app-section title="Quiz"><app-quiz [ctrl]="ctrl" /></app-section>
   <app-section title="Current step"
     ><div class="step-card"><app-caption [parts]="caption()" /></div
   ></app-section>
@@ -139,6 +124,9 @@
       (clear)="ctrl.clearBreakpoints()"
     />
   </app-section>
+  <app-section title="Counters"><app-stats [items]="counters()" /></app-section>
+  <app-section title="Quiz"><app-quiz [ctrl]="ctrl" /></app-section>
+  <app-section title="Complexity"><app-stats [items]="properties()" /></app-section>
   <app-section title="Export">
     <app-export-panel
       [stage]="stage()!"

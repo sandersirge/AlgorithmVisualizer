@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   ElementRef,
   OnDestroy,
   OnInit,
@@ -62,6 +63,8 @@ export class CaptionView {
 }
 
 let sectionCount = 0;
+/** The motion-base token (ms): how long a section folds */
+const MOTION_BASE = 180;
 
 /**
  * A card of the side panels whose header folds it (minimise / maximise), as the desktop app's
@@ -325,13 +328,20 @@ export function algorithmOfPseudocode(lines: readonly string[]): string | undefi
   return pseudocodeIds.get(lines) ?? pseudocodeTexts.get(lines.join('\n'));
 }
 
-/** The nearest ancestor that scrolls (the info panel), if any */
-function scrollingParent(element: HTMLElement): HTMLElement | null {
-  for (let e = element.parentElement; e; e = e.parentElement) {
-    const overflow = getComputedStyle(e).overflowY;
-    if ((overflow === 'auto' || overflow === 'scroll') && e.scrollHeight > e.clientHeight) return e;
-  }
-  return null;
+/**
+ * The info panel around an element when it scrolls. Null when the panels are stacked (narrow windows):
+ * then the whole page scrolls, and following the code would move the drawing off the screen.
+ */
+function scrollingPanel(element: HTMLElement): HTMLElement | null {
+  const panel = element.closest<HTMLElement>('.info');
+  return panel && panel.scrollHeight > panel.clientHeight ? panel : null;
+}
+
+/** Whether any of the element shows in the panel */
+function inSight(element: HTMLElement, panel: HTMLElement): boolean {
+  const rect = element.getBoundingClientRect();
+  const view = panel.getBoundingClientRect();
+  return rect.top < view.bottom && rect.bottom > view.top;
 }
 
 interface CodeRow {
@@ -389,7 +399,7 @@ interface CodeRow {
         }
       </ol>
     } @else {
-      <ol>
+      <ol #box>
         @for (line of lines(); track $index) {
           <li
             [class.current]="$index === current()"
@@ -451,13 +461,17 @@ export class Pseudocode {
 
   constructor() {
     // Keep the highlighted code lines in view when they change: the box, then the info panel it sits
-    // in (the box may be below the panel's visible part). Not the page, and only on a change, so the
-    // reader can scroll freely between steps.
+    // in. Not the page, and only on a change, so the reader can scroll freely between steps; nor when
+    // the reader had scrolled the last lines away (to watch the counters, say).
+    let previous: HTMLElement | null = null;
     afterRenderEffect(() => {
       this.current();
       const box = this.box()?.nativeElement;
       const first = box?.querySelector<HTMLElement>('li.current');
-      if (!box || !first) return;
+      if (!box) return;
+      const before = previous?.isConnected ? previous : box;
+      previous = first ?? null;
+      if (!first) return;
       const all = box.querySelectorAll<HTMLElement>('li.current');
       const last = all[all.length - 1];
       const top = first.offsetTop - box.offsetTop;
@@ -465,8 +479,8 @@ export class Pseudocode {
       if (top < box.scrollTop || bottom > box.scrollTop + box.clientHeight) {
         box.scrollTop = Math.max(0, top - box.clientHeight * 0.25);
       }
-      const panel = scrollingParent(box);
-      if (!panel) return;
+      const panel = scrollingPanel(box);
+      if (!panel || !inSight(before, panel)) return;
       const inBox = box.getBoundingClientRect();
       const markTop = Math.max(first.getBoundingClientRect().top, inBox.top);
       const markBottom = Math.min(last.getBoundingClientRect().bottom, inBox.bottom);
@@ -604,11 +618,28 @@ export class Quiz {
     return this.ctrl().currentQuestion();
   });
   private readonly section = inject(Section, { optional: true });
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
   constructor() {
-    // A folded Quiz section opens when playback waits at a question: the question must be seen
+    // A new question must be seen: a folded Quiz section opens, and the panel scrolls to it once it
+    // has unfolded
+    let timer = 0;
     effect(() => {
-      if (this.question()) untracked(() => this.section?.reveal());
+      const question = this.question();
+      clearTimeout(timer);
+      if (!question) return;
+      untracked(() => this.section?.reveal());
+      timer = window.setTimeout(() => this.scrollToQuestion(), 2 * MOTION_BASE);
     });
+    inject(DestroyRef).onDestroy(() => clearTimeout(timer));
+  }
+
+  private scrollToQuestion(): void {
+    const panel = scrollingPanel(this.host);
+    if (!panel) return;
+    const card = (this.host.closest('app-section') ?? this.host).getBoundingClientRect();
+    const view = panel.getBoundingClientRect();
+    if (card.bottom > view.bottom) panel.scrollTop += card.bottom - view.bottom;
+    else if (card.top < view.top) panel.scrollTop += card.top - view.top;
   }
 }

@@ -202,35 +202,10 @@
       </ul>
     </app-section>
   }
-
-  @if (view() === 'benchmark') {
-    <app-section title="Keys">
-      <dl class="keys">
-        <dt>Space</dt>
-        <dd>stop / continue measuring</dd>
-      </dl>
-    </app-section>
-  } @else {
-    <app-section title="Keys">
-      <dl class="keys">
-        <dt>Space</dt>
-        <dd>play / pause</dd>
-        <dt>← →</dt>
-        <dd>step back / forward</dd>
-        <dt>Shift+← →</dt>
-        <dd>{{ view() === 'race' ? '10 operations' : 'a whole ' + (unit() || 'step') }}</dd>
-        <dt>Home / End</dt>
-        <dd>restart / end</dd>
-        <dt>+ / -</dt>
-        <dd>faster / slower</dd>
-        <dt>R</dt>
-        <dd>new random input</dd>
-      </dl>
-    </app-section>
-  }
 </aside>
 
 <main class="stage">
+  <app-help-button [icon]="helpIcon" />
   @switch (view()) {
     @case ('race') {
       <div class="caption"><app-caption [parts]="raceModel.caption()" /></div>
@@ -256,7 +231,7 @@
       />
       <div class="bench-bar">
         <button (click)="bench.toggleRunning()">
-          {{ bench.running() ? '■ Stop' : bench.finished() ? '↻ Run again' : '▶ Continue' }}
+          {{ bench.running() ? 'Stop' : bench.finished() ? 'Run again' : 'Continue' }}
         </button>
         <progress [value]="bench.progress()" max="1"></progress>
         <span>{{
@@ -399,20 +374,9 @@
     <span class="chip">{{ algorithm().family }}</span>
     <p class="description">{{ algorithm().description }}</p>
 
-    <app-section title="Complexity"><app-stats [items]="complexity()" /></app-section>
-    <app-section title="Counters"><app-stats [items]="counters()" /></app-section>
-    @if (message()) {
-      <p class="warning">{{ message() }}</p>
-    }
-    <app-section title="Quiz"><app-quiz [ctrl]="ctrl" /></app-section>
     <app-section title="Current step"
       ><div class="step-card"><app-caption [parts]="caption()" /></div
     ></app-section>
-    @if (algorithm().calls?.length) {
-      <app-section title="Call stack"
-        ><app-call-stack [rows]="callRows()" (hover)="hoveredFrame.set($event)"
-      /></app-section>
-    }
     <app-section title="Pseudocode">
       <app-pseudocode
         [lines]="algorithm().pseudocode"
@@ -422,6 +386,17 @@
         (clear)="ctrl.clearBreakpoints()"
       />
     </app-section>
+    @if (algorithm().calls?.length) {
+      <app-section title="Call stack"
+        ><app-call-stack [rows]="callRows()" (hover)="hoveredFrame.set($event)"
+      /></app-section>
+    }
+    @if (message()) {
+      <p class="warning">{{ message() }}</p>
+    }
+    <app-section title="Counters"><app-stats [items]="counters()" /></app-section>
+    <app-section title="Quiz"><app-quiz [ctrl]="ctrl" /></app-section>
+    <app-section title="Complexity"><app-stats [items]="complexity()" /></app-section>
     <app-section title="Export">
       <app-export-panel
         [stage]="stage()!"

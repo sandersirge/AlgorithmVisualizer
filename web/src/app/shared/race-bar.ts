@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 import { Race } from '../core/race';
+import { MediaIcon } from './media-icon';
 import { RaceController } from './race-controller';
 
 const LOG_MIN = Math.log(RaceController.MIN_SPEED);
@@ -9,6 +10,7 @@ const LOG_MAX = Math.log(RaceController.MAX_SPEED);
 @Component({
   selector: 'app-race-bar',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [MediaIcon],
   template: `
     @let c = ctrl();
     <div class="row">
@@ -18,14 +20,14 @@ const LOG_MAX = Math.log(RaceController.MAX_SPEED);
           aria-label="Back to the start"
           (click)="c.restart()"
         >
-          ⏮
+          <app-media-icon icon="start" />
         </button>
         <button
           title="One operation back (←; Shift: 10)"
           aria-label="One operation back"
           (click)="c.step(-1)"
         >
-          ◀
+          <app-media-icon icon="back" />
         </button>
         <button
           class="play primary"
@@ -34,21 +36,22 @@ const LOG_MAX = Math.log(RaceController.MAX_SPEED);
           [attr.aria-label]="playing() ? 'Pause' : 'Play'"
           (click)="c.togglePlay()"
         >
-          <span aria-hidden="true">{{ playing() ? '❚❚ Pause' : '▶ Play' }}</span>
+          <app-media-icon [icon]="playing() ? 'pause' : 'play'" />
+          <span aria-hidden="true">{{ playing() ? 'Pause' : 'Play' }}</span>
         </button>
         <button
           title="One operation forward (→; Shift: 10)"
           aria-label="One operation forward"
           (click)="c.step(1)"
         >
-          ▶
+          <app-media-icon icon="forward" />
         </button>
         <button
           title="Jump to the finish (End)"
           aria-label="Jump to the finish"
           (click)="c.toEnd()"
         >
-          ⏭
+          <app-media-icon icon="end" />
         </button>
       </div>
       <label class="speed" title="Operations per second, for every racer (+ / -)">

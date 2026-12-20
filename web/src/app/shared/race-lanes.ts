@@ -64,8 +64,7 @@ export function drawLanes<S>(
     ctx.fillText(race.lane(i).name, x + 10, y + header / 2 + 2);
     let status: string;
     if (race.limitReached(i) && race.finished(i)) status = 'stopped by the step limit';
-    else if (place > 0)
-      status = `${place === 1 ? '🏆 ' : ''}${ordinal(place)}  ·  ${race.total(i)} operations`;
+    else if (place > 0) status = `${ordinal(place)}  ·  ${race.total(i)} operations`;
     else status = `${work(i)} operations`;
     ctx.font = font(12);
     ctx.textAlign = 'right';

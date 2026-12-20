@@ -31,7 +31,7 @@ import { THEME } from './theme';
           (click)="copyLink()"
           title="An address that opens this tab with the same algorithm, input and step"
         >
-          🔗 Copy link
+          Copy link
         </button>
       }
       @if (recording()) {

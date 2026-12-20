@@ -16,11 +16,13 @@
 #include "gui/status_bar.hpp"
 #include "gui/structures_mode.hpp"
 #include "gui/theme.hpp"
+#include "gui/toolbar.hpp"
 #include "gui/ui.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <iterator>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -754,8 +756,9 @@ void testTokens() {
 	    {"space-5", 24.f},        {"radius-chip", 4.f},   {"radius-control", 6.f}, {"radius-card", 8.f},
 	    {"border-width", 1.f},    {"focus-ring", 2.f},    {"font-caption", 12.f},  {"font-body", 14.f},
 	    {"font-section", 11.f},   {"font-title", 18.f},   {"font-stage", 18.f},    {"font-mono", 13.f},
-	    {"control-height", 30.f}, {"motion-fast", 120.f}, {"motion-base", 180.f},  {"motion-slow", 240.f},
-	    {"ease-out-x1", 0.33f},   {"ease-out-y1", 1.f},   {"ease-out-x2", 0.68f},  {"ease-out-y2", 1.f},
+	    {"control-height", 30.f}, {"check-size", 18.f},   {"motion-fast", 120.f},  {"motion-base", 180.f},
+	    {"motion-slow", 240.f},   {"ease-out-x1", 0.33f}, {"ease-out-y1", 1.f},    {"ease-out-x2", 0.68f},
+	    {"ease-out-y2", 1.f},
 	};
 	const auto& table = theme::tokens::TABLE;
 	check(std::size(table) == std::size(expected), "tokens: the same number as the web app's");
@@ -816,6 +819,8 @@ void testStatusBar() {
 	};
 	check(stateLabel(State::Playing) == "Playing" && stateLabel(State::RaceFinished) == "Race finished",
 	      "status: state labels");
+	check(stateLabel(restState(0)) == "Ready" && stateLabel(restState(1)) == "Paused",
+	      "status: ready at step 0, paused further on");
 	check(pillText(info([](Info& i) { i.state = State::Recording, i.frames = 42; })) ==
 	          "Recording GIF \u00B7 42 frames",
 	      "status: recording pill");
@@ -891,6 +896,7 @@ void testStatusBar() {
 
 	// What the tabs report
 	SortMode sort;
+	check(sort.status().state == State::Ready, "status: ready before anything has run");
 	sort.seek(40);
 	Info s = sort.status();
 	check(s.state == State::Paused && s.step == 40 && s.input == "30 values" && !s.algorithm.empty() &&
@@ -927,6 +933,20 @@ void testSections() {
 	check(!store.anyOpen(panel), "collapse all");
 	store.setAll(panel, true);
 	check(store.anyOpen(panel) && store.open("section.sort.keys"), "expand all");
+
+	// Complexity is folded until it is opened; a saved state wins
+	constexpr std::string_view COMPLEXITY = "section.graph.complexity";
+	Store fresh;
+	check(!fresh.open(COMPLEXITY), "Complexity starts folded");
+	fresh.toggle(COMPLEXITY);
+	Settings opened;
+	fresh.save(opened);
+	Store reopened;
+	reopened.load(Settings::parse(opened.serialize()));
+	check(fresh.open(COMPLEXITY) && reopened.open(COMPLEXITY), "an opened Complexity card stays open");
+	Store closed;
+	closed.load(Settings::parse("section.graph.complexity = closed\n"));
+	check(!closed.open(COMPLEXITY), "and a closed one closed");
 
 	store.set("section.sort.keys", false);
 	store.set("section.grid.maze", true);
@@ -982,6 +1002,281 @@ void testSections() {
 	      "reduced motion: at once");
 }
 
+namespace {
+
+// The toolbar above the drawing and the shortcut list (the web app's toolbar.spec.ts mirrors this)
+void testToolbar() {
+	using namespace toolbar;
+	// What a press does with each tool; the Select tool keeps every mouse gesture
+	struct Case {
+		GraphTool tool;
+		Press node, edge, empty;
+	};
+	constexpr Case CASES[] = {
+	    {GraphTool::Select, Press::DragNode, Press::EditEdge, Press::AddNode},
+	    {GraphTool::Node, Press::DragNode, Press::AddNode, Press::AddNode},
+	    {GraphTool::Edge, Press::DraftEdge, Press::DraftEdge, Press::DraftEdge},
+	    {GraphTool::Delete, Press::DeleteNode, Press::DeleteEdge, Press::None},
+	    {GraphTool::Start, Press::SetStart, Press::None, Press::None},
+	    {GraphTool::Goal, Press::SetGoal, Press::None, Press::None},
+	};
+	for (const Case& c : CASES) {
+		std::string id(graphToolId(c.tool));
+		check(pressAction(c.tool, true, false, true) == c.node &&
+		          pressAction(c.tool, false, true, true) == c.edge &&
+		          pressAction(c.tool, false, false, true) == c.empty,
+		      "tool " + id + ": what a press does");
+		GraphTool found = GraphTool::Select;
+		check(graphToolFromId(id, found) && found == c.tool, "tool " + id + ": found by its id");
+		check(!graphHint(c.tool).empty(), "tool " + id + ": has a hint");
+	}
+	check(pressAction(GraphTool::Select, false, false, false) == Press::None &&
+	          pressAction(GraphTool::Node, false, false, false) == Press::None,
+	      "no node is added outside the frame");
+	GraphTool unchanged = GraphTool::Edge;
+	check(!graphToolFromId("layout", unchanged) && unchanged == GraphTool::Edge, "an action is not a tool");
+
+	// Adding an edge: by dragging, and by two taps
+	EdgeDraft draft;
+	draft.press(2);
+	check(draft.active() && !draft.waiting() && draft.from() == 2, "edge: pressed on a node");
+	check(draft.release(5) == 5, "edge: dragged to another node");
+	draft.cancel();
+	draft.press(2);
+	check(draft.release(2) == -1 && draft.waiting() && draft.from() == 2, "edge: a tap waits for the second");
+	draft.press(5);
+	check(draft.from() == 2 && draft.release(5) == 5, "edge: the second tap gives the other end");
+	draft.cancel();
+	draft.press(2);
+	(void)draft.release(2);
+	draft.press(2);
+	check(draft.release(2) == -1 && !draft.active(), "edge: the same node again cancels");
+	draft.press(2);
+	(void)draft.release(2);
+	draft.press(-1);
+	check(draft.release(-1) == -1 && !draft.active(), "edge: a tap beside the nodes cancels");
+	draft.press(2);
+	check(draft.release(-1) == -1 && !draft.active(), "edge: dropped beside the nodes");
+	draft.press(-1);
+	check(draft.release(3) == -1 && !draft.active(), "edge: a drag from empty space is none");
+
+	// A narrower bar: labels go first, then the lowest priority, never a tool or the "?" button
+	for (auto items : {graphItems(), gridItems()}) {
+		std::vector<float> labelled(items.size(), 70.f);
+		std::vector<float> compact(items.size(), 28.f);
+		Fit wide = fit(items, labelled, compact, 5000.f, 2.f, 14.f, 28.f);
+		check(wide.labels && !wide.overflow, "bar: labels when there is room");
+		int lastKeep = 0;
+		for (float width = 1200.f; width > 0.f; width -= 5.f) {
+			Fit narrow = fit(items, labelled, compact, width, 2.f, 14.f, 28.f);
+			float used = narrow.overflow ? 30.f : 0.f;
+			int shownKeep = 99;
+			int hiddenKeep = 0;
+			int group = items.front().group;
+			bool always = true;
+			bool first = true;
+			for (std::size_t i = 0; i < items.size(); i++) {
+				if (!narrow.shown[i]) {
+					always = always && items[i].keep > 0;
+					hiddenKeep = std::max(hiddenKeep, items[i].keep);
+					continue;
+				}
+				used += (narrow.labels ? 70.f : 28.f) + (first ? 0.f : 2.f);
+				used += items[i].group != group ? 14.f : 0.f;
+				group = items[i].group;
+				first = false;
+				if (items[i].keep > 0) {
+					shownKeep = std::min(shownKeep, items[i].keep);
+				}
+			}
+			bool minimal = shownKeep == 99; // only the tools are left: nothing more can go
+			if (!always || hiddenKeep >= shownKeep || (used > width && !minimal) || hiddenKeep < lastKeep ||
+			    narrow.overflow != (hiddenKeep > 0)) {
+				check(false, std::format("bar: what is shown at {} px", width));
+			}
+			lastKeep = hiddenKeep;
+		}
+		check(lastKeep > 0, "bar: the narrowest has a More menu");
+	}
+
+	// Every tab's shortcuts: no key twice (the quiz takes 1 to 4 while it waits, before the tab)
+	check(listingHash() == 0xA1D89DA2U, "the tables are the web app's (toolbar.spec.ts has the same hash)");
+	for (std::string_view tab : {"sort", "grid", "graph", "structures"}) {
+		for (App app : {App::Desktop, App::Web}) {
+			std::vector<std::string> keys;
+			std::vector<std::string> mouse;
+			for (const Shortcut& s : shortcuts(tab, app)) {
+				check(!s.what.empty() && !s.group.empty(), std::format("{} {}: explained", tab, s.keys));
+				if (s.group == "Mouse") {
+					mouse.emplace_back(s.keys);
+				} else if (s.group != "Quiz") {
+					std::ranges::copy(singleKeys(s.keys), std::back_inserter(keys));
+				}
+			}
+			check(std::ranges::count(keys, "R") == 1 && std::ranges::count(keys, "?") == 1,
+			      std::format("{}: R and ? in every tab", tab));
+			for (auto* list : {&keys, &mouse}) {
+				std::ranges::sort(*list);
+				auto twice = std::ranges::adjacent_find(*list);
+				check(twice == list->end(),
+				      std::format("{}: key {} twice", tab, twice == list->end() ? "" : *twice));
+			}
+		}
+	}
+	check(singleKeys("1–4") == std::vector<std::string>{"1", "2", "3", "4"}, "a range of keys");
+	check(singleKeys("Shift+← Shift+→").size() == 2, "two keys");
+
+	for (auto items : {graphItems(), gridItems()}) {
+		for (const Item& item : items) {
+			check(!item.label.empty() && !item.tip.empty() &&
+			          (item.kind == Kind::Value || !item.icon.empty()),
+			      std::format("{}: label, tip and icon", item.id));
+			check(item.key.size() != 1 || item.id == "help" || byKey(items, item.key[0]) == &item,
+			      std::format("{}: found by its key", item.id));
+		}
+	}
+}
+
+// The tools of the graph and grid tabs with real mouse and key events, without a window
+void testTools() {
+	using Key = sf::Keyboard::Key;
+	using Button = sf::Mouse::Button;
+	const sf::FloatRect area{{0.f, 0.f}, {1000.f, 700.f}};
+	auto press = [](Mode& mode, Key code, bool control = false) {
+		sf::Event::KeyPressed key{};
+		key.code = code;
+		key.control = control;
+		return mode.keyPressed(key);
+	};
+	auto down = [&](Mode& mode, sf::Vector2f at, Button button = Button::Left) {
+		mode.mouseEvent(sf::Event::MouseMoved{sf::Vector2i(at)}, at, area);
+		mode.mouseEvent(sf::Event::MouseButtonPressed{button, sf::Vector2i(at)}, at, area);
+	};
+	auto up = [&](Mode& mode, sf::Vector2f at, Button button = Button::Left) {
+		mode.mouseEvent(sf::Event::MouseMoved{sf::Vector2i(at)}, at, area);
+		mode.mouseEvent(sf::Event::MouseButtonReleased{button, sf::Vector2i(at)}, at, area);
+	};
+	auto click = [&](Mode& mode, sf::Vector2f at) {
+		down(mode, at);
+		up(mode, at);
+	};
+
+	GraphMode mode;
+	std::vector<std::string> notes;
+	check(mode.loadScenario(Scenario{"bfs", 0, GraphInput{Graph{}}}, notes).empty(), "tools: an empty graph");
+	auto graph = [&] { return std::get<GraphInput>(mode.scenario()->input).graph; };
+	const sf::Vector2f a{300.f, 300.f};
+	const sf::Vector2f b{600.f, 300.f};
+	const sf::Vector2f c{450.f, 500.f};
+	check(mode.toolbarLook("select").active && !mode.toolbarLook("edge").active, "tools: Select at first");
+	for (sf::Vector2f at : {a, b, c}) {
+		click(mode, at);
+	}
+	check(graph().nodeCount() == 3, "Select: a click on empty space adds a node");
+	down(mode, a, Button::Right);
+	up(mode, b, Button::Right);
+	check(graph().edgeCount() == 1 && graph().findEdge(0, 1) >= 0, "Select: a right-drag adds an edge");
+
+	press(mode, Key::E);
+	check(mode.toolbarLook("edge").active, "E: the Add edge tool");
+	down(mode, b);
+	up(mode, c);
+	check(graph().edgeCount() == 2 && graph().findEdge(1, 2) >= 0, "Add edge: a left drag");
+	click(mode, c);
+	check(graph().edgeCount() == 2 && mode.status().state == status_bar::State::Editing,
+	      "Add edge: waits for the second node");
+	click(mode, a);
+	check(graph().edgeCount() == 3 && graph().findEdge(2, 0) >= 0, "Add edge: two clicks");
+	click(mode, {800.f, 150.f});
+	check(graph().nodeCount() == 3, "Add edge: a click beside the nodes adds none");
+	click(mode, a);
+	press(mode, Key::Escape);
+	check(mode.toolbarLook("select").active, "Escape: back to Select");
+	click(mode, {800.f, 150.f});
+	check(graph().nodeCount() == 4 && graph().edgeCount() == 3, "Escape cancelled the waiting edge");
+
+	press(mode, Key::S);
+	click(mode, c);
+	press(mode, Key::G);
+	click(mode, b);
+	check(graph().start() == 2 && graph().goal() == 1, "Start and Goal tools");
+	// The app records an undo step per frame; loading its own scenario does it here
+	auto record = [&] { (void)mode.loadScenario(*mode.scenario(), notes); };
+	record();
+	press(mode, Key::X);
+	click(mode, {450.f, 300.f});
+	check(graph().edgeCount() == 2 && graph().nodeCount() == 4, "Delete tool: an edge");
+	record();
+	click(mode, {800.f, 150.f});
+	check(graph().nodeCount() == 3, "Delete tool: a node");
+	press(mode, Key::Z, true);
+	check(graph().nodeCount() == 4, "undo brings the node back");
+	mode.toolbarAction("undo");
+	check(graph().edgeCount() == 3, "undo from the toolbar brings the edge back");
+	mode.toolbarAction("redo");
+	check(graph().edgeCount() == 2, "redo from the toolbar");
+	Graph before = graph();
+	press(mode, Key::A);
+	down(mode, a);
+	up(mode, {320.f, 420.f});
+	check(graph().nodeCount() == 4 && graph().nodes()[0].y > before.nodes()[0].y, "Add node: drags a node");
+	press(mode, Key::V);
+	check(mode.toolbarLook("select").active, "V: the Select tool");
+
+	mode.toolbarAction("zoom_in");
+	check(mode.toolbarLook("zoom").text == "125%", "zoom in: a step of 25%");
+	mode.toolbarAction("zoom");
+	check(mode.toolbarLook("zoom").text == "100%", "a click on the number: back to 100%");
+
+	GridMode grid;
+	check(
+	    grid.loadScenario(Scenario{"bfs", 0, GridInput{Grid(11, 7), Heuristic::Default, 20}}, notes).empty(),
+	    "tools: an empty grid");
+	auto cells = [&] { return std::get<GridInput>(grid.scenario()->input).grid; };
+	auto walls = [&] {
+		Grid g = cells();
+		int count = 0;
+		for (int i = 0; i < g.nodeCount(); i++) {
+			count += g.isWall(i) ? 1 : 0;
+		}
+		return count;
+	};
+	const sf::Vector2f corner{100.f, 150.f};
+	click(grid, corner);
+	check(walls() == 1, "Wall: a click");
+	press(grid, Key::E);
+	click(grid, corner);
+	check(walls() == 0, "E: erases");
+	press(grid, Key::Num7);
+	check(grid.toolbarLook("weight").active && grid.toolbarLook("brush").shown && *grid.brushWeight() == 7,
+	      "7: the Weight tool with 7");
+	click(grid, corner);
+	check(!cells().uniform(), "Weight: paints");
+	grid.toolbarAction("clear_weights");
+	check(cells().uniform(), "Clear weights");
+	press(grid, Key::S);
+	int start = cells().start();
+	click(grid, corner);
+	check(cells().start() != start, "Start: a click moves it");
+	press(grid, Key::Z, true);
+	check(cells().start() == start, "undo moves the start back");
+	bool diagonal = cells().diagonal();
+	press(grid, Key::D);
+	check(cells().diagonal() != diagonal, "D: diagonal moves");
+	press(grid, Key::Escape);
+	check(grid.toolbarLook("wall").active, "Escape: back to Wall");
+
+	// The Keys and Edit cards are gone; an old settings file may still name them
+	sections::Store store;
+	store.load(Settings::parse("section.grid.keys = closed\nsection.graph.edit = closed\n"));
+	check(store.open("section.grid.maze") && store.open("section.graph.graph"), "old cards' settings");
+
+	check(SortMode().toolbarItems().empty() && StructuresMode().toolbarItems().empty(),
+	      "no edit tools in the sorting and data structures tabs");
+}
+
+} // namespace
+
 int main() {
 	testSortCaptions();
 	testGridCaptions();
@@ -997,5 +1292,7 @@ int main() {
 	testTokens();
 	testStatusBar();
 	testSections();
+	testToolbar();
+	testTools();
 	return test::report("gui_logic_test");
 }

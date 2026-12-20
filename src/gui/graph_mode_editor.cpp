@@ -142,24 +142,49 @@ void GraphMode::mouseEvent(const sf::Event& event, sf::Vector2f mouse, sf::Float
 		pan_ = mouse - panFrom_;
 	}
 	if (const auto* pressed = event.getIf<sf::Event::MouseButtonPressed>()) {
-		if (dragNode_ != -1 || edgeFrom_ != -1) {
+		if (dragNode_ != -1 || edgeFrom_ != -1 || (draft_.active() && !draft_.waiting())) {
 			return; // one thing at a time
 		}
 		auto node = nodeAt(mouse, area);
 		if (pressed->button == sf::Mouse::Button::Left) {
-			if (node) {
+			auto edge = node ? std::nullopt : edgeAt(mouse, area);
+			sf::Vector2f at = toGraph(mouse, area);
+			bool inside =
+			    graphArea(area).contains(mouse) && at.x >= 0.f && at.x <= 1.f && at.y >= 0.f && at.y <= 1.f;
+			using toolbar::Press;
+			switch (toolbar::pressAction(tool_, node.has_value(), edge.has_value(), inside)) {
+			case Press::DragNode:
 				dragNode_ = *node;
 				dragged_ = false;
-			} else if (auto edge = edgeAt(mouse, area)) {
+				break;
+			case Press::EditEdge:
 				popupEdge_ = *edge;
 				openEdgePopup_ = true;
-			} else if (sf::Vector2f at = toGraph(mouse, area); graphArea(area).contains(mouse) &&
-			                                                   at.x >= 0.f && at.x <= 1.f && at.y >= 0.f &&
-			                                                   at.y <= 1.f) {
+				break;
+			case Press::AddNode:
 				graph_.addNode(at.x, at.y);
 				restartRun();
+				break;
+			case Press::DraftEdge:
+				draft_.press(node.value_or(-1));
+				break;
+			case Press::DeleteNode:
+			case Press::DeleteEdge:
+				(void)removeAt(node.value_or(-1), edge.value_or(-1));
+				break;
+			case Press::SetStart:
+				graph_.setStart(*node);
+				restartRun();
+				break;
+			case Press::SetGoal:
+				graph_.setGoal(*node);
+				restartRun();
+				break;
+			case Press::None:
+				break;
 			}
 		} else if (pressed->button == sf::Mouse::Button::Right) {
+			draft_.cancel();
 			if (node) {
 				edgeFrom_ = *node;
 			} else if (auto edge = edgeAt(mouse, area)) {
@@ -180,15 +205,21 @@ void GraphMode::mouseEvent(const sf::Event& event, sf::Vector2f mouse, sf::Float
 		if (released->button == sf::Mouse::Button::Left && dragNode_ != -1) {
 			if (dragged_) {
 				restartRun(); // positions change the A* heuristic
+			} else {
+				popupNode_ = dragNode_; // a click: the node's menu, as a click on an edge
+				openNodePopup_ = true;
 			}
 			dragNode_ = -1;
+		} else if (released->button == sf::Mouse::Button::Left && draft_.active()) {
+			int from = draft_.from();
+			if (int to = draft_.release(nodeAt(mouse, area).value_or(-1)); to >= 0) {
+				draft_.cancel();
+				connect(from, to);
+			}
 		} else if (released->button == sf::Mouse::Button::Right && edgeFrom_ != -1) {
 			auto node = nodeAt(mouse, area);
 			if (node && *node != edgeFrom_) {
-				long long weight =
-				    std::max<long long>(1, std::llround(graph_.length(edgeFrom_, *node) / 4.0));
-				graph_.addEdge(edgeFrom_, *node, weight);
-				restartRun();
+				connect(edgeFrom_, *node);
 			} else if (node) {
 				popupNode_ = *node;
 				openNodePopup_ = true;
@@ -201,8 +232,28 @@ void GraphMode::mouseEvent(const sf::Event& event, sf::Vector2f mouse, sf::Float
 			restartRun();
 		}
 		dragNode_ = edgeFrom_ = -1;
+		draft_.cancel();
 		panning_ = false;
 	}
+}
+
+void GraphMode::connect(int from, int to) {
+	long long weight = std::max<long long>(1, std::llround(graph_.length(from, to) / 4.0));
+	graph_.addEdge(from, to, weight);
+	restartRun();
+}
+
+bool GraphMode::removeAt(int node, int edge) {
+	if (node >= 0 && node < graph_.nodeCount()) {
+		graph_.removeNode(node);
+	} else if (edge >= 0 && edge < graph_.edgeCount()) {
+		graph_.removeEdge(edge);
+	} else {
+		return false;
+	}
+	forgetPointers();
+	restartRun();
+	return true;
 }
 
 void GraphMode::popups() {

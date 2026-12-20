@@ -19,6 +19,7 @@ inline constexpr double NOTICE_SECONDS = 6.0;
 inline constexpr double NOTICE_FADE = 1.0;
 
 enum class State {
+	Ready, // at step 0: nothing has run yet
 	Playing,
 	Paused,
 	Finished,
@@ -49,6 +50,10 @@ struct Info {
 
 // "Playing", "Paused", "Race running", ...
 std::string_view stateLabel(State state);
+// Not playing: Ready at step 0 (nothing has run yet), Paused further on
+constexpr State restState(std::uint64_t step) {
+	return step > 0 ? State::Paused : State::Ready;
+}
 // The pill: the label with what it counts ("Recording GIF · 42 frames", "Benchmark 40%")
 std::string pillText(const Info& info);
 // Whole percent of step in total (0 when total is 0), never above 100

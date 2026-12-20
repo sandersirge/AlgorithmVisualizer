@@ -30,6 +30,8 @@ public:
 
 	// Starts measuring again with the current choices
 	void start();
+	// Stops, goes on, or measures again when done (Space, as the web app)
+	void toggleRunning();
 	// Measures everything at once (for screenshots)
 	void runToEnd();
 
@@ -38,7 +40,8 @@ public:
 		status_bar::Info info;
 		info.state = running_                            ? status_bar::State::Benchmark
 		             : benchmark_.finished() && started_ ? status_bar::State::Finished
-		                                                 : status_bar::State::Paused;
+		             : benchmark_.progress() > 0.0       ? status_bar::State::Paused
+		                                                 : status_bar::State::Ready;
 		info.steps = false;
 		info.progress = benchmark_.progress();
 		info.algorithm = std::format("Benchmark of {} sorts", chosen().size());

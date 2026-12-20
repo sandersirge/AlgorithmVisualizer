@@ -36,6 +36,12 @@ public:
 	bool selectView(std::string_view view) override;
 	void seek(std::size_t step) override;
 	void playback() override;
+	// The edit tools; none in the race, whose grid is painted in the Animation view
+	std::span<const toolbar::Item> toolbarItems() const override;
+	ToolbarLook toolbarLook(std::string_view id) const override;
+	void toolbarAction(std::string_view id) override;
+	int* brushWeight() override { return &brushWeight_; }
+	// tool=wall|erase|weight|start|goal: the toolbar's tool
 	// edit=STEP:X1,Y1-X2,Y2[:WEIGHT]: paints a wall (or weight) line at that step of a dynamic run, as
 	// the mouse would (for screenshots of a repair); heuristic=ID (heuristicId), weight=W (weighted A*,
 	// 1..5); other options as PlayerMode
@@ -60,6 +66,7 @@ public:
 
 private:
 	enum class Tool { Wall, Erase, Weight, Start, Goal };
+	static std::string_view toolId(Tool tool);
 	enum class Drag { None, Paint, Erase, Start, Goal };
 
 	// While painting, the run restarts at most this often (and once more when the mouse is released)

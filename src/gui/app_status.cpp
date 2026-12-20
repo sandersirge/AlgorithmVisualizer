@@ -50,6 +50,7 @@ sf::Color stateColour(status_bar::State state, const theme::Colors& t) {
 		return t.swap;
 	case State::RaceFinished:
 		return t.gold;
+	case State::Ready:
 	case State::Paused:
 	case State::RacePaused:
 		break;

@@ -283,7 +283,9 @@ void applyTheme() {
 	c[ImGuiCol_TableBorderStrong] = toVec4(t.border);
 	c[ImGuiCol_TableBorderLight] = toVec4(t.frame);
 	c[ImGuiCol_ScrollbarBg] = ImVec4{0.f, 0.f, 0.f, 0.f};
-	c[ImGuiCol_ScrollbarGrab] = frameHover;
+	c[ImGuiCol_ScrollbarGrab] = toVec4(t.borderStrong);
+	c[ImGuiCol_ScrollbarGrabHovered] = ACCENT;
+	c[ImGuiCol_ScrollbarGrabActive] = ACCENT;
 	c[ImGuiCol_PlotHistogram] = accentDim; // progress bars
 	c[ImGuiCol_NavCursor] = ACCENT;        // the keyboard focus frame
 	c[ImGuiCol_ModalWindowDimBg] = light ? ImVec4{0.2f, 0.22f, 0.28f, 0.35f} : ImVec4{0.f, 0.f, 0.f, 0.55f};
@@ -432,7 +434,7 @@ int segmented(const char* id, std::initializer_list<const char*> labels, int sel
 void viewSettings() {
 	auto choice = [](const char* id, const char* label, bool selected) {
 		ImGui::SameLine();
-		bool clicked = ImGui::RadioButton(std::format("{}##{}", label, id).c_str(), selected);
+		bool clicked = ui::radioButton(std::format("{}##{}", label, id).c_str(), selected);
 		return clicked && !selected;
 	};
 	float labelWidth = px(110.f);
@@ -466,7 +468,7 @@ void viewSettings() {
 		}
 	}
 	bool patterns = theme::patterns();
-	if (ImGui::Checkbox("Patterns as well as colours", &patterns)) {
+	if (ui::checkbox("Patterns as well as colours", &patterns)) {
 		theme::setPatterns(patterns);
 	}
 	ImGui::SetItemTooltip("Hatching and dots inside marked bars, cells and nodes; dashed and dotted edges");
@@ -660,8 +662,48 @@ void stepCard(const Caption& parts) {
 	endCard();
 }
 
+namespace {
+
+// Keeps the highlighted lines of a code box in sight: when they change, the panel around the box scrolls
+// to them, unless the reader had scrolled the last ones away (to watch the counters, say). Call it after
+// the box, on every frame, with where the lines are on screen (not marked: no line is highlighted).
+void followInPanel(const void* code, int line, bool marked, float markTop, float markBottom) {
+	static const void* shownCode = nullptr;
+	static int shownLine = -2;
+	static bool inSight = true;
+	float panelTop = ImGui::GetWindowPos().y;
+	float view = ImGui::GetWindowHeight();
+	auto visible = [&](float top, float bottom) { return top < panelTop + view && bottom > panelTop; };
+	if (code != shownCode || !marked) {
+		inSight = visible(ImGui::GetItemRectMin().y, ImGui::GetItemRectMax().y); // the box
+	}
+	bool moved = code != shownCode || line != shownLine;
+	shownCode = code;
+	shownLine = line;
+	if (!marked) {
+		return;
+	}
+	if (!moved || !inSight) {
+		inSight = visible(markTop, markBottom);
+		return;
+	}
+	float scroll = ImGui::GetScrollY();
+	float top = markTop - panelTop + scroll;
+	float bottom = markBottom - panelTop + scroll;
+	if (top < scroll) {
+		ImGui::SetScrollY(std::max(0.f, top - view * 0.25f));
+	} else if (bottom > scroll + view) {
+		ImGui::SetScrollY(std::max(0.f, std::min(top - view * 0.25f, bottom - view * 0.75f)));
+	}
+}
+
+} // namespace
+
 bool pseudocode(const std::vector<std::string_view>& lines, int current, std::vector<bool>* breakpoints) {
 	bool changed = false;
+	bool found = false; // the current line, and where it is on screen
+	float markTop = 0.f;
+	float markBottom = 0.f;
 	if (beginCard("pseudocode")) {
 		FontScope font(currentFonts.mono);
 		ImDrawList* draw = ImGui::GetWindowDrawList();
@@ -682,6 +724,9 @@ bool pseudocode(const std::vector<std::string_view>& lines, int current, std::ve
 			if (active) {
 				draw->AddRectFilled(rowMin, rowMax, u32(ACCENT, 0.22f), px(tokens::RADIUS_CHIP));
 				draw->AddRectFilled(rowMin, {p.x - px(3.f), rowMax.y}, u32(ACCENT), px(2.f));
+				found = true;
+				markTop = rowMin.y;
+				markBottom = rowMax.y;
 			}
 			if (breakpoints && ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(rowMin, rowMax)) {
 				if (!active) {
@@ -712,6 +757,7 @@ bool pseudocode(const std::vector<std::string_view>& lines, int current, std::ve
 		}
 	}
 	endCard();
+	followInPanel(&lines, current, found, markTop, markBottom);
 	return changed;
 }
 
@@ -830,8 +876,9 @@ bool pythonCode(const CodeSnippet& snippet, int current, std::vector<bool>* brea
 	bool moved = &snippet != shownSnippet || current != shownLine;
 	shownSnippet = &snippet;
 	shownLine = current;
-	float markTop = -1.f; // where the highlighted lines will be on screen, -1 = none
-	float markBottom = -1.f;
+	bool found = false; // the highlighted lines, and where they will be on screen
+	float markTop = 0.f;
+	float markBottom = 0.f;
 
 	ImGui::PushStyleColor(ImGuiCol_ChildBg, toVec4(theme::colors().panel2));
 	ImGui::PushStyleColor(ImGuiCol_Border, toVec4(theme::colors().border));
@@ -936,16 +983,17 @@ bool pythonCode(const CodeSnippet& snippet, int current, std::vector<bool>* brea
 			ImGui::Dummy(ImVec2{boxWidth, lineBottom});
 		}
 		// Scroll the highlighted lines into view when they change (the reader may scroll meanwhile)
-		if (moved && firstTop >= 0.f) {
+		if (firstTop >= 0.f) {
 			float view = ImGui::GetWindowHeight() - 2.f * padding;
 			float scroll = ImGui::GetScrollY();
-			if (firstTop - padding < scroll || lastBottom - padding > scroll + view) {
+			if (moved && (firstTop - padding < scroll || lastBottom - padding > scroll + view)) {
 				scroll = std::max(0.f, firstTop - padding - view * 0.25f);
 				ImGui::SetScrollY(scroll);
 			}
 			// The scroll applies next frame: where the lines will be then, inside the box
 			float boxTop = ImGui::GetWindowPos().y;
 			float boxBottom = boxTop + ImGui::GetWindowHeight();
+			found = true;
 			markTop = std::clamp(boxTop + firstTop - scroll, boxTop, boxBottom);
 			markBottom = std::clamp(boxTop + lastBottom - scroll + padding, boxTop, boxBottom);
 		}
@@ -955,20 +1003,7 @@ bool pythonCode(const CodeSnippet& snippet, int current, std::vector<bool>* brea
 	ImGui::PopID();
 	ImGui::PopStyleVar(2);
 	ImGui::PopStyleColor(2);
-	// The panel too: the box may sit below its visible part (only when the lines change, so the reader
-	// can scroll the panel freely between steps)
-	if (markTop >= 0.f) {
-		float panelTop = ImGui::GetWindowPos().y;
-		float view = ImGui::GetWindowHeight();
-		float scroll = ImGui::GetScrollY();
-		float top = markTop - panelTop + scroll;
-		float bottom = markBottom - panelTop + scroll;
-		if (top < scroll) {
-			ImGui::SetScrollY(std::max(0.f, top - view * 0.25f));
-		} else if (bottom > scroll + view) {
-			ImGui::SetScrollY(std::max(0.f, std::min(top - view * 0.25f, bottom - view * 0.75f)));
-		}
-	}
+	followInPanel(&snippet, current, found, markTop, markBottom);
 	return changed;
 }
 
@@ -1045,41 +1080,6 @@ void legend(sf::Color color, const char* label) {
 	ImGui::TextUnformatted(label);
 }
 
-void keys(const char* keyCaps, const char* what) {
-	FontScope font(currentFonts.small);
-	ImVec2 size = ImGui::CalcTextSize(keyCaps);
-	ImVec2 p = ImGui::GetCursorScreenPos();
-	// A key cap as the web app's: the second panel colour with a border
-	ImVec2 max{p.x + size.x + 2.f * px(tokens::SPACE_1) + px(2.f), p.y + size.y + px(tokens::SPACE_1)};
-	ImGui::GetWindowDrawList()->AddRectFilled(p, max, u32(toVec4(theme::colors().panel2)),
-	                                          px(tokens::RADIUS_CHIP));
-	ImGui::GetWindowDrawList()->AddRect(p, max, u32(toVec4(theme::colors().border)), px(tokens::RADIUS_CHIP),
-	                                    0, px(tokens::BORDER));
-	ImGui::SetCursorScreenPos({p.x + px(tokens::SPACE_1) + px(1.f), p.y + px(tokens::SPACE_1) / 2.f});
-	ImGui::TextUnformatted(keyCaps);
-	ImGui::SameLine(0.f, px(tokens::SPACE_3));
-	ImGui::TextColored(MUTED, "%s", what);
-}
-
-int undoRedoButtons(bool canUndo, bool canRedo) {
-	int action = 0;
-	float width = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2.f;
-	ImGui::BeginDisabled(!canUndo);
-	if (button("Undo", ImVec2{width, 0.f})) {
-		action = -1;
-	}
-	ImGui::EndDisabled();
-	ImGui::SetItemTooltip("Undo the last edit  (Ctrl+Z)");
-	ImGui::SameLine();
-	ImGui::BeginDisabled(!canRedo);
-	if (button("Redo", ImVec2{width, 0.f})) {
-		action = 1;
-	}
-	ImGui::EndDisabled();
-	ImGui::SetItemTooltip("Redo the edit  (Ctrl+Y)");
-	return action;
-}
-
 int undoRedoKey(const sf::Event::KeyPressed& key) {
 	// Cmd on macOS reports as `system`
 	if (!key.control && !key.system) {
@@ -1089,6 +1089,15 @@ int undoRedoKey(const sf::Event::KeyPressed& key) {
 		return key.shift ? 1 : -1;
 	}
 	return key.code == sf::Keyboard::Key::Y ? 1 : 0;
+}
+
+const toolbar::Item* toolbarKey(std::span<const toolbar::Item> items, const sf::Event::KeyPressed& key) {
+	using Key = sf::Keyboard::Key;
+	if (key.control || key.alt || key.system || key.code < Key::A || key.code > Key::Z) {
+		return nullptr;
+	}
+	return toolbar::byKey(items,
+	                      static_cast<char>('A' + static_cast<int>(key.code) - static_cast<int>(Key::A)));
 }
 
 } // namespace ui

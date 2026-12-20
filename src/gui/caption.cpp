@@ -9,6 +9,7 @@ using scale::px;
 namespace {
 
 ImFont* captionFont = nullptr;
+float sideRoom = 0.f;
 
 ImU32 toU32(sf::Color color) {
 	return IM_COL32(color.r, color.g, color.b, color.a);
@@ -38,6 +39,10 @@ ImFont* font() {
 	return captionFont ? captionFont : ImGui::GetFont();
 }
 
+void setSideRoom(float pixels) {
+	sideRoom = pixels;
+}
+
 void draw(sf::FloatRect area, const Caption& parts) {
 	if (parts.empty()) {
 		return;
@@ -49,7 +54,7 @@ void draw(sf::FloatRect area, const Caption& parts) {
 		width += f->CalcTextSizeA(size, 1e9f, 0.f, part.text.c_str()).x;
 	}
 	// Shrink long sentences to fit the area
-	float maxWidth = area.size.x - px(24.f);
+	float maxWidth = area.size.x - px(24.f) - 2.f * sideRoom;
 	if (width > maxWidth) {
 		size *= maxWidth / width;
 		width = maxWidth;

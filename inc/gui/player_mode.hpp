@@ -103,8 +103,26 @@ public:
 		return log;
 	}
 	Caption currentCaption() const override { return captionFor(player_.current()); }
+	// The run's state, step, speed, algorithm and input (tabs with other views add theirs)
+	status_bar::Info status() const override {
+		status_bar::Info info;
+		using status_bar::State;
+		info.state = player_.playing()                       ? State::Playing
+		             : quiz_ && player_.waitingAtGate()      ? State::Quiz
+		             : player_.finished() && player_.atEnd() ? State::Finished
+		                                                     : State::Paused;
+		info.algorithm = std::string(algorithmName());
+		info.step = player_.cursor();
+		info.total = player_.recorded();
+		info.totalKnown = player_.finished();
+		info.speed = player_.speed();
+		info.input = inputSummary();
+		return info;
+	}
 
 protected:
+	// The input in a few words for the status bar ("30 values", "Grid 41×37")
+	virtual std::string inputSummary() const { return {}; }
 	// settingsPrefix: "sort", "grid", ... for the keys this class saves
 	PlayerMode(std::string_view settingsPrefix, double speed) : prefix_(settingsPrefix) {
 		player_.setSpeed(speed);
@@ -218,21 +236,24 @@ protected:
 	// Info panel: counters (the step count is added), the current step and the pseudocode, whose
 	// lines toggle breakpoints when clicked
 	void progressSections(std::vector<std::pair<std::string, std::string>> counters) {
-		ui::section("Counters");
-		counters.emplace_back("step", std::format("{} / {}{}", player_.cursor(), player_.recorded(),
-		                                          player_.finished() ? "" : "+"));
-		ui::stats(counters);
+		if (ui::beginSection("Counters")) {
+			counters.emplace_back("step", std::format("{} / {}{}", player_.cursor(), player_.recorded(),
+			                                          player_.finished() ? "" : "+"));
+			ui::stats(counters);
+			ui::endSection();
+		}
 
 		quizSection();
 
-		ui::section("Current step");
-		ui::stepCard(captionFor(player_.current()));
+		if (ui::beginSection("Current step")) {
+			ui::stepCard(captionFor(player_.current()));
+			ui::endSection();
+		}
 
 		hoveredFrame_ = -1;
 		const std::vector<CallSignature>& signatures = callSignatures();
-		if (!signatures.empty()) {
+		if (!signatures.empty() && ui::beginSection("Call stack")) {
 			const std::vector<Frame>& frames = player_.state().frames;
-			ui::section("Call stack");
 			std::vector<std::string> rows;
 			rows.reserve(frames.size());
 			for (const Frame& frame : frames) {
@@ -240,10 +261,13 @@ protected:
 				                          [this](int node) { return nodeName(node); }));
 			}
 			hoveredFrame_ = ui::callStack(rows);
+			ui::endSection();
 		}
 
 		// The pseudocode, or (when the algorithm has one) its Python code with the same step highlighted
-		ui::section("Pseudocode");
+		if (!ui::beginSection("Pseudocode")) {
+			return;
+		}
 		const CodeSnippet* code = findCode(algorithmId());
 		if (code) {
 			ui::codeViewToggle();
@@ -266,11 +290,20 @@ protected:
 				player_.setBreakpoints(breakpoints_);
 			}
 		}
+		ui::endSection();
 	}
 
 	// Quiz mode: a checkbox, and while playback waits at a question, the question with its choices
 	void quizSection() {
-		ui::section("Quiz");
+		if (quiz_ && player_.waitingAtGate()) {
+			ui::openSection("quiz"); // the question must be seen
+		}
+		if (ui::beginSection("Quiz")) {
+			quizContent();
+			ui::endSection();
+		}
+	}
+	void quizContent() {
 		if (ImGui::Checkbox("Ask me what happens next", &quiz_)) {
 			applyQuizGate();
 			quizRight_ = 0;

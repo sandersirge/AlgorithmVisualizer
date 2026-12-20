@@ -2,6 +2,8 @@
 
 #include "core/code.hpp"
 #include "gui/caption.hpp"
+#include "gui/panel_layout.hpp"
+#include "gui/sections.hpp"
 
 #include <SFML/Graphics/Color.hpp>
 #include <SFML/Window/Event.hpp>
@@ -32,10 +34,12 @@ float fontPixels(const char* path, float em);
 
 // Text colours of the panels, from the active theme table (gui/theme.hpp; set by applyTheme)
 struct Ink {
-	ImVec4 accent, muted, warning, text, strong, danger, success, code, lineNumber;
+	ImVec4 accent, muted, warning, text, strong, danger, success, code, lineNumber, accent2;
 };
 extern Ink ink;
 inline const ImVec4& ACCENT = ink.accent;
+// The second accent: section titles, the status bar's pill
+inline const ImVec4& ACCENT2 = ink.accent2;
 inline const ImVec4& MUTED = ink.muted;
 inline const ImVec4& WARNING = ink.warning;
 // The brightest text (the current line, a selected button's label): white on dark, black on light
@@ -84,8 +88,36 @@ void tooltip(const char* text);
 // the accent colour, the others muted (their hover fades in). Returns the clicked tab, -1 for none.
 int tabs(const char* id, const std::vector<const char*>& names, int selected);
 
-// A section heading: small accent-coloured capitals with a thin line and space above
+// Icons drawn as lines (not font glyphs): a chevron, or two side by side (« »), pointing `angle`
+// radians from the right (pi / 2: down), so a turn can follow a motion
+enum class Icon { Chevron, DoubleChevron };
+void drawIcon(ImDrawList* draw, ImVec2 centre, float size, Icon icon, float angle, ImU32 colour);
+// A square icon button (28 px): filled and bordered, its hover and press fade in; the tooltip shows on hover
+bool iconButton(const char* id, Icon icon, float angle, const char* tooltip);
+
+// A section heading: small accent-coloured capitals with a thin line and space above (dialogs)
 void section(const char* title);
+
+// Sections of the side panels: bordered cards whose header folds them (minimise / maximise), the open
+// state kept per tab in settings section.<tab>.<id> (gui/sections.hpp; the web app's <app-section>).
+// The app loads and saves the store and names the tab and panel before drawing a panel.
+sections::Store& sectionStore();
+void setSectionScope(std::string_view tab, panel_layout::Side panel);
+// A card titled `title` (its id: sections::slug(title) unless given). Draw its content only when this
+// returns true, then call endSection(). Folding eases the content's height and alpha (at once with
+// reduced motion); clicking the header, or Enter / Space on it, folds or unfolds it.
+bool beginSection(const char* title, const char* id = nullptr);
+void endSection();
+// Unfolds a section of the current tab by id (a quiz question must be seen)
+void openSection(const char* id);
+// Collapse all / Expand all of a panel's sections (those drawn on the last frame): an icon button for the
+// panel's header
+bool anySectionOpen(panel_layout::Side panel);
+void setAllSections(panel_layout::Side panel, bool open);
+void foldAllButton(panel_layout::Side panel);
+// A label in the label column of a card (as the web app's .field), the next item fills the rest of the
+// row. Give the item a hidden label ("##size").
+void field(const char* label);
 // The algorithm's name in the heading font with its family as a small tag below
 void title(std::string_view name, std::string_view tag);
 // Wrapped text in the muted colour

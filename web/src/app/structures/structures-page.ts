@@ -37,7 +37,9 @@ import { ExportPanel } from '../shared/export-panel';
 import { PlaybackBar } from '../shared/playback-bar';
 import { Caption, RunController, follow } from '../shared/run-controller';
 import { CaptionView, Pseudocode, Quiz, Section, Stats } from '../shared/run-panels';
+import { SECTION_TAB } from '../shared/sections';
 import { Settings, shareLink, startSettings, urlOptions } from '../shared/settings';
+import { operationsInput, provideStatus, runStatus } from '../shared/status-bar';
 import { DrawFn, StageCanvas } from '../shared/stage-canvas';
 import { ScenarioLoader, ScenarioPanel, scenarioFromAddress } from '../shared/scenario-panel';
 import { THEME, easeInOut } from '../shared/theme';
@@ -70,6 +72,8 @@ function hint(kind: StructureKind): string {
  */
 @Component({
   selector: 'app-structures-page',
+  // The tab of its sections' settings keys (section.structures.<id>)
+  providers: [{ provide: SECTION_TAB, useValue: 'structures' }],
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     Swatch,
@@ -245,7 +249,18 @@ export class StructuresPage implements OnInit, OnDestroy {
     this.scenarioNotice.set(scenarioFromAddress('structures', this.loadScenario));
   }
 
+  /** The status bar: the run of the operations */
+  private readonly stopStatus = provideStatus(() =>
+    runStatus(
+      this.ctrl,
+      'Data structures',
+      this.structure().name,
+      operationsInput(this.operations().length),
+    ),
+  );
+
   ngOnDestroy(): void {
+    this.stopStatus();
     this.ctrl.stop();
   }
 

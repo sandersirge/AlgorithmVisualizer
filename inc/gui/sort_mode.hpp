@@ -32,6 +32,12 @@ public:
 	// sound=on|off besides PlayerMode's options
 	bool setOption(std::string_view name, std::string_view value) override;
 	void seek(std::size_t step) override;
+	// The race or the benchmark when shown, else the run
+	status_bar::Info status() const override {
+		return view_ == View::Race        ? race_.status()
+		       : view_ == View::Benchmark ? benchmark_.status()
+		                                  : PlayerMode::status();
+	}
 	void saveSettings(Settings& settings) const override;
 	void loadSettings(const Settings& settings) override;
 	// The animation's input (the step: in the animation view only)
@@ -47,8 +53,11 @@ private:
 	void restartRun();
 	// Reads the numbers typed into customText_; false if there are none
 	bool applyCustomInput();
+	// The Input card's content (maxSize: the size slider's end)
+	void inputSection(int maxSize);
 	std::string_view algorithmId() const override { return algorithm().id; }
 	std::string_view algorithmName() const override { return algorithm().name; }
+	std::string inputSummary() const override { return status_bar::valuesInput(input_.size()); }
 	const std::vector<std::string_view>& pseudocode() const override { return algorithm().pseudocode; }
 	std::string_view stepUnit() const override { return algorithm().stepUnit; }
 	const std::vector<CallSignature>& callSignatures() const override { return algorithm().calls; }

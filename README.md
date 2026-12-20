@@ -194,7 +194,10 @@ In grid rows, `#` is a wall, `.` an open cell and `2`-`9` a weight. From the com
 
 Both apps share one design system: spacing, corner radii, font sizes and motion timings are defined
 once per app (`theme::tokens` in `inc/gui/theme.hpp`, CSS custom properties at the top of
-`web/src/styles.scss`) with the same values, which tests in both check. Buttons, tabs and collapsible
+`web/src/styles.scss`) with the same values, which tests in both check. The dark theme is deep indigo
+and slate and the light theme warm neutral, with raised cards, a teal second accent for the section
+titles and a soft vignette around the drawing; all text reaches WCAG AA contrast and control edges
+3:1. Buttons, tabs and collapsible
 sections fade on hover and when they open, and switching tabs fades the canvas in. *Reduce motion*
 turns all of it off.
 
@@ -268,9 +271,17 @@ npx ng test --watch=false
 | Ctrl+Q | exit (or the Exit button at the bottom of the left panel) |
 
 The side panels can be resized by dragging their inner edge (double-click it for the default width;
-drag it far enough in to collapse the panel) and collapsed with the « / » button in their top corner;
-opening and closing animate, unless *Reduce motion* is ticked in About → View (web: the View menu, or
-the system setting).
+drag it far enough in to collapse the panel) and collapsed with the double-arrow button in their
+header; opening and closing animate, unless *Reduce motion* is ticked in About → View (web: the View
+menu, or the system setting). Every category in the panels is a card that folds with its header
+(click, Enter or Space); the button next to the panel's double arrow folds or unfolds all of them.
+Fold states are remembered as `section.<tab>.<id>` and can be set with
+`--option section.grid.maze=closed` (web: `?section.grid.maze=closed`).
+
+The status bar along the bottom shows what runs (playing, paused, finished, editing, recording a GIF,
+quiz, race, benchmark), the step and percentage, the speed (click it to change the speed), the input,
+the theme (click it to switch) and the last message, which fades after a few seconds. It drops its
+least important items in a narrow window; turn it off under View (`--option status_bar=off`).
 
 The app remembers its settings between runs (window size, open panels and their widths, the last tab, algorithms,
 speeds, input sizes and view options) in `%APPDATA%\AlgorithmVisualizer\settings.ini` on Windows,

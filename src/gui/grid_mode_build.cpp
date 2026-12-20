@@ -129,12 +129,14 @@ void GridMode::buildInfo() {
 	const MazeInfo& maze = buildMaze();
 	ui::title(mazeName(maze.kind), "Maze generation");
 	ui::paragraph(maze.description);
-	ui::section("Complexity");
-	ui::chips({{"Time", std::string(maze.time)}, {"Memory", std::string(maze.space)}});
-	ui::paragraph(mazeIsPerfect(maze.kind)
-	                  ? "A perfect maze: exactly one path between any two open cells (R = rooms)."
-	                  : "Not a perfect maze: loops, open areas and closed-off cells can happen.");
-	ui::paragraph(std::format("When it is built, {} runs on the finished maze.", algorithm().name));
+	if (ui::beginSection("Complexity")) {
+		ui::chips({{"Time", std::string(maze.time)}, {"Memory", std::string(maze.space)}});
+		ui::paragraph(mazeIsPerfect(maze.kind)
+		                  ? "A perfect maze: exactly one path between any two open cells (R = rooms)."
+		                  : "Not a perfect maze: loops, open areas and closed-off cells can happen.");
+		ui::paragraph(std::format("When it is built, {} runs on the finished maze.", algorithm().name));
+		ui::endSection();
+	}
 	const std::vector<std::uint8_t>& cells = player_.state().cells;
 	auto walls = std::ranges::count(cells, std::uint8_t{Grid::WALL});
 	progressSections(

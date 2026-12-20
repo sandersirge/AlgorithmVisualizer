@@ -128,7 +128,13 @@ Items marked **done** below are released: phase 1 in v1.1.0, 2.1, 2.2, 2.4 and 2
   `shared/panel-layout.ts` with mirrored tests. Shared design tokens (spacing 4/8/12/16/24, radii
   4/6/8, fonts 12/14/11/18, motion 120/180/240 ms, one ease-out curve), the same buttons, segmented
   controls, underline tabs, stat tiles and cards in both apps, the same section names, a reorganised
-  About dialog, and hover, tab and collapse animations.
+  About dialog, and hover, tab and collapse animations. Then: every side-panel category as a
+  bordered card that folds with an animated height (`section.<tab>.<id>`, collapse/expand all;
+  gui/sections + ui_sections, web shared/sections.ts), double-chevron icon buttons drawn as shapes,
+  a status bar along the bottom (state pill, step, speed, input, theme, notices; shared status_bar
+  logic with mirrored tests; `app.status_bar`), and a richer palette (deep indigo dark theme, warm
+  light theme, card/borderStrong/accent2/canvasEdge/statusBar roles; theme.spec compares the C++ and
+  TS tables).
 - Exports: the web race and benchmark views got the Export section; `--record --motion K` draws each
   step's animation in K frames.
 - Also fixed on the way: grid drags could get stuck when the mouse was released over a panel;

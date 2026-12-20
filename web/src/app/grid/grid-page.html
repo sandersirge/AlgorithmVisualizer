@@ -41,7 +41,7 @@
       </select>
       @if (algorithm().usesHeuristic) {
         <label
-          class="field"
+          class="field stacked"
           title="The estimate of the remaining cost. Default: octile with diagonal moves, Manhattan without. Manhattan overestimates with diagonal moves (A* may miss the cheapest path); Euclidean, Chebyshev and octile never do; zero turns A* into Dijkstra."
         >
           <span>Heuristic</span>

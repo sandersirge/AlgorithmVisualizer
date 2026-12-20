@@ -32,6 +32,14 @@ public:
 	void mouseEvent(const sf::Event& event, sf::Vector2f mouse, sf::FloatRect area) override;
 	bool selectAlgorithm(std::string_view id) override;
 	bool selectPreset(int index) override;
+	// Editing while a node is dragged or an edge drawn
+	status_bar::Info status() const override {
+		status_bar::Info info = PlayerMode::status();
+		if ((dragNode_ >= 0 && dragged_) || edgeFrom_ >= 0) {
+			info.state = status_bar::State::Editing;
+		}
+		return info;
+	}
 	void saveSettings(Settings& settings) const override;
 	void loadSettings(const Settings& settings) override;
 	std::optional<Scenario> scenario() const override;
@@ -89,6 +97,9 @@ private:
 	std::string edgeName(int edge) const;
 	std::string_view algorithmId() const override { return entry().id(); }
 	std::string_view algorithmName() const override { return entry().name(); }
+	std::string inputSummary() const override {
+		return status_bar::graphInput(graph_.nodes().size(), graph_.edges().size());
+	}
 	const std::vector<std::string_view>& pseudocode() const override { return entry().pseudocode(); }
 	std::string_view stepUnit() const override { return entry().stepUnit(); }
 	const std::vector<CallSignature>& callSignatures() const override { return entry().calls(); }

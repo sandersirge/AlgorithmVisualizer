@@ -52,6 +52,7 @@ private:
 
 	std::string_view algorithmId() const override { return structure_->id; }
 	std::string_view algorithmName() const override { return structure_->name; }
+	std::string inputSummary() const override { return status_bar::operationsInput(ops_.size()); }
 	const std::vector<std::string_view>& pseudocode() const override { return structure_->pseudocode; }
 	std::string_view stepUnit() const override { return "operation"; }
 	Caption captionFor(const Event* event) const override;

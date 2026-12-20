@@ -17,6 +17,7 @@
 #include <SFML/Graphics/Image.hpp>
 #include <SFML/Graphics/RectangleShape.hpp>
 #include <SFML/Graphics/Texture.hpp>
+#include <SFML/Graphics/VertexArray.hpp>
 #include <SFML/Graphics/View.hpp>
 #include <SFML/System/Clock.hpp>
 #include <SFML/Window/VideoMode.hpp>
@@ -30,6 +31,7 @@
 #include <format>
 #include <fstream>
 #include <initializer_list>
+#include <numbers>
 
 namespace {
 
@@ -57,6 +59,27 @@ sf::IntRect pixelArea(sf::FloatRect area, float border, sf::Vector2u window) {
 	int bottom = std::min(static_cast<int>(window.y),
 	                      static_cast<int>(std::ceil(area.position.y + area.size.y + border)));
 	return {{left, top}, {std::max(1, right - left), std::max(1, bottom - top)}};
+}
+
+// The drawing area's soft vignette: from the canvas colour this far (unscaled pixels) inside the edge
+// to theme canvasEdge at the edge (the web app's .stage .canvas inset shadow)
+constexpr float VIGNETTE = 72.f;
+
+void drawVignette(sf::RenderTarget& target, sf::FloatRect rect, float width) {
+	width = std::min({width, rect.size.x / 2.f, rect.size.y / 2.f});
+	sf::Vector2f a = rect.position;
+	sf::Vector2f b = rect.position + rect.size;
+	const sf::Vector2f outer[] = {a, {b.x, a.y}, b, {a.x, b.y}};
+	const sf::Vector2f inner[] = {a + sf::Vector2f{width, width},
+	                              {b.x - width, a.y + width},
+	                              b - sf::Vector2f{width, width},
+	                              {a.x + width, b.y - width}};
+	sf::VertexArray ring(sf::PrimitiveType::TriangleStrip);
+	for (int i = 0; i <= 4; i++) {
+		ring.append({outer[i % 4], theme::colors().canvasEdge});
+		ring.append({inner[i % 4], theme::CANVAS});
+	}
+	target.draw(ring);
 }
 
 // The first font file that exists, or nullptr
@@ -297,9 +320,9 @@ void App::panelEdge(panel_layout::Side side, float height) {
 sf::FloatRect App::canvasArea() const {
 	auto size = sf::Vector2f(window_.getSize());
 	float m = scale::px(theme::CANVAS_MARGIN);
-	return {
-	    {leftWidth() + m, m},
-	    {size.x - leftWidth() - rightWidth() - 2 * m, size.y - scale::px(theme::PLAYBACK_HEIGHT) - 2 * m}};
+	return {{leftWidth() + m, m},
+	        {size.x - leftWidth() - rightWidth() - 2 * m,
+	         size.y - scale::px(theme::PLAYBACK_HEIGHT) - statusHeight() - 2 * m}};
 }
 
 bool App::appKey(const sf::Event::KeyPressed& key) {
@@ -362,6 +385,22 @@ bool exitButton(const char* label, float width) {
 	return ui::button(label, ImVec2{width, 0.f}, ui::ButtonKind::Danger, "Close the program  (Ctrl+Q)");
 }
 
+// The tabs' names in the section settings (section.<tab>.<id>), in the order of modes_
+constexpr const char* SECTION_TABS[] = {"sort", "grid", "graph", "structures"};
+
+// How far a panel is open (0 at the strip, 1 at its open width), which turns its hide / show chevrons
+float openProgress(const panel_layout::Tween& shown, float openWidth) {
+	float range = openWidth - panel_layout::COLLAPSED;
+	return range > 0.f ? std::clamp((shown.value() - panel_layout::COLLAPSED) / range, 0.f, 1.f) : 1.f;
+}
+
+// The hide / show button of a panel: two chevrons that point the way the panel will move
+bool panelToggle(const char* id, float angle, bool open, bool left) {
+	const char* tip = left ? (open ? "Hide the controls  (Ctrl+[)" : "Show the controls  (Ctrl+[)")
+	                       : (open ? "Hide the explanation  (Ctrl+])" : "Show the explanation  (Ctrl+])");
+	return ui::iconButton(id, ui::Icon::DoubleChevron, angle, tip);
+}
+
 } // namespace
 
 void App::leftPanel(float height) {
@@ -376,14 +415,18 @@ void App::leftPanel(float height) {
 	ImGui::Begin("Controls", nullptr, PANEL_FLAGS | ImGuiWindowFlags_NoScrollbar);
 	ImGui::PopStyleVar();
 	const ui::Fonts& fonts = ui::fonts();
+	constexpr float PI = std::numbers::pi_v<float>;
+	// The chevrons point left (hide) when open and right (show) when shut, turning as the panel moves
+	float turn = PI * openProgress(leftShown_, layout_.leftWidth);
 	if (!open) {
 		// A narrow strip: open the panel, switch tabs, exit
-		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2{scale::px(4.f), scale::px(8.f)});
 		float width = ImGui::GetContentRegionAvail().x;
-		if (ImGui::Button("\u00BB", ImVec2{width, 0.f})) {
+		ImGui::SetCursorPosX(ImGui::GetCursorPosX() +
+		                     std::max(0.f, (width - std::round(scale::px(28.f))) / 2.f));
+		if (panelToggle("##left_toggle", turn, layout_.leftOpen, true)) {
 			togglePanel(panel_layout::Side::Left);
 		}
-		ImGui::SetItemTooltip("Show the controls  (Ctrl+[)");
+		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2{scale::px(4.f), scale::px(8.f)});
 		ImGui::Dummy(ImVec2{0.f, scale::px(10.f)});
 		if (fonts.small) {
 			ImGui::PushFont(fonts.small);
@@ -421,19 +464,30 @@ void App::leftPanel(float height) {
 		return;
 	}
 
-	// Header: the name of the app and the button that hides the panel
-	if (fonts.heading) {
-		ImGui::PushFont(fonts.heading);
+	// Header: the name of the app, then Collapse all and the button that hides the panel
+	{
+		float icon = std::round(scale::px(28.f));
+		float gap = ImGui::GetStyle().ItemSpacing.x;
+		ImVec2 row = ImGui::GetCursorScreenPos();
+		float buttons = row.x + ImGui::GetContentRegionAvail().x - 2.f * icon - gap;
+		if (fonts.heading) {
+			ImGui::PushFont(fonts.heading);
+		}
+		// A narrow panel cuts the name short rather than run under the buttons
+		ImGui::PushClipRect(row, {buttons - gap, row.y + icon}, true);
+		ImGui::SetCursorScreenPos({row.x, row.y + (icon - ImGui::GetTextLineHeight()) / 2.f});
+		ImGui::TextColored(ui::ACCENT, "Algorithm Visualizer");
+		ImGui::PopClipRect();
+		if (fonts.heading) {
+			ImGui::PopFont();
+		}
+		ImGui::SetCursorScreenPos({buttons, row.y});
+		ui::foldAllButton(panel_layout::Side::Left);
+		ImGui::SameLine();
+		if (panelToggle("##left_toggle", turn, layout_.leftOpen, true)) {
+			togglePanel(panel_layout::Side::Left);
+		}
 	}
-	ImGui::TextColored(ui::ACCENT, "Algorithm Visualizer");
-	if (fonts.heading) {
-		ImGui::PopFont();
-	}
-	ImGui::SameLine(ImGui::GetContentRegionMax().x - scale::px(26.f));
-	if (ImGui::SmallButton("\u00AB") && layout_.leftOpen) {
-		togglePanel(panel_layout::Side::Left);
-	}
-	ImGui::SetItemTooltip("Hide the controls  (Ctrl+[)");
 	ImGui::Dummy(ImVec2{0.f, scale::px(2.f)});
 	// The tabs, drawn as the web app's header tabs
 	std::vector<const char*> names;
@@ -445,13 +499,21 @@ void App::leftPanel(float height) {
 	}
 	forcedTab_ = -1;
 
-	// The controls of the tab scroll; the Exit button stays at the bottom
-	float footer = ImGui::GetFrameHeightWithSpacing() + scale::px(10.f);
+	// The controls of the tab scroll, as cards (ui::beginSection); About and Exit stay at the bottom in a
+	// footer: a rule across the panel, the two buttons as wide as each other, as much space above as below
+	namespace tokens = theme::tokens;
+	float footer = ImGui::GetFrameHeight() + scale::px(tokens::SPACE_2 + tokens::SPACE_3);
 	ImGui::BeginChild("controls", ImVec2{0.f, -footer});
+	ui::setSectionScope(SECTION_TABS[static_cast<size_t>(active_) % std::size(SECTION_TABS)],
+	                    panel_layout::Side::Left);
 	mode().controls();
-	ImGui::Dummy(ImVec2{0.f, scale::px(8.f)});
+	ImGui::Dummy(ImVec2{0.f, scale::px(tokens::SPACE_1)});
 	ImGui::EndChild();
-	ImGui::Separator();
+	float rule = ImGui::GetItemRectMax().y + scale::px(tokens::SPACE_2);
+	ImVec2 panelPos = ImGui::GetWindowPos();
+	ImGui::GetWindowDrawList()->AddLine({panelPos.x, rule}, {panelPos.x + ImGui::GetWindowWidth(), rule},
+	                                    ImGui::GetColorU32(ImGuiCol_Border), scale::px(tokens::BORDER));
+	ImGui::SetCursorScreenPos({ImGui::GetCursorScreenPos().x, rule + scale::px(tokens::SPACE_3)});
 	float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2.f;
 	if (ui::button("About", ImVec2{half, 0.f}, ui::ButtonKind::Secondary,
 	               "Version, links, view settings  (F1)")) {
@@ -472,24 +534,37 @@ void App::rightPanel(float x, float height) {
 	                    open ? ImGui::GetStyle().WindowPadding : ImVec2{scale::px(7.f), scale::px(14.f)});
 	ImGui::Begin("Info", nullptr, PANEL_FLAGS | ImGuiWindowFlags_NoScrollbar);
 	ImGui::PopStyleVar();
+	// The chevrons point right (hide) when open and left (show) when shut, turning as the panel moves
+	float turn = std::numbers::pi_v<float> * (1.f - openProgress(rightShown_, layout_.rightWidth));
+	float icon = std::round(scale::px(28.f));
 	if (!open) {
-		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2{scale::px(4.f), scale::px(8.f)});
-		if (ImGui::Button("\u00AB", ImVec2{-1.f, 0.f})) {
+		float width = ImGui::GetContentRegionAvail().x;
+		ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.f, (width - icon) / 2.f));
+		if (panelToggle("##right_toggle", turn, layout_.rightOpen, false)) {
 			togglePanel(panel_layout::Side::Right);
 		}
-		ImGui::SetItemTooltip("Show the explanation  (Ctrl+])");
-		ImGui::PopStyleVar();
 		ImGui::End();
 		return;
 	}
-	// The hide button in the top inner corner (as the left panel's), the explanation below it
-	if (ImGui::SmallButton("\u00BB") && layout_.rightOpen) {
-		togglePanel(panel_layout::Side::Right);
+	// The header (as the left panel's, mirrored): the hide button in the inner corner, the panel's name,
+	// Collapse all at the outer end
+	{
+		ImVec2 row = ImGui::GetCursorScreenPos();
+		float end = row.x + ImGui::GetContentRegionAvail().x;
+		if (panelToggle("##right_toggle", turn, layout_.rightOpen, false)) {
+			togglePanel(panel_layout::Side::Right);
+		}
+		ImGui::SameLine();
+		ImGui::SetCursorScreenPos(
+		    {ImGui::GetCursorScreenPos().x, row.y + (icon - ImGui::GetTextLineHeight()) / 2.f});
+		ImGui::TextColored(ui::MUTED, "Explanation");
+		ImGui::SetCursorScreenPos({end - icon, row.y});
+		ui::foldAllButton(panel_layout::Side::Right);
 	}
-	ImGui::SetItemTooltip("Hide the explanation  (Ctrl+])");
-	ImGui::SameLine();
-	ImGui::TextColored(ui::MUTED, "Explanation");
+	ImGui::Dummy(ImVec2{0.f, scale::px(2.f)});
 	ImGui::BeginChild("info", ImVec2{0.f, 0.f});
+	ui::setSectionScope(SECTION_TABS[static_cast<size_t>(active_) % std::size(SECTION_TABS)],
+	                    panel_layout::Side::Right);
 	mode().info();
 	exportSection();
 	scenarioSection();
@@ -500,17 +575,20 @@ void App::rightPanel(float x, float height) {
 
 void App::layoutPanels() {
 	auto size = sf::Vector2f(window_.getSize());
-	leftPanel(size.y);
-	rightPanel(size.x - rightWidth(), size.y);
+	// Everything above the status bar
+	float height = size.y - statusHeight();
+	leftPanel(height);
+	rightPanel(size.x - rightWidth(), height);
 	float middleWidth = size.x - leftWidth() - rightWidth();
 	float playbackHeight = scale::px(theme::PLAYBACK_HEIGHT);
-	placeNextWindow(leftWidth(), size.y - playbackHeight, middleWidth, playbackHeight);
+	placeNextWindow(leftWidth(), height - playbackHeight, middleWidth, playbackHeight);
 	ImGui::Begin("Playback", nullptr, PANEL_FLAGS);
 	mode().playback();
 	ImGui::End();
 	// The edges last, so they are in front of the panels
-	panelEdge(panel_layout::Side::Left, size.y);
-	panelEdge(panel_layout::Side::Right, size.y);
+	panelEdge(panel_layout::Side::Left, height);
+	panelEdge(panel_layout::Side::Right, height);
+	statusBar();
 	aboutDialog();
 }
 
@@ -551,6 +629,8 @@ void App::applySettings(const Settings& settings) {
 		window_.setView(sf::View(sf::FloatRect({0.f, 0.f}, sf::Vector2f(sf::Vector2u{width, height}))));
 	}
 	layout_ = panel_layout::load(settings);
+	ui::sectionStore().load(settings);
+	statusBarOn_ = settings.getBool("app.status_bar", true);
 	panelsSettled_ = false; // the first frame shows the saved widths without motion
 	for (auto& m : modes_) {
 		m->loadSettings(settings);
@@ -569,6 +649,8 @@ void App::quit() {
 		settings.setInt("app.height", window_.getSize().y);
 		settings.setInt("app.tab", active_);
 		panel_layout::save(layout_, settings);
+		ui::sectionStore().save(settings);
+		settings.setBool("app.status_bar", statusBarOn_);
 		settings.setDouble("app.ui_scale", scaleSetting_);
 		theme::saveSettings(settings);
 		for (const auto& m : modes_) {
@@ -621,6 +703,7 @@ void App::aboutDialog() {
 	ui::viewSettings();
 	ImGui::Checkbox("Reduce motion (side panels open and close at once)", &layout_.reducedMotion);
 	ImGui::SetItemTooltip("Also turns off the fades of buttons, tabs and dialogs");
+	ImGui::Checkbox("Status bar (state, step, speed, input and messages along the bottom)", &statusBarOn_);
 	ImGui::AlignTextToFramePadding();
 	ImGui::TextUnformatted("Interface size");
 	ImGui::SameLine(scale::px(110.f));
@@ -722,7 +805,10 @@ int App::run(const std::optional<Screenshot>& screenshot, const std::filesystem:
 			// other options the tab's
 			bool set = theme::isOption(name)          ? theme::setOption(name, value)
 			           : panel_layout::isOption(name) ? panel_layout::setOption(layout_, name, value)
-			                                          : mode().setOption(name, value);
+			           : sections::isOption(name)     ? sections::setOption(ui::sectionStore(), name, value)
+			           : name == "status_bar" || name == "app.status_bar"
+			               ? (value == "on" || value == "off") && ((statusBarOn_ = value == "on"), true)
+			               : mode().setOption(name, value);
 			if (!set) {
 				return 2;
 			}
@@ -835,6 +921,7 @@ int App::run(const std::optional<Screenshot>& screenshot, const std::filesystem:
 		canvas.setPosition(area.position - sf::Vector2f{border, border});
 		canvas.setFillColor(theme::CANVAS);
 		window_.draw(canvas);
+		drawVignette(window_, canvas.getGlobalBounds(), scale::px(VIGNETTE));
 		mode().draw(window_, area);
 		if (tabFade < 1.f) {
 			sf::Color veil = theme::CANVAS;
@@ -1009,7 +1096,9 @@ void App::recordFrame() {
 }
 
 void App::exportSection() {
-	ui::section("Export");
+	if (!ui::beginSection("Export")) {
+		return;
+	}
 	float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2.f;
 	if (ui::button("Save step log", {half, 0.f}, ui::ButtonKind::Secondary,
 	               "Every step of the run in words, as a text file")) {
@@ -1030,6 +1119,7 @@ void App::exportSection() {
 	} else {
 		ui::hint("Saved in %s", displayPath(defaultExportFolder()).c_str());
 	}
+	ui::endSection();
 }
 
 namespace {
@@ -1110,7 +1200,9 @@ bool App::openScenario(std::string_view source, bool switchTab, std::string& mes
 }
 
 void App::scenarioSection() {
-	ui::section("Scenario");
+	if (!ui::beginSection("Scenario")) {
+		return;
+	}
 	float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2.f;
 	if (ui::button("Save scenario", {half, 0.f}, ui::ButtonKind::Secondary,
 	               "The tab's input, algorithm and step as a JSON file in the export folder")) {
@@ -1146,4 +1238,5 @@ void App::scenarioSection() {
 	if (!scenarioMessage_.empty()) {
 		ui::hint("%s", scenarioMessage_.c_str());
 	}
+	ui::endSection();
 }

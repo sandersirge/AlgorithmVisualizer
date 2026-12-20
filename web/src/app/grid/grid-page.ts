@@ -20,6 +20,7 @@ import {
   initialGraphState,
 } from '../core/graph-state';
 import { ALL_MAZES, Grid, MazeKind, generateMaze, mazeName } from '../core/grid';
+import { gridInput, provideStatus, raceStatus, runStatus } from '../shared/status-bar';
 import { MazeInfo, MazeTracer, mazeInfo, mazeIsPerfect, mazeRun, prepareMaze } from '../core/mazes';
 import { GridGraph } from '../core/grid-graph';
 import {
@@ -44,6 +45,7 @@ import { ExportPanel } from '../shared/export-panel';
 import { PlaybackBar } from '../shared/playback-bar';
 import { Caption, RunController, follow } from '../shared/run-controller';
 import { CallStack, CaptionView, Pseudocode, Quiz, Section, Stats } from '../shared/run-panels';
+import { SECTION_TAB } from '../shared/sections';
 import { DrawFn, StageCanvas } from '../shared/stage-canvas';
 import { ScenarioLoader, ScenarioPanel, scenarioFromAddress } from '../shared/scenario-panel';
 import { THEME } from '../shared/theme';
@@ -62,6 +64,8 @@ const MAX_UNDO = 100;
 
 @Component({
   selector: 'app-grid-page',
+  // The tab of its sections' settings keys (section.grid.<id>)
+  providers: [{ provide: SECTION_TAB, useValue: 'grid' }],
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     Swatch,
@@ -435,7 +439,18 @@ export class GridPage implements OnInit, OnDestroy {
     return '';
   };
 
+  /** A stroke paints (the status bar shows Editing then, and while the run waits for the edit) */
+  private readonly editing = signal(false);
+  /** The status bar: the race when shown, else the search (or the maze being built) */
+  private readonly stopStatus = provideStatus(() => {
+    const input = gridInput(this.columns(), this.rows());
+    if (this.view() === 'race') return raceStatus(this.raceModel.ctrl, 'Grid', input);
+    const status = runStatus(this.ctrl, 'Grid', this.shown().name, input);
+    return this.editing() || this.pendingRestart ? { ...status, state: 'editing' } : status;
+  });
+
   ngOnDestroy(): void {
+    this.stopStatus();
     this.ctrl.stop();
     this.raceModel.ctrl.stop();
   }
@@ -571,6 +586,7 @@ export class GridPage implements OnInit, OnDestroy {
       const tool = this.tool();
       this.drag = tool === 'wall' ? 'paint' : tool;
     }
+    this.editing.set(true);
     this.remember();
     this.lastCell = -1;
     this.editTo(cell);
@@ -586,6 +602,7 @@ export class GridPage implements OnInit, OnDestroy {
   protected pointerUp(): void {
     if (this.drag === 'none') return;
     this.drag = 'none';
+    this.editing.set(false);
     if (this.pendingRestart) this.gridChanged();
   }
 

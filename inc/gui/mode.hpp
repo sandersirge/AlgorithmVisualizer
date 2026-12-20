@@ -3,6 +3,7 @@
 #include "core/scenario.hpp"
 #include "core/settings.hpp"
 #include "gui/caption.hpp"
+#include "gui/status_bar.hpp"
 
 #include <SFML/Graphics/Rect.hpp>
 #include <SFML/Graphics/RenderTarget.hpp>
@@ -61,6 +62,8 @@ public:
 	virtual std::string loadScenario(const Scenario& /*scenario*/, std::vector<std::string>& /*notes*/) {
 		return "This tab has no scenarios.";
 	}
+	// What the tab does now, for the status bar (the app adds the tab name and a GIF recording)
+	virtual status_bar::Info status() const { return {}; }
 	// Settings kept between runs; each mode uses keys with its own prefix ("sort.", "grid.", ...)
 	virtual void saveSettings(Settings& /*settings*/) const {}
 	virtual void loadSettings(const Settings& /*settings*/) {}

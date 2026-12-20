@@ -2,9 +2,11 @@
 
 #include "core/benchmark.hpp"
 #include "core/settings.hpp"
+#include "gui/status_bar.hpp"
 
 #include <SFML/Graphics/Rect.hpp>
 
+#include <format>
 #include <string_view>
 #include <vector>
 
@@ -31,6 +33,18 @@ public:
 	// Measures everything at once (for screenshots)
 	void runToEnd();
 
+	// For the status bar: measuring (with its progress), done, or not started
+	status_bar::Info status() const {
+		status_bar::Info info;
+		info.state = running_                            ? status_bar::State::Benchmark
+		             : benchmark_.finished() && started_ ? status_bar::State::Finished
+		                                                 : status_bar::State::Paused;
+		info.steps = false;
+		info.progress = benchmark_.progress();
+		info.algorithm = std::format("Benchmark of {} sorts", chosen().size());
+		info.input = std::format("n = 8 .. {}", maxSize());
+		return info;
+	}
 	void saveSettings(Settings& settings) const;
 	void loadSettings(const Settings& settings);
 

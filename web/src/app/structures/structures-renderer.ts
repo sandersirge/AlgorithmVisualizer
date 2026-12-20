@@ -236,8 +236,8 @@ function label(
 
 export class StructuresRenderer {
   draw(ctx: CanvasRenderingContext2D, w: number, h: number, f: StructureFrame): void {
-    ctx.fillStyle = THEME.canvas;
-    ctx.fillRect(0, 0, w, h);
+    // Transparent: the stage's background (with its vignette) shows through, as in the other tabs
+    ctx.clearRect(0, 0, w, h);
     const area: Area = { x: MARGIN, y: 12, w: w - 2 * MARGIN, h: h - MARGIN - 12 };
     if (area.w <= 0 || area.h <= 0) return;
     switch (f.kind) {

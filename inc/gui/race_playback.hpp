@@ -3,6 +3,7 @@
 #include "core/player.hpp"
 #include "gui/playback.hpp"
 #include "gui/scale.hpp"
+#include "gui/status_bar.hpp"
 
 #include <SFML/Window/Event.hpp>
 #include <imgui.h>
@@ -11,6 +12,7 @@
 #include <cstdint>
 #include <format>
 #include <string>
+#include <utility>
 
 // Playback of a race (SortRace, PathRace): the same bar and keys as a single run, but in operations
 // on the race clock. Shared by the sorting and the grid race views.
@@ -28,6 +30,21 @@ struct Clock {
 template <typename Race>
 bool atEnd(const Race& race) {
 	return race.lengthKnown() && race.tick() >= race.length();
+}
+
+// The race for the status bar: running, paused or finished, the operation and the speed
+template <typename Race>
+status_bar::Info status(const Race& race, const Clock& clock) {
+	using status_bar::State;
+	status_bar::Info info;
+	info.state = clock.playing ? State::RaceRunning : atEnd(race) ? State::RaceFinished : State::RacePaused;
+	info.algorithm = std::format("{} racers", race.laneCount());
+	info.step = static_cast<std::uint64_t>(std::max(0LL, race.tick()));
+	info.total = static_cast<std::uint64_t>(std::max(0LL, race.length()));
+	info.totalKnown = race.lengthKnown();
+	info.speed = clock.speed;
+	info.operations = true;
+	return info;
 }
 
 // Moves the clock by `ticks` operations (negative: back) and pauses
@@ -117,6 +134,9 @@ void bar(Race& race, Clock& clock) {
 	}
 	auto speed = static_cast<float>(clock.speed);
 	ImGui::SetNextItemWidth(besideButtons ? std::min(px(260.f), room) : px(170.f));
+	if (std::exchange(playback::focusSpeed, false)) {
+		ImGui::SetKeyboardFocusHere();
+	}
 	if (ImGui::SliderFloat(besideButtons ? "Speed" : "##speed", &speed, static_cast<float>(MIN_SPEED),
 	                       static_cast<float>(MAX_SPEED), "%.1f ops/s", ImGuiSliderFlags_Logarithmic)) {
 		clock.speed = speed;

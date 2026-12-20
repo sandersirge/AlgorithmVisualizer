@@ -69,6 +69,9 @@ Screenshots (the window opens, renders a few frames, saves the picture and close
   --preset P              grid maze or graph preset by index
   --hide left|right|both  collapse side panels
   --option layout.left_open=off, layout.right_width=500, reduced_motion=on: panel widths and state
+  --option section.<tab>.<id>=open|closed  fold a side-panel card (tabs sort, grid, graph, structures;
+                          ids are the card titles in snake_case, e.g. section.grid.maze)
+  --option status_bar=off hide the status bar at the bottom
   --step N                jump to playback step N
   --scale F               interface scale, e.g. 1.5 (default 1)
 

@@ -2,11 +2,16 @@ import {
   ChangeDetectionStrategy,
   Component,
   ElementRef,
+  OnDestroy,
+  OnInit,
   afterRenderEffect,
   computed,
+  effect,
+  inject,
   input,
   output,
   signal,
+  untracked,
   viewChild,
 } from '@angular/core';
 import { findCode } from '../core/code';
@@ -15,8 +20,19 @@ import { ALL_MAZES, mazeInfo } from '../core/mazes';
 import { GRID_ALGORITHMS } from '../core/paths';
 import { SORT_ALGORITHMS } from '../core/sorts';
 import { DATA_STRUCTURES } from '../core/structures';
+import { Chevron } from './icons';
 import { Caption, RunController } from './run-controller';
 import { Settings, urlOptions } from './settings';
+import {
+  Panel,
+  SECTION_TAB,
+  hideSection,
+  isSectionOpen,
+  sectionKey,
+  setSectionOpen,
+  showSection,
+  slug,
+} from './sections';
 import { THEME, captionColour, themeVersion } from './theme';
 
 /** The caption: what the current step does, with coloured parts */
@@ -45,32 +61,181 @@ export class CaptionView {
   });
 }
 
-/** A titled block of the info panel */
+let sectionCount = 0;
+
+/**
+ * A card of the side panels whose header folds it (minimise / maximise), as the desktop app's
+ * ui::beginSection: the title and a chevron in a button (Enter / Space with the keyboard), the content
+ * easing its height and opacity over the motion-base token (at once with reduced motion). The open
+ * state is kept per tab in settings section.<tab>.<id> (shared/sections.ts); the id is the title's
+ * slug unless given.
+ */
 @Component({
   selector: 'app-section',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  template: `<h3>{{ title() }}</h3>
-    <ng-content />`,
+  imports: [Chevron],
+  host: { '[class.open]': 'open()' },
+  template: `<h3>
+      <button
+        type="button"
+        class="head"
+        [attr.aria-expanded]="open()"
+        [attr.aria-controls]="bodyId"
+        (click)="toggle()"
+      >
+        <span class="title">{{ title() }}</span>
+        <span class="fold"><app-chevron [turn]="open() ? -90 : 90" /></span>
+      </button>
+    </h3>
+    <div class="body" [id]="bodyId" [attr.inert]="open() ? null : ''">
+      <div class="inner">
+        <div class="content"><ng-content /></div>
+      </div>
+    </div>`,
   styles: `
-    /* As the desktop app's ui::section: semibold accent capitals over a rule in the border colour */
     :host {
       display: block;
-      margin-top: var(--space-4);
+      margin-top: var(--space-2);
+      background: var(--card);
+      border: var(--border-width) solid var(--border);
+      border-radius: var(--radius-card);
     }
     h3 {
-      margin: 0 0 var(--space-2);
+      margin: 0;
+      font: inherit;
+    }
+    /* The header: semibold capitals in the second accent, the whole row a button */
+    .head {
+      display: flex;
+      align-items: center;
+      width: 100%;
+      min-height: calc(var(--control-height) + var(--space-1));
+      padding: 0 var(--space-1) 0 var(--space-3);
+      border: none;
+      border-radius: var(--radius-card);
+      background: transparent;
+      color: var(--accent-2);
       font-size: var(--font-section);
       font-weight: 600;
       letter-spacing: 0.08em;
       text-transform: uppercase;
-      color: var(--accent);
-      border-bottom: var(--border-width) solid var(--border);
-      padding-bottom: var(--space-1);
+      text-align: left;
+    }
+    :host(.open) .head {
+      border-radius: var(--radius-card) var(--radius-card) 0 0;
+    }
+    .head:hover:not(:disabled),
+    .head:active:not(:disabled) {
+      background: color-mix(in srgb, var(--button-hover) 70%, transparent);
+      transform: none;
+    }
+    .title {
+      flex: 1;
+    }
+    /* The chevron in a small button: up to fold, down to unfold, turning with the motion */
+    .fold {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: calc(var(--control-height) - var(--space-2) - 2px);
+      height: calc(var(--control-height) - var(--space-2) - 2px);
+      border-radius: var(--radius-control);
+      background: var(--button);
+      border: var(--border-width) solid var(--border);
+      color: var(--muted);
+      --icon-size: 11px;
+      transition:
+        background-color var(--motion-fast) var(--ease-out),
+        border-color var(--motion-fast) var(--ease-out),
+        color var(--motion-fast) var(--ease-out);
+    }
+    .head:hover .fold {
+      background: var(--accent-dim);
+      border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
+      color: var(--text);
+    }
+    /* Folding: the rows ease between 0fr and 1fr, the content fades */
+    .body {
+      display: grid;
+      grid-template-rows: 0fr;
+      border-top: var(--border-width) solid transparent;
+      transition:
+        grid-template-rows var(--motion-base) var(--ease-out),
+        border-color var(--motion-base) var(--ease-out);
+    }
+    :host(.open) .body {
+      grid-template-rows: 1fr;
+      border-top-color: var(--border);
+    }
+    .inner {
+      min-height: 0;
+      overflow: hidden;
+      opacity: 0;
+      visibility: hidden;
+      transition:
+        opacity var(--motion-base) var(--ease-out),
+        visibility 0s linear var(--motion-base);
+    }
+    :host(.open) .inner {
+      opacity: 1;
+      visibility: visible;
+      transition:
+        opacity var(--motion-base) var(--ease-out),
+        visibility 0s;
+    }
+    .content {
+      padding: var(--space-2) var(--space-3) var(--space-3);
+    }
+    .content > :first-child {
+      margin-top: 0;
+    }
+    .content > :last-child {
+      margin-bottom: 0;
     }
   `,
 })
-export class Section {
+export class Section implements OnInit, OnDestroy {
   readonly title = input.required<string>();
+  /** The id in the settings key (default: the title's slug) */
+  readonly key = input<string>();
+  private readonly tab = inject(SECTION_TAB);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+  private panel: Panel = 'left';
+  private shownKey = '';
+  protected readonly bodyId = `section-body-${++sectionCount}`;
+  protected readonly settingsKey = computed(() =>
+    sectionKey(this.tab, this.key() ?? slug(this.title())),
+  );
+  protected readonly open = computed(() => isSectionOpen(this.settingsKey()));
+
+  constructor() {
+    // A section whose title (and so its key) changes is shown under the new key
+    effect(() => {
+      const key = this.settingsKey();
+      untracked(() => {
+        if (this.shownKey) hideSection(this.panel, this.shownKey);
+        this.shownKey = key;
+        showSection(this.panel, key);
+      });
+    });
+  }
+
+  ngOnInit(): void {
+    this.panel = this.host.closest('.info') ? 'right' : 'left';
+  }
+
+  ngOnDestroy(): void {
+    if (this.shownKey) hideSection(this.panel, this.shownKey);
+  }
+
+  protected toggle(): void {
+    setSectionOpen(this.settingsKey(), !this.open());
+  }
+
+  /** Unfolds it (a quiz question must be seen) */
+  reveal(): void {
+    setSectionOpen(this.settingsKey(), true);
+  }
 }
 
 /** Name / value tiles (counters, complexity) */
@@ -91,7 +256,9 @@ export class Section {
       gap: var(--space-2);
     }
     .tile {
-      background: var(--panel-2);
+      /* Inset into the card: the panel colour with an edge (panel-2 is too close to the card to show) */
+      background: var(--panel);
+      border: var(--border-width) solid var(--border);
       border-radius: var(--radius-control);
       padding: var(--space-2) var(--space-3);
     }
@@ -436,4 +603,12 @@ export class Quiz {
     this.ctrl().version();
     return this.ctrl().currentQuestion();
   });
+  private readonly section = inject(Section, { optional: true });
+
+  constructor() {
+    // A folded Quiz section opens when playback waits at a question: the question must be seen
+    effect(() => {
+      if (this.question()) untracked(() => this.section?.reveal());
+    });
+  }
 }

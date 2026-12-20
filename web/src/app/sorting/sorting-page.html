@@ -344,7 +344,7 @@
         the numbers at each n.
       </p>
     </app-section>
-    <app-section [title]="'Measured: ' + algorithm().name">
+    <app-section [title]="'Measured: ' + algorithm().name" key="measured">
       @if (bench.measured(algorithm().id); as m) {
         @if (m.rows.length) {
           <table class="standings">

@@ -121,9 +121,11 @@ void RaceView::seek(long long tick) {
 }
 
 bool RaceView::controls() {
-	ui::section("Racers");
-	int count = static_cast<int>(std::ranges::count(chosen_, true));
 	bool changed = false;
+	if (!ui::beginSection("Racers")) {
+		return changed;
+	}
+	int count = static_cast<int>(std::ranges::count(chosen_, true));
 	auto all = sortAlgorithms();
 	if (ImGui::BeginTable("racers", 2)) {
 		for (std::size_t i = 0; i < all.size(); i++) {
@@ -141,6 +143,7 @@ bool RaceView::controls() {
 		ImGui::EndTable();
 	}
 	ui::hint("Choose 2 to %d. They all sort the input below.", MAX_RACERS);
+	ui::endSection();
 	return changed;
 }
 
@@ -197,57 +200,61 @@ void RaceView::info() {
 	    "cost nothing. So whoever does the least work on this input finishes first.");
 	ui::paragraph("Try a nearly sorted input: insertion sort, which looked slow, wins easily.");
 
-	ui::section("Standings");
-	ImGuiTableFlags flags =
-	    ImGuiTableFlags_Borders | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg;
-	if (ImGui::BeginTable("standings", 5, flags)) {
-		ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, px(34.f));
-		ImGui::TableSetupColumn("Algorithm", ImGuiTableColumnFlags_WidthStretch, 3.f);
-		ImGui::TableSetupColumn("Cmp", ImGuiTableColumnFlags_WidthStretch, 1.4f);
-		ImGui::TableSetupColumn("Moves", ImGuiTableColumnFlags_WidthStretch, 1.4f);
-		ImGui::TableSetupColumn("Total", ImGuiTableColumnFlags_WidthStretch, 1.6f);
-		ImGui::TableHeadersRow();
-		for (std::size_t i = 0; i < race_.laneCount(); i++) {
-			const SortRace::Lane& lane = race_.lane(i);
-			const SortState& s = lane.player.state();
-			ImGui::TableNextRow();
-			ImGui::TableNextColumn();
-			int place = race_.place(i);
-			if (place > 0) {
-				ImGui::TextColored(place == 1 ? ui::markText(GOLD) : ui::MUTED, "%s",
-				                   race_playback::ordinal(place).c_str());
-			} else {
-				ImGui::TextDisabled("...");
+	if (ui::beginSection("Standings")) {
+		ImGuiTableFlags flags =
+		    ImGuiTableFlags_Borders | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg;
+		if (ImGui::BeginTable("standings", 5, flags)) {
+			ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, px(34.f));
+			ImGui::TableSetupColumn("Algorithm", ImGuiTableColumnFlags_WidthStretch, 3.f);
+			ImGui::TableSetupColumn("Cmp", ImGuiTableColumnFlags_WidthStretch, 1.4f);
+			ImGui::TableSetupColumn("Moves", ImGuiTableColumnFlags_WidthStretch, 1.4f);
+			ImGui::TableSetupColumn("Total", ImGuiTableColumnFlags_WidthStretch, 1.6f);
+			ImGui::TableHeadersRow();
+			for (std::size_t i = 0; i < race_.laneCount(); i++) {
+				const SortRace::Lane& lane = race_.lane(i);
+				const SortState& s = lane.player.state();
+				ImGui::TableNextRow();
+				ImGui::TableNextColumn();
+				int place = race_.place(i);
+				if (place > 0) {
+					ImGui::TextColored(place == 1 ? ui::markText(GOLD) : ui::MUTED, "%s",
+					                   race_playback::ordinal(place).c_str());
+				} else {
+					ImGui::TextDisabled("...");
+				}
+				ImGui::TableNextColumn();
+				ImGui::TextUnformatted(std::string(lane.name).c_str());
+				ImGui::TableNextColumn();
+				ImGui::Text("%lld", s.comparisons);
+				ImGui::TableNextColumn();
+				ImGui::Text("%lld", s.swaps + s.writes + s.auxWrites);
+				ImGui::TableNextColumn();
+				long long total = race_.total(i);
+				if (race_.limitReached(i)) {
+					ImGui::TextColored(ui::WARNING, "limit");
+					ImGui::SetItemTooltip("Stopped by the step limit before it finished");
+				} else if (total >= 0) {
+					ImGui::Text("%lld", total);
+				} else {
+					ImGui::TextDisabled("%lld+", lane.workAfter.back());
+				}
 			}
-			ImGui::TableNextColumn();
-			ImGui::TextUnformatted(std::string(lane.name).c_str());
-			ImGui::TableNextColumn();
-			ImGui::Text("%lld", s.comparisons);
-			ImGui::TableNextColumn();
-			ImGui::Text("%lld", s.swaps + s.writes + s.auxWrites);
-			ImGui::TableNextColumn();
-			long long total = race_.total(i);
-			if (race_.limitReached(i)) {
-				ImGui::TextColored(ui::WARNING, "limit");
-				ImGui::SetItemTooltip("Stopped by the step limit before it finished");
-			} else if (total >= 0) {
-				ImGui::Text("%lld", total);
-			} else {
-				ImGui::TextDisabled("%lld+", lane.workAfter.back());
-			}
+			ImGui::EndTable();
 		}
-		ImGui::EndTable();
+		ImGui::PushTextWrapPos(0.f);
+		ui::hint("Cmp = comparisons, Moves = swaps + writes, Total = operations to finish.");
+		ImGui::PopTextWrapPos();
+		ui::endSection();
 	}
-	ImGui::PushTextWrapPos(0.f);
-	ui::hint("Cmp = comparisons, Moves = swaps + writes, Total = operations to finish.");
-	ImGui::PopTextWrapPos();
 
-	ui::section("Keys");
-	ui::keys("Space", "play / pause");
-	ui::keys("← →", "one operation (Shift: 10)");
-	ui::keys("Home  End", "start / finish");
-	ui::keys("+  -", "faster / slower");
-	ui::keys("R", "new random input");
+	if (ui::beginSection("Keys")) {
+		ui::keys("Space", "play / pause");
+		ui::keys("← →", "one operation (Shift: 10)");
+		ui::keys("Home  End", "start / finish");
+		ui::keys("+  -", "faster / slower");
+		ui::keys("R", "new random input");
+		ui::endSection();
+	}
 }
 
 void RaceView::draw(sf::RenderTarget& target, sf::FloatRect area) {

@@ -287,8 +287,8 @@ void SortMode::controls() {
 			restartRace();
 		}
 	}
-	if (view_ != View::Race) {
-		ui::section(view_ == View::Benchmark ? "Highlight" : "Algorithm");
+	if (view_ != View::Race &&
+	    ui::beginSection(view_ == View::Benchmark ? "Highlight" : "Algorithm", "algorithm")) {
 		ImGui::SetNextItemWidth(-1.f);
 		if (ImGui::BeginCombo("##algorithm", std::string(algorithm().name).c_str(),
 		                      ImGuiComboFlags_HeightLarge)) {
@@ -309,6 +309,7 @@ void SortMode::controls() {
 			}
 			ImGui::EndCombo();
 		}
+		ui::endSection();
 	}
 	if (view_ == View::Benchmark) {
 		benchmark_.controls();
@@ -316,7 +317,66 @@ void SortMode::controls() {
 	}
 	int maxSize = view_ == View::Race ? race_.maxSize() : algorithm().maxSize;
 
-	ui::section("Input");
+	if (ui::beginSection("Input")) {
+		inputSection(maxSize);
+		ui::endSection();
+	}
+
+	if (view_ == View::Race) {
+		if (ui::beginSection("Colours")) {
+			if (ImGui::BeginTable("legend", 2)) {
+				for (auto [color, label] :
+				     {std::pair{theme::COMPARE, "compared"}, std::pair{theme::SWAP, "swapped"},
+				      std::pair{theme::WRITE, "written"}, std::pair{theme::SORTED, "in final place"}}) {
+					ImGui::TableNextColumn();
+					ui::legend(color, label);
+				}
+				ImGui::EndTable();
+			}
+			ui::endSection();
+		}
+		return;
+	}
+
+	if (ui::beginSection("View")) {
+		ImGui::Checkbox("Numbers", &showValues_);
+		ImGui::SetItemTooltip("Values on the bars and indexes below them (when the bars are wide enough).\n"
+		                      "The compared, swapped or written values are always labelled.");
+		ImGui::SameLine();
+		motionCheckbox();
+		soundCheckbox();
+		ui::endSection();
+	}
+
+	if (ui::beginSection("Colours")) {
+		if (ImGui::BeginTable("legend", 2)) {
+			for (auto [color, label] :
+			     {std::pair{theme::COMPARE, "compared"}, std::pair{theme::SWAP, "swapped"},
+			      std::pair{theme::WRITE, "written"}, std::pair{theme::PIVOT, "pivot / held"},
+			      std::pair{theme::SORTED, "in final place"},
+			      std::pair{theme::BAR_DIMMED, "outside the range"}}) {
+				ImGui::TableNextColumn();
+				ui::legend(color, label);
+			}
+			ImGui::EndTable();
+		}
+		ui::endSection();
+	}
+
+	if (ui::beginSection("Keys")) {
+		ui::keys("Space", "play / pause");
+		ui::keys("← →", "step back / forward");
+		ui::keys("Shift+← →", "a whole step (pass, merge, ...)");
+		ui::keys("Home  End", "restart / jump to the end");
+		ui::keys("+  -", "faster / slower");
+		ui::keys("R", "new random input");
+		ui::keys("[  ]", "hide / show the side panels");
+		ui::endSection();
+	}
+}
+
+// The Input section: the random input's size, order and seed, or the numbers typed in
+void SortMode::inputSection(int maxSize) {
 	if (customInput_) {
 		ImGui::TextColored(ui::ACCENT, "Sorting your %zu numbers",
 		                   view_ == View::Race ? raceInput().size() : input_.size());
@@ -325,13 +385,13 @@ void SortMode::controls() {
 			regenerate();
 		}
 	} else {
-		ImGui::SetNextItemWidth(-scale::px(90.f));
-		if (ImGui::SliderInt("Size", &size_, 2, maxSize, "%d", ImGuiSliderFlags_AlwaysClamp)) {
+		ui::field("Size");
+		if (ImGui::SliderInt("##size", &size_, 2, maxSize, "%d", ImGuiSliderFlags_AlwaysClamp)) {
 			regenerate();
 		}
-		ImGui::SetNextItemWidth(-scale::px(90.f));
+		ui::field("Order");
 		std::string previewText(distributionName(ALL_DISTRIBUTIONS[distributionIndex_]));
-		if (ImGui::BeginCombo("Order", previewText.c_str())) {
+		if (ImGui::BeginCombo("##order", previewText.c_str())) {
 			for (int i = 0; i < static_cast<int>(std::size(ALL_DISTRIBUTIONS)); i++) {
 				std::string label(distributionName(ALL_DISTRIBUTIONS[i]));
 				if (ImGui::Selectable(label.c_str(), i == distributionIndex_)) {
@@ -341,8 +401,8 @@ void SortMode::controls() {
 			}
 			ImGui::EndCombo();
 		}
-		ImGui::SetNextItemWidth(-scale::px(90.f));
-		if (ImGui::InputInt("Seed", &seed_)) {
+		ui::field("Seed");
+		if (ImGui::InputInt("##seed", &seed_)) {
 			regenerate();
 		}
 		if (ImGui::Button("New random input (R)", ImVec2{-1.f, 0.f})) {
@@ -363,50 +423,6 @@ void SortMode::controls() {
 		ImGui::TextColored(ui::WARNING, "%s", customMessage_.c_str());
 		ImGui::PopTextWrapPos();
 	}
-
-	if (view_ == View::Race) {
-		ui::section("Colours");
-		if (ImGui::BeginTable("legend", 2)) {
-			for (auto [color, label] :
-			     {std::pair{theme::COMPARE, "compared"}, std::pair{theme::SWAP, "swapped"},
-			      std::pair{theme::WRITE, "written"}, std::pair{theme::SORTED, "in final place"}}) {
-				ImGui::TableNextColumn();
-				ui::legend(color, label);
-			}
-			ImGui::EndTable();
-		}
-		return;
-	}
-
-	ui::section("View");
-	ImGui::Checkbox("Numbers", &showValues_);
-	ImGui::SetItemTooltip("Values on the bars and indexes below them (when the bars are wide enough).\n"
-	                      "The compared, swapped or written values are always labelled.");
-	ImGui::SameLine();
-	motionCheckbox();
-	soundCheckbox();
-
-	ui::section("Colours");
-	if (ImGui::BeginTable("legend", 2)) {
-		for (auto [color, label] :
-		     {std::pair{theme::COMPARE, "compared"}, std::pair{theme::SWAP, "swapped"},
-		      std::pair{theme::WRITE, "written"}, std::pair{theme::PIVOT, "pivot / held"},
-		      std::pair{theme::SORTED, "in final place"},
-		      std::pair{theme::BAR_DIMMED, "outside the range"}}) {
-			ImGui::TableNextColumn();
-			ui::legend(color, label);
-		}
-		ImGui::EndTable();
-	}
-
-	ui::section("Keys");
-	ui::keys("Space", "play / pause");
-	ui::keys("\u2190 \u2192", "step back / forward");
-	ui::keys("Shift+\u2190 \u2192", "a whole step (pass, merge, ...)");
-	ui::keys("Home  End", "restart / jump to the end");
-	ui::keys("+  -", "faster / slower");
-	ui::keys("R", "new random input");
-	ui::keys("[  ]", "hide / show the side panels");
 }
 
 Caption SortMode::captionFor(const Event* event) const {
@@ -525,13 +541,15 @@ void SortMode::info() {
 	const SortAlgorithm& algo = algorithm();
 	ui::title(algo.name, algo.family);
 	ui::paragraph(algo.description);
-	ui::section("Complexity");
-	ui::chips({{"Best", std::string(algo.complexity.best)},
-	           {"Average", std::string(algo.complexity.average)},
-	           {"Worst", std::string(algo.complexity.worst)}});
-	ui::chips({{"Memory", std::string(algo.complexity.space)},
-	           {"Stable", algo.stable ? "yes" : "no"},
-	           {"In place", algo.inPlace ? "yes" : "no"}});
+	if (ui::beginSection("Complexity")) {
+		ui::chips({{"Best", std::string(algo.complexity.best)},
+		           {"Average", std::string(algo.complexity.average)},
+		           {"Worst", std::string(algo.complexity.worst)}});
+		ui::chips({{"Memory", std::string(algo.complexity.space)},
+		           {"Stable", algo.stable ? "yes" : "no"},
+		           {"In place", algo.inPlace ? "yes" : "no"}});
+		ui::endSection();
+	}
 	if (view_ == View::Benchmark) {
 		benchmark_.info(algo);
 		return;

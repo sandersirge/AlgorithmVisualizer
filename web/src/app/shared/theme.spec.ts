@@ -68,6 +68,34 @@ const TEXT_PAIRS: [Role, Role][] = [
   ['text', 'lane'],
   ['uiText', 'shell'],
   ['uiMuted', 'shell'],
+  // The cards, the second accent, the status bar and the drawing area's vignette edge
+  ['uiText', 'card'],
+  ['uiMuted', 'card'],
+  ['paragraph', 'card'],
+  ['accent', 'card'],
+  ['codeText', 'card'],
+  ['lineNumber', 'card'],
+  ['warning', 'card'],
+  ['success', 'card'],
+  ['accent2', 'panel'],
+  ['accent2', 'card'],
+  ['accent2', 'statusBar'],
+  ['uiText', 'statusBar'],
+  ['uiMuted', 'statusBar'],
+  ['accent', 'statusBar'],
+  ['warning', 'statusBar'],
+  ['success', 'statusBar'],
+  ['text', 'canvasEdge'],
+  ['muted', 'canvasEdge'],
+];
+
+/** Edges and focus rings that must be seen (WCAG non-text contrast, 3:1) */
+const EDGE_PAIRS: [Role, Role][] = [
+  ['borderStrong', 'panel'],
+  ['borderStrong', 'card'],
+  ['borderStrong', 'statusBar'],
+  ['accent', 'panel'],
+  ['accent', 'frame'],
 ];
 
 /** The mark colours: shown as text (captions, legends) and as fills under labels */
@@ -132,6 +160,17 @@ describe('theme contrast', () => {
         );
       }
     });
+    it(`${look} ${palette}: edges reach 3:1, cards and the vignette are a slight step`, () => {
+      for (const [edge, background] of EDGE_PAIRS) {
+        expect(contrast(t[edge], t[background]), `${edge} on ${background}`).toBeGreaterThanOrEqual(
+          3,
+        );
+      }
+      expect(t.card).not.toBe(t.panel);
+      expect(contrast(t.card, t.panel)).toBeLessThan(1.25);
+      expect(t.canvasEdge).not.toBe(t.canvas);
+      expect(contrast(t.canvasEdge, t.canvas)).toBeLessThan(1.25);
+    });
     it(`${look} ${palette}: mark colours as text and labels on marks reach 4.5:1`, () => {
       for (const mark of MARKS) {
         expect(
@@ -143,6 +182,34 @@ describe('theme contrast', () => {
       }
     });
   }
+});
+
+describe('the desktop app', () => {
+  it('has the same standard tables (src/gui/theme.cpp)', async () => {
+    // Read as text, as styles.scss below
+    const fs = 'node:fs';
+    const { readFileSync } = (await import(/* @vite-ignore */ fs)) as {
+      readFileSync(path: string, encoding: string): string;
+    };
+    const cpp = readFileSync('../src/gui/theme.cpp', 'utf8');
+    for (const [name, look] of [
+      ['DARK', 'dark'],
+      ['LIGHT', 'light'],
+    ] as [string, Look][]) {
+      const block =
+        cpp.match(new RegExp(`constexpr Colors ${name}\\{([\\s\\S]*?)\\n\\};`))?.[1] ?? '';
+      const desktop: Record<string, string> = {};
+      for (const [, role, hex] of block.matchAll(/\.(\w+) = hex\(0x([0-9a-f]{6})\)/g)) {
+        desktop[role] = `#${hex}`;
+      }
+      const t = table(look, 'standard');
+      const roles = Object.keys(t).filter((k) => k !== 'groups' && k !== 'series');
+      expect(Object.keys(desktop).sort(), `${look}: the same roles`).toEqual(roles.sort());
+      for (const role of roles) {
+        expect(t[role as Role], `${look} ${role}`).toBe(desktop[role]);
+      }
+    }
+  });
 });
 
 describe('colour-blind palettes', () => {

@@ -8,7 +8,9 @@ import {
   inject,
   signal,
 } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { RouterLink, RouterLinkActive } from '@angular/router';
+import { Chevron } from './icons';
 import {
   COLLAPSED,
   PanelState,
@@ -22,6 +24,7 @@ import {
   shownWidth,
   widthOf,
 } from './panel-layout';
+import { anySectionOpen, setAllSections } from './sections';
 import { Settings, startSettings } from './settings';
 
 /** The layout kept in settings (layout.*, app.reduced_motion), shared by the panels and the View menu */
@@ -45,7 +48,8 @@ const KEY_STEP = 16;
 
 /**
  * The side panels' frame over a page (.page-grid): the hide / show button in each panel's top inner
- * corner (« and »), the strip a collapsed panel leaves (with the tabs on the left), and the drag
+ * corner (two chevrons that turn as the panel moves) and Collapse all beside it, the strip a
+ * collapsed panel leaves (with the tabs on the left), and the drag
  * edges. It writes the widths as custom properties on the page element: --left-col / --right-col
  * (the grid columns, which ease with a CSS transition) and --left-open / --right-open (the panels'
  * own width, so their content slides instead of wrapping anew while they move). Keys: Ctrl+[ and
@@ -54,7 +58,7 @@ const KEY_STEP = 16;
 @Component({
   selector: 'app-panels',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, RouterLinkActive],
+  imports: [RouterLink, RouterLinkActive, NgTemplateOutlet, Chevron],
   host: {
     '[class.left-closed]': '!view().leftOpen',
     '[class.right-closed]': '!view().rightOpen',
@@ -64,6 +68,9 @@ const KEY_STEP = 16;
   template: `
     <div class="bar left">
       <span class="label" aria-hidden="true">Controls</span>
+      @if (view().leftOpen) {
+        <ng-container *ngTemplateOutlet="foldAllButton; context: { $implicit: 'left' }" />
+      }
       <button
         type="button"
         class="toggle"
@@ -73,7 +80,7 @@ const KEY_STEP = 16;
         [title]="(view().leftOpen ? 'Hide' : 'Show') + ' the controls (Ctrl+[)'"
         (click)="toggle('left')"
       >
-        {{ view().leftOpen ? '«' : '»' }}
+        <app-chevron [double]="true" [turn]="view().leftOpen ? 180 : 0" />
       </button>
     </div>
     <nav class="strip left" aria-label="Tabs">
@@ -98,10 +105,25 @@ const KEY_STEP = 16;
         [title]="(view().rightOpen ? 'Hide' : 'Show') + ' the explanation (Ctrl+])'"
         (click)="toggle('right')"
       >
-        {{ view().rightOpen ? '»' : '«' }}
+        <app-chevron [double]="true" [turn]="view().rightOpen ? 0 : 180" />
       </button>
       <span class="label" aria-hidden="true">Explanation</span>
+      @if (view().rightOpen) {
+        <ng-container *ngTemplateOutlet="foldAllButton; context: { $implicit: 'right' }" />
+      }
     </div>
+    <!-- Collapse all / Expand all of a panel's sections -->
+    <ng-template #foldAllButton let-side>
+      <button
+        type="button"
+        class="toggle"
+        [attr.aria-label]="anyOpen(side) ? 'Collapse all sections' : 'Expand all sections'"
+        [title]="anyOpen(side) ? 'Collapse all sections' : 'Expand all sections'"
+        (click)="foldAll(side)"
+      >
+        <app-chevron [double]="true" [turn]="anyOpen(side) ? -90 : 90" />
+      </button>
+    </ng-template>
     @for (side of sides; track side) {
       <div
         class="edge"
@@ -176,21 +198,24 @@ const KEY_STEP = 16;
     :host(.right-closed) .bar.right .label {
       opacity: 0;
     }
+    /* Icon buttons (28 px, as the desktop app's ui::iconButton): filled and bordered, the chevrons
+       drawn as lines; hover and press as every button's */
     .toggle {
       flex: 0 0 auto;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
       width: 28px;
       height: 28px;
+      min-height: 0;
       padding: 0;
-      line-height: 1;
-      font-size: calc(16px * var(--text-scale, 1));
       color: var(--muted);
-      background: transparent;
-      border-color: transparent;
+      --icon-size: 12px;
     }
     .toggle:hover,
     .toggle:focus-visible {
       color: var(--text);
-      background: var(--button);
+      border-color: color-mix(in srgb, var(--border) 40%, var(--accent));
     }
     .strip {
       top: var(--bar);
@@ -331,6 +356,14 @@ export class Panels {
 
   protected width(side: Side): number {
     return Math.round(widthOf(state(), side));
+  }
+
+  protected anyOpen(side: Side): boolean {
+    return anySectionOpen(side);
+  }
+
+  protected foldAll(side: Side): void {
+    setAllSections(side, !anySectionOpen(side));
   }
 
   protected toggle(side: Side): void {

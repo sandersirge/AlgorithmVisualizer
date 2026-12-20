@@ -217,91 +217,106 @@ std::pair<long long, bool> tourCost(const Graph& g, const std::vector<long long>
 } // namespace
 
 void GraphMode::controls() {
-	ui::section("Algorithm");
-	ImGui::SetNextItemWidth(-1.f);
-	if (ImGui::BeginCombo("##algorithm", std::string(entry().name()).c_str(), ImGuiComboFlags_HeightLarge)) {
-		for (int i = 0; i < static_cast<int>(entries_.size()); i++) {
-			const Entry& e = entries_[static_cast<size_t>(i)];
-			if (i == 0 || e.family() != entries_[static_cast<size_t>(i) - 1].family()) {
-				ImGui::SeparatorText(std::string(e.family()).c_str());
+	if (ui::beginSection("Algorithm")) {
+		ImGui::SetNextItemWidth(-1.f);
+		if (ImGui::BeginCombo("##algorithm", std::string(entry().name()).c_str(),
+		                      ImGuiComboFlags_HeightLarge)) {
+			for (int i = 0; i < static_cast<int>(entries_.size()); i++) {
+				const Entry& e = entries_[static_cast<size_t>(i)];
+				if (i == 0 || e.family() != entries_[static_cast<size_t>(i) - 1].family()) {
+					ImGui::SeparatorText(std::string(e.family()).c_str());
+				}
+				if (ImGui::Selectable(std::string(e.name()).c_str(), i == entryIndex_)) {
+					selectAlgorithm(e.id());
+				}
 			}
-			if (ImGui::Selectable(std::string(e.name()).c_str(), i == entryIndex_)) {
-				selectAlgorithm(e.id());
-			}
+			ImGui::EndCombo();
 		}
-		ImGui::EndCombo();
+		ui::endSection();
 	}
 
-	ui::section("Graph");
-	ImGui::SetNextItemWidth(-1.f);
-	if (ImGui::BeginCombo("##preset", std::string(presetName(ALL_PRESETS[presetIndex_])).c_str())) {
-		for (int i = 0; i < static_cast<int>(std::size(ALL_PRESETS)); i++) {
-			if (ImGui::Selectable(std::string(presetName(ALL_PRESETS[i])).c_str(), i == presetIndex_)) {
-				presetIndex_ = i;
-				generate(true);
+	if (ui::beginSection("Graph")) {
+		ImGui::SetNextItemWidth(-1.f);
+		if (ImGui::BeginCombo("##preset", std::string(presetName(ALL_PRESETS[presetIndex_])).c_str())) {
+			for (int i = 0; i < static_cast<int>(std::size(ALL_PRESETS)); i++) {
+				if (ImGui::Selectable(std::string(presetName(ALL_PRESETS[i])).c_str(), i == presetIndex_)) {
+					presetIndex_ = i;
+					generate(true);
+				}
 			}
+			ImGui::EndCombo();
 		}
-		ImGui::EndCombo();
+		ui::field("Nodes");
+		if (ImGui::SliderInt("##nodes", &nodeCount_, 2, Graph::MAX_NODES, "%d",
+		                     ImGuiSliderFlags_AlwaysClamp)) {
+			generate(false);
+		}
+		if (ALL_PRESETS[presetIndex_] == GraphPreset::LargeRandom && nodeCount_ < LARGE_RANDOM_NODES) {
+			ui::hint("This preset has at least %d nodes.", LARGE_RANDOM_NODES);
+		}
+		if (ImGui::Button("Generate (R)", ImVec2{px(140.f), 0.f})) {
+			generate(true);
+		}
+		ImGui::SameLine();
+		if (ImGui::Button("Clear", ImVec2{-1.f, 0.f})) {
+			graph_ = Graph{};
+			graph_.setDirected(false);
+			forgetPointers();
+			restartRun();
+		}
+		if (ImGui::Button("Layout (L)", ImVec2{px(140.f), 0.f})) {
+			layoutGraph();
+		}
+		ImGui::SetItemTooltip(
+		    "Arranges the nodes with a force-directed layout: edges pull, nodes push apart");
+		ImGui::SameLine();
+		if (ImGui::Button("Fit view (F)", ImVec2{-1.f, 0.f})) {
+			fitView();
+		}
+		bool directed = graph_.directed();
+		if (ImGui::Checkbox("Directed", &directed)) {
+			graph_.setDirected(directed);
+			restartRun();
+		}
+		ImGui::SetItemTooltip(
+		    "Edges go one way (arrows). The negative presets and the DAG are always directed.");
+		ImGui::SameLine();
+		ui::hint("%d nodes, %d edges", graph_.nodeCount(), graph_.edgeCount());
+		ui::endSection();
 	}
-	ImGui::SetNextItemWidth(-px(90.f));
-	if (ImGui::SliderInt("Nodes", &nodeCount_, 2, Graph::MAX_NODES, "%d", ImGuiSliderFlags_AlwaysClamp)) {
-		generate(false);
-	}
-	if (ALL_PRESETS[presetIndex_] == GraphPreset::LargeRandom && nodeCount_ < LARGE_RANDOM_NODES) {
-		ui::hint("This preset has at least %d nodes.", LARGE_RANDOM_NODES);
-	}
-	if (ImGui::Button("Generate (R)", ImVec2{px(140.f), 0.f})) {
-		generate(true);
-	}
-	ImGui::SameLine();
-	if (ImGui::Button("Clear", ImVec2{-1.f, 0.f})) {
-		graph_ = Graph{};
-		graph_.setDirected(false);
-		forgetPointers();
-		restartRun();
-	}
-	if (ImGui::Button("Layout (L)", ImVec2{px(140.f), 0.f})) {
-		layoutGraph();
-	}
-	ImGui::SetItemTooltip("Arranges the nodes with a force-directed layout: edges pull, nodes push apart");
-	ImGui::SameLine();
-	if (ImGui::Button("Fit view (F)", ImVec2{-1.f, 0.f})) {
-		fitView();
-	}
-	bool directed = graph_.directed();
-	if (ImGui::Checkbox("Directed", &directed)) {
-		graph_.setDirected(directed);
-		restartRun();
-	}
-	ImGui::SetItemTooltip("Edges go one way (arrows). The negative presets and the DAG are always directed.");
-	ImGui::SameLine();
-	ui::hint("%d nodes, %d edges", graph_.nodeCount(), graph_.edgeCount());
 
-	ui::section("Edit");
-	ui::keys("Click", "add a node");
-	ui::keys("Drag", "move a node");
-	ui::keys("Right-drag", "edge to another node");
-	ui::keys("Right-click", "node: start, goal, delete");
-	ui::keys("Click edge", "weight, direction, delete");
-	ui::keys("Delete", "remove what is under the mouse");
-	ui::keys("Wheel", "zoom at the mouse");
-	ui::keys("Middle-drag", "move the view");
-	ui::keys("Ctrl+Z  Ctrl+Y", "undo / redo an edit");
-	ui::keys("Shift+\u2190 \u2192", "a whole step (edge, round, ...)");
-	if (int action = ui::undoRedoButtons(history_.canUndo() || !(graph_ == committed_), history_.canRedo())) {
-		undoEdit(action > 0);
+	if (ui::beginSection("Edit")) {
+		ui::keys("Click", "add a node");
+		ui::keys("Drag", "move a node");
+		ui::keys("Right-drag", "edge to another node");
+		ui::keys("Right-click", "node: start, goal, delete");
+		ui::keys("Click edge", "weight, direction, delete");
+		ui::keys("Delete", "remove what is under the mouse");
+		ui::keys("Wheel", "zoom at the mouse");
+		ui::keys("Middle-drag", "move the view");
+		ui::keys("Ctrl+Z  Ctrl+Y", "undo / redo an edit");
+		ui::keys("Shift+\u2190 \u2192", "a whole step (edge, round, ...)");
+		if (int action =
+		        ui::undoRedoButtons(history_.canUndo() || !(graph_ == committed_), history_.canRedo())) {
+			undoEdit(action > 0);
+		}
+		ui::endSection();
 	}
 
 	importExportPanel();
 
-	ui::section("View");
-	ImGui::Checkbox("Weights", &showWeights_);
-	ImGui::SameLine();
-	ImGui::Checkbox("Values", &showValues_);
-	ImGui::SetItemTooltip("Distances, keys, indexes and labels next to the nodes");
-	motionCheckbox();
+	if (ui::beginSection("View")) {
+		ImGui::Checkbox("Weights", &showWeights_);
+		ImGui::SameLine();
+		ImGui::Checkbox("Values", &showValues_);
+		ImGui::SetItemTooltip("Distances, keys, indexes and labels next to the nodes");
+		motionCheckbox();
+		ui::endSection();
+	}
 
-	ui::section("Colours");
+	if (!ui::beginSection("Colours")) {
+		return;
+	}
 	if (entry().path) {
 		legend(theme::FRONTIER, "frontier (in the queue)");
 		legend(theme::VISITED, "visited");
@@ -365,10 +380,13 @@ void GraphMode::controls() {
 		legend(theme::START, "source (start)");
 		legend(theme::GOAL, "sink (goal)");
 	}
+	ui::endSection();
 }
 
 void GraphMode::importExportPanel() {
-	ui::section("Edge list");
+	if (!ui::beginSection("Edge list")) {
+		return;
+	}
 	ui::hint("\"A B 4\" or \"1 2 4\" per line: from, to, weight");
 	inputText("##edges", importText_, ImVec2{-1.f, ImGui::GetTextLineHeight() * 6.f});
 	if (ImGui::Button("Import", ImVec2{px(100.f), 0.f})) {
@@ -422,6 +440,7 @@ void GraphMode::importExportPanel() {
 		ImGui::TextColored(ui::WARNING, "... and %zu more", importErrors_.size() - SHOWN);
 	}
 	ImGui::PopTextWrapPos();
+	ui::endSection();
 }
 
 Caption GraphMode::captionFor(const Event* event) const {
@@ -685,7 +704,9 @@ void GraphMode::matrixTable() {
 	if (n == 0) {
 		return;
 	}
-	ui::section("Distance matrix");
+	if (!ui::beginSection("Distance matrix")) {
+		return;
+	}
 	ui::hint("Row = from, column = to.");
 	queryText();
 	const Event* current = player_.current();
@@ -746,6 +767,7 @@ void GraphMode::matrixTable() {
 		}
 		ImGui::EndTable();
 	}
+	ui::endSection();
 }
 
 // Quiz questions: which node is visited next, which edge joins or is dropped
@@ -767,33 +789,36 @@ void GraphMode::info() {
 	const Entry& e = entry();
 	ui::title(e.name(), e.family());
 	ui::paragraph(e.path ? e.path->description : e.graph->description);
-	ui::section("Complexity");
-	ui::chips({{"Time", std::string(e.path ? e.path->time : e.graph->time)},
-	           {"Memory", std::string(e.path ? e.path->space : e.graph->space)}});
-	if (e.path && runGraph_->hasNegativeWeight() && !e.path->negativeWeights) {
-		ui::note(std::format(
-		    "This graph has negative weights: {} may give a wrong answer. Bellman-Ford handles them.",
-		    e.path->name));
-	}
-	if (e.graph && e.graph->kind == GraphKind::Directed && !runGraph_->directed()) {
-		ui::note("Needs a directed graph: tick Directed or pick the DAG preset.");
-	}
-	if (e.graph && e.graph->kind == GraphKind::Undirected && runGraph_->directed()) {
-		ui::note(UNDIRECTED_NOTE, ui::ACCENT);
-	}
-	if (e.graph && e.graph->family == "Flow and matching") {
-		ui::paragraph(e.graph->id == "hopcroft_karp"
-		                  ? "Try the Bipartite preset. The sides are found by colouring the graph."
-		                  : "Weights are capacities. The source is the start node, the sink the goal node: "
-		                    "try the Flow network preset.");
-	}
-	if (e.graph && e.graph->id == "hierholzer" && ALL_PRESETS[presetIndex_] != GraphPreset::Euler) {
-		ui::paragraph(EULER_HINT);
-	}
-	if (e.path && e.path->usesHeuristic) {
-		ui::paragraph(
-		    "h = straight-line distance \u00D7 the smallest weight per length of any edge, so it never "
-		    "overestimates (0 with negative weights).");
+	if (ui::beginSection("Complexity")) {
+		ui::chips({{"Time", std::string(e.path ? e.path->time : e.graph->time)},
+		           {"Memory", std::string(e.path ? e.path->space : e.graph->space)}});
+		if (e.path && runGraph_->hasNegativeWeight() && !e.path->negativeWeights) {
+			ui::note(std::format(
+			    "This graph has negative weights: {} may give a wrong answer. Bellman-Ford handles them.",
+			    e.path->name));
+		}
+		if (e.graph && e.graph->kind == GraphKind::Directed && !runGraph_->directed()) {
+			ui::note("Needs a directed graph: tick Directed or pick the DAG preset.");
+		}
+		if (e.graph && e.graph->kind == GraphKind::Undirected && runGraph_->directed()) {
+			ui::note(UNDIRECTED_NOTE, ui::ACCENT);
+		}
+		if (e.graph && e.graph->family == "Flow and matching") {
+			ui::paragraph(
+			    e.graph->id == "hopcroft_karp"
+			        ? "Try the Bipartite preset. The sides are found by colouring the graph."
+			        : "Weights are capacities. The source is the start node, the sink the goal node: "
+			          "try the Flow network preset.");
+		}
+		if (e.graph && e.graph->id == "hierholzer" && ALL_PRESETS[presetIndex_] != GraphPreset::Euler) {
+			ui::paragraph(EULER_HINT);
+		}
+		if (e.path && e.path->usesHeuristic) {
+			ui::paragraph(
+			    "h = straight-line distance \u00D7 the smallest weight per length of any edge, so it never "
+			    "overestimates (0 with negative weights).");
+		}
+		ui::endSection();
 	}
 
 	const GraphState& state = player_.state();

@@ -625,8 +625,7 @@ void GridMode::controls() {
 		if (race_.controls()) {
 			restartRace();
 		}
-	} else {
-		ui::section("Algorithm");
+	} else if (ui::beginSection("Algorithm")) {
 		ImGui::SetNextItemWidth(-1.f);
 		if (ImGui::BeginCombo("##algorithm", std::string(algorithm().name).c_str(),
 		                      ImGuiComboFlags_HeightLarge)) {
@@ -650,10 +649,13 @@ void GridMode::controls() {
 			         ui::ACCENT);
 		}
 		if (algorithm().usesHeuristic) {
-			// Leave just the label's width so "Default (octile / Manhattan)" fits at the default panel width
-			ImGui::SetNextItemWidth(
-			    -(ImGui::CalcTextSize("Heuristic").x + ImGui::GetStyle().ItemInnerSpacing.x));
-			if (ImGui::BeginCombo("Heuristic", std::string(heuristicName(heuristic_)).c_str())) {
+			// The names are long ("Default (octile / Manhattan)"): the label above a full-width box, as on
+			// the web
+			ImGui::PushStyleColor(ImGuiCol_Text, ui::MUTED);
+			ImGui::TextUnformatted("Heuristic");
+			ImGui::PopStyleColor();
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			if (ImGui::BeginCombo("##heuristic", std::string(heuristicName(heuristic_)).c_str())) {
 				for (Heuristic heuristic : ALL_HEURISTICS) {
 					if (ImGui::Selectable(std::string(heuristicName(heuristic)).c_str(),
 					                      heuristic == heuristic_)) {
@@ -669,8 +671,8 @@ void GridMode::controls() {
 		}
 		if (algorithm().usesWeight) {
 			float weight = static_cast<float>(weightTenths_) / 10.f;
-			ImGui::SetNextItemWidth(-scale::px(90.f));
-			if (ImGui::SliderFloat("Weight w", &weight, 1.f, 5.f, "%.1f", ImGuiSliderFlags_AlwaysClamp)) {
+			ui::field("Weight w");
+			if (ImGui::SliderFloat("##weight_w", &weight, 1.f, 5.f, "%.1f", ImGuiSliderFlags_AlwaysClamp)) {
 				int tenths = 5 * static_cast<int>(std::lround(2.f * weight));
 				if (tenths != weightTenths_) {
 					weightTenths_ = tenths;
@@ -680,147 +682,160 @@ void GridMode::controls() {
 			ImGui::SetItemTooltip("f = g + w h: w = 1 is A*, larger w heads for the goal more greedily\n"
 			                      "(the path costs at most w times the cheapest)");
 		}
+		ui::endSection();
 	}
 
-	ui::section("Grid");
-	ImGui::SetNextItemWidth(-scale::px(90.f));
-	bool resized = ImGui::SliderInt("Columns", &columns_, 5, 120, "%d", ImGuiSliderFlags_AlwaysClamp);
-	ImGui::SetNextItemWidth(-scale::px(90.f));
-	resized |= ImGui::SliderInt("Rows", &rows_, 5, 80, "%d", ImGuiSliderFlags_AlwaysClamp);
-	if (resized) {
-		resizeGrid();
-	}
-	bool diagonal = grid_.diagonal();
-	if (ImGui::Checkbox("Diagonal moves", &diagonal)) {
-		grid_.setDiagonal(diagonal);
-		restartRun();
-	}
-
-	if (view_ == View::Race) {
-		ui::paragraph(
-		    "Walls, weights, start and goal are painted in the Animation view; the race uses that grid.");
-	}
-
-	ui::section("Maze");
-	ImGui::SetNextItemWidth(-1.f);
-	if (ImGui::BeginCombo("##maze", std::string(mazeName(ALL_MAZES[mazeIndex_])).c_str())) {
-		for (int i = 0; i < static_cast<int>(std::size(ALL_MAZES)); i++) {
-			if (ImGui::Selectable(std::string(mazeName(ALL_MAZES[i])).c_str(), i == mazeIndex_)) {
-				mazeIndex_ = i;
-				generate(true);
-			}
+	if (ui::beginSection("Grid")) {
+		ui::field("Columns");
+		bool resized = ImGui::SliderInt("##columns", &columns_, 5, 120, "%d", ImGuiSliderFlags_AlwaysClamp);
+		ui::field("Rows");
+		resized |= ImGui::SliderInt("##rows", &rows_, 5, 80, "%d", ImGuiSliderFlags_AlwaysClamp);
+		if (resized) {
+			resizeGrid();
 		}
-		ImGui::EndCombo();
+		bool diagonal = grid_.diagonal();
+		if (ImGui::Checkbox("Diagonal moves", &diagonal)) {
+			grid_.setDiagonal(diagonal);
+			restartRun();
+		}
+
+		if (view_ == View::Race) {
+			ui::paragraph(
+			    "Walls, weights, start and goal are painted in the Animation view; the race uses that grid.");
+		}
+		ui::endSection();
 	}
-	if (ImGui::Button("Generate (R)", ImVec2{-1.f, 0.f})) {
-		generate(true);
-	}
-	buildControls();
-	if (ImGui::Button("Clear walls", ImVec2{scale::px(140.f), 0.f})) {
-		grid_.clearWalls();
-		gridEdited();
-	}
-	ImGui::SameLine();
-	if (ImGui::Button("Clear weights", ImVec2{-1.f, 0.f})) {
-		grid_.clearWeights();
-		gridEdited();
+
+	if (ui::beginSection("Maze")) {
+		ImGui::SetNextItemWidth(-1.f);
+		if (ImGui::BeginCombo("##maze", std::string(mazeName(ALL_MAZES[mazeIndex_])).c_str())) {
+			for (int i = 0; i < static_cast<int>(std::size(ALL_MAZES)); i++) {
+				if (ImGui::Selectable(std::string(mazeName(ALL_MAZES[i])).c_str(), i == mazeIndex_)) {
+					mazeIndex_ = i;
+					generate(true);
+				}
+			}
+			ImGui::EndCombo();
+		}
+		if (ImGui::Button("Generate (R)", ImVec2{-1.f, 0.f})) {
+			generate(true);
+		}
+		buildControls();
+		if (ImGui::Button("Clear walls", ImVec2{scale::px(140.f), 0.f})) {
+			grid_.clearWalls();
+			gridEdited();
+		}
+		ImGui::SameLine();
+		if (ImGui::Button("Clear weights", ImVec2{-1.f, 0.f})) {
+			grid_.clearWeights();
+			gridEdited();
+		}
+		ui::endSection();
 	}
 
 	if (view_ != View::Race) {
 		// The left mouse button draws with the tool
-		ui::section("Edit");
-		auto toolButton = [this](const char* label, Tool tool) {
-			if (ImGui::RadioButton(label, tool_ == tool)) {
-				tool_ = tool;
+		if (ui::beginSection("Edit")) {
+			auto toolButton = [this](const char* label, Tool tool) {
+				if (ImGui::RadioButton(label, tool_ == tool)) {
+					tool_ = tool;
+				}
+			};
+			toolButton("Wall", Tool::Wall);
+			ImGui::SameLine();
+			toolButton("Erase", Tool::Erase);
+			ImGui::SameLine();
+			toolButton("Weight", Tool::Weight);
+			toolButton("Start", Tool::Start);
+			ImGui::SameLine();
+			toolButton("Goal", Tool::Goal);
+			if (tool_ == Tool::Weight) {
+				ui::field("Weight");
+				ImGui::SliderInt("##brush_weight", &brushWeight_, 2, Grid::MAX_WEIGHT);
 			}
-		};
-		toolButton("Wall", Tool::Wall);
-		ImGui::SameLine();
-		toolButton("Erase", Tool::Erase);
-		ImGui::SameLine();
-		toolButton("Weight", Tool::Weight);
-		toolButton("Start", Tool::Start);
-		ImGui::SameLine();
-		toolButton("Goal", Tool::Goal);
-		if (tool_ == Tool::Weight) {
-			ImGui::SetNextItemWidth(-scale::px(90.f));
-			ImGui::SliderInt("Weight", &brushWeight_, 2, Grid::MAX_WEIGHT);
-		}
-		ui::paragraph("Right mouse button erases. Drag the start (green) and goal (red) to move them.");
-		if (int action =
-		        ui::undoRedoButtons(history_.canUndo() || !(grid_ == committed_), history_.canRedo())) {
-			undoEdit(action > 0);
+			ui::paragraph("Right mouse button erases. Drag the start (green) and goal (red) to move them.");
+			if (int action =
+			        ui::undoRedoButtons(history_.canUndo() || !(grid_ == committed_), history_.canRedo())) {
+				undoEdit(action > 0);
+			}
+			ui::endSection();
 		}
 
-		ui::section("View");
-		ImGui::Checkbox("Numbers", &showNumbers_);
-		ImGui::SetItemTooltip("Weights and distances in the cells (when the cells are big enough)");
-		ImGui::SameLine();
-		ImGui::Checkbox("Parents", &showTree_);
-		ImGui::SetItemTooltip("A line from each reached cell towards the cell it was reached from:\n"
-		                      "together they form the search tree, and the path follows them back.");
-		ImGui::SameLine();
-		ImGui::Checkbox("Recent", &showRecent_);
-		ImGui::SetItemTooltip("The cells changed by the last steps glow and fade out");
-		motionCheckbox();
+		if (ui::beginSection("View")) {
+			ImGui::Checkbox("Numbers", &showNumbers_);
+			ImGui::SetItemTooltip("Weights and distances in the cells (when the cells are big enough)");
+			ImGui::SameLine();
+			ImGui::Checkbox("Parents", &showTree_);
+			ImGui::SetItemTooltip("A line from each reached cell towards the cell it was reached from:\n"
+			                      "together they form the search tree, and the path follows them back.");
+			ImGui::SameLine();
+			ImGui::Checkbox("Recent", &showRecent_);
+			ImGui::SetItemTooltip("The cells changed by the last steps glow and fade out");
+			motionCheckbox();
+			ui::endSection();
+		}
 	}
 
-	ui::section("Colours");
-	std::vector<std::pair<sf::Color, const char*>> colours{{theme::FRONTIER, "frontier"},
-	                                                       {theme::VISITED, "visited"}};
-	std::string_view id = algorithm().id;
-	if (id == "dead_end_filling") {
-		colours = {{theme::VISITED, "filled dead end"}};
-	} else if (algorithm().cellGraph) {
-		colours = {{theme::PATH, "tree edge"},
-		           {theme::FRONTIER, "candidate edge"},
-		           {graph_view::REJECTED, "dropped edge"},
-		           {graph_view::groupColor(0), "component colours"}};
-	}
-	if (id == "beam") {
-		colours.push_back({theme::SCANNED, "dropped from the beam"});
-	}
-	if (id == "bidirectional_bfs" || id == "bidijkstra" || id == "bidirectional_astar") {
-		colours.push_back({theme::FRONTIER_B, "frontier (goal side)"});
-		colours.push_back({theme::VISITED_B, "visited (goal side)"});
-	}
-	if (algorithm().id == "jps") {
-		colours.push_back({theme::SCANNED, "scanned by a jump"});
-	}
-	if (algorithm().dynamic) {
-		colours.push_back({theme::START, "g > rhs (frame)"});
-		colours.push_back({theme::SWAP, "g < rhs (frame)"});
-	}
-	if (algorithm().walks) {
-		colours.push_back({theme::PIVOT, "agent, walked"});
-	}
-	if (!algorithm().cellGraph) {
-		colours.push_back({theme::PATH, "path"});
-	}
-	colours.push_back({theme::CELL_HEAVY, "weight 9"});
-	colours.push_back({theme::START, "start"});
-	colours.push_back({theme::GOAL, "goal"});
-	if (building_) {
-		colours = buildLegend();
-	}
-	if (ImGui::BeginTable("legend", 2)) {
-		for (const auto& [color, label] : colours) {
-			ImGui::TableNextColumn();
-			ui::legend(color, label);
+	if (ui::beginSection("Colours")) {
+		std::vector<std::pair<sf::Color, const char*>> colours{{theme::FRONTIER, "frontier"},
+		                                                       {theme::VISITED, "visited"}};
+		std::string_view id = algorithm().id;
+		if (id == "dead_end_filling") {
+			colours = {{theme::VISITED, "filled dead end"}};
+		} else if (algorithm().cellGraph) {
+			colours = {{theme::PATH, "tree edge"},
+			           {theme::FRONTIER, "candidate edge"},
+			           {graph_view::REJECTED, "dropped edge"},
+			           {graph_view::groupColor(0), "component colours"}};
 		}
-		ImGui::EndTable();
+		if (id == "beam") {
+			colours.push_back({theme::SCANNED, "dropped from the beam"});
+		}
+		if (id == "bidirectional_bfs" || id == "bidijkstra" || id == "bidirectional_astar") {
+			colours.push_back({theme::FRONTIER_B, "frontier (goal side)"});
+			colours.push_back({theme::VISITED_B, "visited (goal side)"});
+		}
+		if (algorithm().id == "jps") {
+			colours.push_back({theme::SCANNED, "scanned by a jump"});
+		}
+		if (algorithm().dynamic) {
+			colours.push_back({theme::START, "g > rhs (frame)"});
+			colours.push_back({theme::SWAP, "g < rhs (frame)"});
+		}
+		if (algorithm().walks) {
+			colours.push_back({theme::PIVOT, "agent, walked"});
+		}
+		if (!algorithm().cellGraph) {
+			colours.push_back({theme::PATH, "path"});
+		}
+		colours.push_back({theme::CELL_HEAVY, "weight 9"});
+		colours.push_back({theme::START, "start"});
+		colours.push_back({theme::GOAL, "goal"});
+		if (building_) {
+			colours = buildLegend();
+		}
+		if (ImGui::BeginTable("legend", 2)) {
+			for (const auto& [color, label] : colours) {
+				ImGui::TableNextColumn();
+				ui::legend(color, label);
+			}
+			ImGui::EndTable();
+		}
+		ui::endSection();
 	}
 
 	if (view_ == View::Race) {
 		return;
 	}
-	ui::section("Keys");
-	ui::keys("Space", "play / pause");
-	ui::keys("\u2190 \u2192", "step back / forward");
-	ui::keys("Shift+\u2190 \u2192", "a whole step (pass, merge, ...)");
-	ui::keys("R", "generate again");
-	ui::keys("Ctrl+Z  Ctrl+Y", "undo / redo an edit");
-	ui::keys("[  ]", "hide / show the side panels");
+	if (ui::beginSection("Keys")) {
+		ui::keys("Space", "play / pause");
+		ui::keys("\u2190 \u2192", "step back / forward");
+		ui::keys("Shift+\u2190 \u2192", "a whole step (pass, merge, ...)");
+		ui::keys("R", "generate again");
+		ui::keys("Ctrl+Z  Ctrl+Y", "undo / redo an edit");
+		ui::keys("[  ]", "hide / show the side panels");
+		ui::endSection();
+	}
 }
 
 std::string GridMode::formatDistance(long long distance) const {
@@ -1177,11 +1192,13 @@ void GridMode::info() {
 	const PathAlgorithm& algo = algorithm();
 	ui::title(algo.name, algo.family);
 	ui::paragraph(algo.description);
-	ui::section("Complexity");
-	ui::chips({{"Time", std::string(algo.time)}, {"Memory", std::string(algo.space)}});
-	ui::paragraph(std::format("Finds {}.", optimalityText(algo)));
-	if (algo.ignoresWeights && !runGrid_->uniform()) {
-		ui::note("This grid has weights; this algorithm ignores them.");
+	if (ui::beginSection("Complexity")) {
+		ui::chips({{"Time", std::string(algo.time)}, {"Memory", std::string(algo.space)}});
+		ui::paragraph(std::format("Finds {}.", optimalityText(algo)));
+		if (algo.ignoresWeights && !runGrid_->uniform()) {
+			ui::note("This grid has weights; this algorithm ignores them.");
+		}
+		ui::endSection();
 	}
 
 	const GraphState& state = player_.state();

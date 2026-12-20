@@ -36,6 +36,8 @@ public:
 	void saveSettings(Settings& settings) const;
 	void loadSettings(const Settings& settings);
 
+	// For the status bar
+	status_bar::Info status() const { return race_playback::status(race_, clock_); }
 	static constexpr int MAX_RACERS = 4;
 
 private:

@@ -1,6 +1,14 @@
-import { ChangeDetectionStrategy, Component, OnDestroy, input, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  OnDestroy,
+  effect,
+  input,
+  signal,
+} from '@angular/core';
 import { GifWriter } from '../core/gif-writer';
 import { StageCanvas } from './stage-canvas';
+import { notify, recordingFrames } from './status-bar';
 import { THEME } from './theme';
 
 /**
@@ -94,6 +102,11 @@ export class ExportPanel implements OnDestroy {
   protected readonly gifRecording = signal(false);
   protected readonly gifFrames = signal(0);
   private gif: GifWriter | null = null;
+  // The status bar shows the messages and the GIF recording's frames
+  private readonly toStatusBar = [
+    effect(() => notify(this.message())),
+    effect(() => recordingFrames.set(this.gifRecording() ? this.gifFrames() : null)),
+  ];
   private gifTimer = 0;
   private recorder: MediaRecorder | null = null;
   private timer = 0;
@@ -198,6 +211,7 @@ export class ExportPanel implements OnDestroy {
   ngOnDestroy(): void {
     if (this.recording()) this.stopRecording();
     if (this.gifRecording()) this.stopGif();
+    recordingFrames.set(null);
   }
 
   private fileName(): string {

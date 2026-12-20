@@ -33,6 +33,10 @@ struct Colors {
 	// Panels (ImGui): backgrounds, widgets, text
 	sf::Color panel, panel2, frame, frameHover, button, header, border, popup, uiText, uiMuted, paragraph,
 	    accent, accentDim, tabSelected, warning, danger, success, codeText, lineNumber, shell;
+	// The raised card surface of panel sections, control edges that reach 3:1 against the panels, the
+	// second accent (section titles, the status bar's pill), the edge of the drawing area's soft
+	// vignette, and the status bar along the bottom
+	sf::Color card, borderStrong, accent2, canvasEdge, statusBar;
 	// Components, sets and trees of a forest; the benchmark's curves
 	std::array<sf::Color, 10> groups, series;
 };

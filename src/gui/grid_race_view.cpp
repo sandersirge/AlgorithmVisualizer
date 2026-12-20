@@ -127,9 +127,11 @@ void GridRaceView::seek(long long tick) {
 }
 
 bool GridRaceView::controls() {
-	ui::section("Racers");
-	int count = static_cast<int>(std::ranges::count(chosen_, true));
 	bool changed = false;
+	if (!ui::beginSection("Racers")) {
+		return changed;
+	}
+	int count = static_cast<int>(std::ranges::count(chosen_, true));
 	auto all = pathAlgorithms();
 	if (ImGui::BeginTable("racers", 2)) {
 		for (std::size_t i = 0; i < all.size(); i++) {
@@ -146,6 +148,7 @@ bool GridRaceView::controls() {
 		ImGui::EndTable();
 	}
 	ui::hint("Choose 2 to %d. They all search the grid below.", MAX_RACERS);
+	ui::endSection();
 	return changed;
 }
 
@@ -200,64 +203,68 @@ void GridRaceView::info() {
 	ui::paragraph("Finishing first is not everything: the Path column shows whether the path is also the "
 	              "cheapest. Greedy best-first is fast but often takes a detour; DFS wanders.");
 
-	ui::section("Standings");
-	ImGuiTableFlags flags =
-	    ImGuiTableFlags_Borders | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg;
-	if (ImGui::BeginTable("standings", 4, flags)) {
-		ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, px(34.f));
-		ImGui::TableSetupColumn("Search", ImGuiTableColumnFlags_WidthStretch, 2.4f);
-		ImGui::TableSetupColumn("Path", ImGuiTableColumnFlags_WidthStretch, 2.4f);
-		ImGui::TableSetupColumn("Ops", ImGuiTableColumnFlags_WidthStretch, 1.f);
-		ImGui::TableHeadersRow();
-		long long cheapest = -1;
-		for (std::size_t i = 0; i < race_.laneCount(); i++) {
-			if (race_.finished(i) && !race_.path(i).empty()) {
-				long long cost = race_.pathCost(i);
-				cheapest = cheapest < 0 ? cost : std::min(cheapest, cost);
+	if (ui::beginSection("Standings")) {
+		ImGuiTableFlags flags =
+		    ImGuiTableFlags_Borders | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg;
+		if (ImGui::BeginTable("standings", 4, flags)) {
+			ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, px(34.f));
+			ImGui::TableSetupColumn("Search", ImGuiTableColumnFlags_WidthStretch, 2.4f);
+			ImGui::TableSetupColumn("Path", ImGuiTableColumnFlags_WidthStretch, 2.4f);
+			ImGui::TableSetupColumn("Ops", ImGuiTableColumnFlags_WidthStretch, 1.f);
+			ImGui::TableHeadersRow();
+			long long cheapest = -1;
+			for (std::size_t i = 0; i < race_.laneCount(); i++) {
+				if (race_.finished(i) && !race_.path(i).empty()) {
+					long long cost = race_.pathCost(i);
+					cheapest = cheapest < 0 ? cost : std::min(cheapest, cost);
+				}
 			}
+			for (std::size_t i = 0; i < race_.laneCount(); i++) {
+				ImGui::TableNextRow();
+				ImGui::TableNextColumn();
+				int place = race_.place(i);
+				if (place > 0) {
+					ImGui::TextColored(place == 1 ? ui::markText(GOLD) : ui::MUTED, "%s",
+					                   race_playback::ordinal(place).c_str());
+				} else {
+					ImGui::TextDisabled("...");
+				}
+				ImGui::TableNextColumn();
+				ImGui::TextUnformatted(std::string(race_.lane(i).name).c_str());
+				ImGui::TableNextColumn();
+				bool best = race_.finished(i) && !race_.path(i).empty() && race_.pathCost(i) == cheapest;
+				if (best) {
+					ImGui::TextColored(ui::SUCCESS, "%s", pathText(i).c_str());
+					ImGui::SetItemTooltip("The cheapest path among the racers");
+				} else {
+					ImGui::TextUnformatted(pathText(i).c_str());
+				}
+				ImGui::TableNextColumn();
+				if (race_.limitReached(i)) {
+					ImGui::TextColored(ui::WARNING, "limit");
+					ImGui::SetItemTooltip("Stopped by the step limit before it finished");
+				} else if (race_.total(i) >= 0) {
+					ImGui::Text("%lld", race_.total(i));
+				} else {
+					ImGui::TextDisabled("%lld+", race_.lane(i).workAfter.back());
+				}
+			}
+			ImGui::EndTable();
 		}
-		for (std::size_t i = 0; i < race_.laneCount(); i++) {
-			ImGui::TableNextRow();
-			ImGui::TableNextColumn();
-			int place = race_.place(i);
-			if (place > 0) {
-				ImGui::TextColored(place == 1 ? ui::markText(GOLD) : ui::MUTED, "%s",
-				                   race_playback::ordinal(place).c_str());
-			} else {
-				ImGui::TextDisabled("...");
-			}
-			ImGui::TableNextColumn();
-			ImGui::TextUnformatted(std::string(race_.lane(i).name).c_str());
-			ImGui::TableNextColumn();
-			bool best = race_.finished(i) && !race_.path(i).empty() && race_.pathCost(i) == cheapest;
-			if (best) {
-				ImGui::TextColored(ui::SUCCESS, "%s", pathText(i).c_str());
-				ImGui::SetItemTooltip("The cheapest path among the racers");
-			} else {
-				ImGui::TextUnformatted(pathText(i).c_str());
-			}
-			ImGui::TableNextColumn();
-			if (race_.limitReached(i)) {
-				ImGui::TextColored(ui::WARNING, "limit");
-				ImGui::SetItemTooltip("Stopped by the step limit before it finished");
-			} else if (race_.total(i) >= 0) {
-				ImGui::Text("%lld", race_.total(i));
-			} else {
-				ImGui::TextDisabled("%lld+", race_.lane(i).workAfter.back());
-			}
-		}
-		ImGui::EndTable();
+		ImGui::PushTextWrapPos(0.f);
+		ui::hint("Ops = cell operations to finish. Green path = the cheapest among the racers.");
+		ImGui::PopTextWrapPos();
+		ui::endSection();
 	}
-	ImGui::PushTextWrapPos(0.f);
-	ui::hint("Ops = cell operations to finish. Green path = the cheapest among the racers.");
-	ImGui::PopTextWrapPos();
 
-	ui::section("Keys");
-	ui::keys("Space", "play / pause");
-	ui::keys("← →", "one operation (Shift: 10)");
-	ui::keys("Home  End", "start / finish");
-	ui::keys("+  -", "faster / slower");
-	ui::keys("R", "new maze or walls");
+	if (ui::beginSection("Keys")) {
+		ui::keys("Space", "play / pause");
+		ui::keys("← →", "one operation (Shift: 10)");
+		ui::keys("Home  End", "start / finish");
+		ui::keys("+  -", "faster / slower");
+		ui::keys("R", "new maze or walls");
+		ui::endSection();
+	}
 }
 
 void GridRaceView::draw(sf::RenderTarget& target, sf::FloatRect area) {

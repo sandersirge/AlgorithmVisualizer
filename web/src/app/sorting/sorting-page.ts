@@ -18,6 +18,7 @@ import { ExportPanel } from '../shared/export-panel';
 import { PlaybackBar } from '../shared/playback-bar';
 import { Caption, RunController, follow } from '../shared/run-controller';
 import { CallStack, CaptionView, Pseudocode, Quiz, Section, Stats } from '../shared/run-panels';
+import { SECTION_TAB } from '../shared/sections';
 import { DrawFn, StageCanvas } from '../shared/stage-canvas';
 import { ScenarioLoader, ScenarioPanel, scenarioFromAddress } from '../shared/scenario-panel';
 import { THEME } from '../shared/theme';
@@ -25,6 +26,13 @@ import { RaceBar } from '../shared/race-bar';
 import { Settings, shareLink, startSettings, urlOptions } from '../shared/settings';
 import { drawBars } from './bars-renderer';
 import { BenchmarkModel, LIMIT_TEXT, MAX_SIZES } from './benchmark-model';
+import {
+  provideStatus,
+  raceStatus,
+  runStatus,
+  statusInfo,
+  valuesInput,
+} from '../shared/status-bar';
 import { MAX_RACERS, SortRaceModel } from './sort-race-model';
 import { SOUND, SortSound } from './sound';
 import { ALL_METRICS, metricName } from '../core/benchmark';
@@ -36,6 +44,8 @@ const MAX_CUSTOM_VALUE = 999;
 
 @Component({
   selector: 'app-sorting-page',
+  // The tab of its sections' settings keys (section.sort.<id>)
+  providers: [{ provide: SECTION_TAB, useValue: 'sort' }],
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     Swatch,
@@ -178,6 +188,29 @@ export class SortingPage implements OnInit, OnDestroy {
     this.stopSound = this.ctrl.onFrame(() => this.sound.frame(this.ctrl.player, this.ctrl.runId()));
   }
 
+  /** The status bar: the race or the benchmark when shown, else the run */
+  private readonly stopStatus = provideStatus(() => {
+    const view = this.view();
+    const values = valuesInput(this.input.length);
+    if (view === 'race') return raceStatus(this.raceModel.ctrl, 'Sorting', values);
+    if (view === 'benchmark') {
+      const bench = this.bench;
+      return statusInfo({
+        state: bench.running()
+          ? 'benchmark'
+          : bench.finished() && bench.benchmark.series.length > 0
+            ? 'finished'
+            : 'paused',
+        tab: 'Sorting',
+        steps: false,
+        progress: bench.progress(),
+        algorithm: `Benchmark of ${bench.selected().length} sorts`,
+        input: `n = 8 .. ${bench.maxSize()}`,
+      });
+    }
+    return runStatus(this.ctrl, 'Sorting', this.algorithm().name, values);
+  });
+
   ngOnInit(): void {
     const view = this.view();
     this.view.set('animation');
@@ -317,6 +350,7 @@ export class SortingPage implements OnInit, OnDestroy {
   };
 
   ngOnDestroy(): void {
+    this.stopStatus();
     this.stopSound();
     this.sound.close();
     this.ctrl.stop();

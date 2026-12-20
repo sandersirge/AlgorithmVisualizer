@@ -81,6 +81,11 @@ private:
 	// The drag zone on a panel's inner edge: resize, double-click for the default width
 	void panelEdge(panel_layout::Side side, float height);
 	sf::FloatRect canvasArea() const;
+	// The status bar along the bottom of the window (app_status.cpp): its height (0 when turned off),
+	// drawing it, and picking up new export and scenario messages as its notice
+	float statusHeight() const;
+	void statusBar();
+	void watchNotices();
 	// Keys the app handles itself (quit, panels, about). Returns true when used.
 	bool appKey(const sf::Event::KeyPressed& key);
 	Mode& mode() { return *modes_[static_cast<size_t>(active_)]; }
@@ -144,6 +149,13 @@ private:
 	std::string scenarioSource_;  // the Load field: a file, code or link
 	std::string scenarioJson_;    // the Paste JSON box
 	std::string scenarioMessage_; // what the last save, copy or load did
+	// The status bar (setting app.status_bar) and its notice: the last message, shown NOTICE_SECONDS
+	bool statusBarOn_ = true;
+	std::string notice_;
+	sf::Clock noticeClock_;
+	std::string seenExport_; // exportMessage_ and scenarioMessage_ as last shown in the notice
+	std::string seenScenario_;
+	sf::Clock statusClock_; // the playing dot's pulse
 	// --record: the steps to capture
 	std::vector<std::size_t> recordSteps_;
 	std::unique_ptr<GifWriter> headlessGif_;

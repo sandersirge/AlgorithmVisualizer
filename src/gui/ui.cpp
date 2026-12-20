@@ -39,7 +39,8 @@ Ink inkOf(const theme::Colors& c) {
 	        .danger = toVec4(c.danger),
 	        .success = toVec4(c.success),
 	        .code = toVec4(c.codeText),
-	        .lineNumber = toVec4(c.lineNumber)};
+	        .lineNumber = toVec4(c.lineNumber),
+	        .accent2 = toVec4(c.accent2)};
 }
 
 // Pushes a font when it was loaded
@@ -256,10 +257,12 @@ void applyTheme() {
 	c[ImGuiCol_WindowBg] = toVec4(t.panel);
 	c[ImGuiCol_ChildBg] = ImVec4{0.f, 0.f, 0.f, 0.f};
 	c[ImGuiCol_PopupBg] = toVec4(t.popup);
-	c[ImGuiCol_Border] = toVec4(t.border);
+	// Control edges reach 3:1 against the panels (fields, sliders, buttons; the web app's controls too)
+	c[ImGuiCol_Border] = toVec4(t.borderStrong);
 	c[ImGuiCol_FrameBg] = frame;
-	c[ImGuiCol_FrameBgHovered] = frameHover;
-	c[ImGuiCol_FrameBgActive] = frameHover;
+	// Hovered and pressed fields lean towards the accent
+	c[ImGuiCol_FrameBgHovered] = mix(frameHover, ACCENT, 0.08f);
+	c[ImGuiCol_FrameBgActive] = mix(frameHover, ACCENT, 0.16f);
 	c[ImGuiCol_Button] = buttonColour(ButtonKind::Secondary, false);
 	c[ImGuiCol_ButtonHovered] = buttonColour(ButtonKind::Secondary, true);
 	c[ImGuiCol_ButtonActive] = toVec4(t.tabSelected);
@@ -267,12 +270,10 @@ void applyTheme() {
 	c[ImGuiCol_HeaderHovered] = accentDim;
 	c[ImGuiCol_HeaderActive] = accentDim;
 	c[ImGuiCol_CheckMark] = ACCENT;
-	// The slider's value is drawn over the grab: in the light theme dark text needs a lighter grab
-	const ImVec4 grab = light ? ImVec4{ACCENT.x + (1.f - ACCENT.x) * 0.4f, ACCENT.y + (1.f - ACCENT.y) * 0.4f,
-	                                   ACCENT.z + (1.f - ACCENT.z) * 0.4f, 1.f}
-	                          : ACCENT;
-	c[ImGuiCol_SliderGrab] = grab;
-	c[ImGuiCol_SliderGrabActive] = grab;
+	// The slider's value is drawn over the grab: a half-transparent grab keeps the text readable in both
+	// themes (light text on a solid light-blue grab was not)
+	c[ImGuiCol_SliderGrab] = ImVec4{ACCENT.x, ACCENT.y, ACCENT.z, 0.5f};
+	c[ImGuiCol_SliderGrabActive] = ImVec4{ACCENT.x, ACCENT.y, ACCENT.z, 0.7f};
 	c[ImGuiCol_Separator] = toVec4(t.border);
 	c[ImGuiCol_Tab] = frame;
 	c[ImGuiCol_TabHovered] = accentDim;
@@ -472,8 +473,8 @@ void viewSettings() {
 }
 
 void section(const char* title) {
-	// As the web app's section h3: SPACE_4 above, semibold accent capitals spaced 0.08 em apart, SPACE_1
-	// down to a rule in the border colour, SPACE_2 below it
+	// As the web app's section h3: SPACE_4 above, semibold capitals in the second accent spaced 0.08 em
+	// apart, SPACE_1 down to a rule in the border colour, SPACE_2 below it
 	ImGui::Dummy(ImVec2{0.f, px(tokens::SPACE_4) - 2.f * ImGui::GetStyle().ItemSpacing.y});
 	FontScope font(currentFonts.section ? currentFonts.section : currentFonts.small);
 	ImDrawList* draw = ImGui::GetWindowDrawList();
@@ -483,7 +484,7 @@ void section(const char* title) {
 	float x = p.x;
 	for (const char* c = title; *c; c++) {
 		char upper[2] = {static_cast<char>(std::toupper(static_cast<unsigned char>(*c))), 0};
-		draw->AddText({x, p.y}, u32(ACCENT), upper);
+		draw->AddText({x, p.y}, u32(ACCENT2), upper);
 		x += ImGui::CalcTextSize(upper).x + tracking;
 	}
 	float line = p.y + ImGui::GetTextLineHeight() + px(tokens::SPACE_1);
@@ -569,8 +570,11 @@ void tiles(const std::vector<std::pair<std::string_view, std::string_view>>& ite
 	for (const auto& [label, value] : items) {
 		float x = origin.x + static_cast<float>(i % columns) * (width + gap);
 		float y = origin.y + static_cast<float>(i / columns) * (height + gap);
-		draw->AddRectFilled({x, y}, {x + width, y + height}, u32(toVec4(t.panel2)),
+		// Inset into the card: the panel colour with an edge (panel2 is too close to the card to show)
+		draw->AddRectFilled({x, y}, {x + width, y + height}, u32(toVec4(t.panel)),
 		                    px(tokens::RADIUS_CONTROL));
+		draw->AddRect({x, y}, {x + width, y + height}, u32(toVec4(t.border)), px(tokens::RADIUS_CONTROL), 0,
+		              px(tokens::BORDER));
 		ImFont* font = big;
 		if (big->CalcTextSizeA(big->FontSize, FLT_MAX, 0.f, value.data(), value.data() + value.size()).x >
 		    width - 2.f * pad.x) {

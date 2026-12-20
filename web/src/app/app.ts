@@ -4,10 +4,13 @@ import {
   ElementRef,
   computed,
   effect,
+  signal,
   viewChild,
 } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { Panels, changePanels, panelState } from './shared/panels';
+import { Settings } from './shared/settings';
+import { StatusFooter, statusBarSetting } from './shared/status-footer';
 import {
   Look,
   Palette,
@@ -23,7 +26,7 @@ import {
 @Component({
   selector: 'app-root',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, Panels],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, Panels, StatusFooter],
   host: {
     '(document:keydown.escape)': 'closeView(true)',
     '(document:pointerdown)': 'outside($event)',
@@ -98,6 +101,13 @@ import {
               (change)="reduceMotion($any($event.target).checked)"
             />Reduce motion</label
           >
+          <label title="State, step, speed, input and messages along the bottom of the window"
+            ><input
+              type="checkbox"
+              [checked]="statusBar()"
+              (change)="showStatusBar($any($event.target).checked)"
+            />Status bar</label
+          >
         </div>
       </details>
       <a
@@ -109,6 +119,9 @@ import {
       >
     </header>
     <div class="page"><app-panels /><router-outlet /></div>
+    @if (statusBar()) {
+      <app-status-bar />
+    }
   `,
   styles: `
     :host {
@@ -271,6 +284,13 @@ export class App {
   }
 
   protected readonly panels = panelState;
+  /** The setting app.status_bar */
+  protected readonly statusBar = signal(statusBarSetting());
+
+  protected showStatusBar(on: boolean): void {
+    this.statusBar.set(on);
+    Settings.shared.set('app.status_bar', on);
+  }
 
   protected reduceMotion(on: boolean): void {
     changePanels({ reducedMotion: on });

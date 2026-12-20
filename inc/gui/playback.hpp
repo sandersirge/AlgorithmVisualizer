@@ -12,12 +12,16 @@
 #include <format>
 #include <string>
 #include <string_view>
+#include <utility>
 
 // The playback bar and keyboard shortcuts, shared by every mode
 namespace playback {
 
 // How many not yet needed steps are recorded per frame, so the step slider knows the total soon
 inline constexpr std::size_t PREFETCH_PER_FRAME = 20'000;
+// Set by the status bar's speed: the next bar drawn gives its speed slider the keyboard focus (as text
+// input, so a speed can be typed)
+inline bool focusSpeed = false;
 
 // unit: what one coarse step is ("pass", "merge", ...); empty disables the coarse step buttons
 template <typename State>
@@ -93,6 +97,9 @@ void bar(Player<State>& player, std::string_view unit = {}) {
 		ImGui::NewLine();
 	}
 	ImGui::SetNextItemWidth(besideButtons ? std::min(px(260.f), room) : px(170.f));
+	if (std::exchange(focusSpeed, false)) {
+		ImGui::SetKeyboardFocusHere();
+	}
 	if (ImGui::SliderFloat(
 	        besideButtons ? "Speed" : "##speed", &speed, static_cast<float>(Player<State>::MIN_SPEED),
 	        static_cast<float>(Player<State>::MAX_SPEED), "%.1f steps/s", ImGuiSliderFlags_Logarithmic)) {

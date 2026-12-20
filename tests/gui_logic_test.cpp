@@ -10,8 +10,10 @@
 #include "gui/graph_mode.hpp"
 #include "gui/grid_mode.hpp"
 #include "gui/panel_layout.hpp"
+#include "gui/sections.hpp"
 #include "gui/sort_mode.hpp"
 #include "gui/sound.hpp"
+#include "gui/status_bar.hpp"
 #include "gui/structures_mode.hpp"
 #include "gui/theme.hpp"
 #include "gui/ui.hpp"
@@ -433,22 +435,62 @@ void testTheme() {
 	using theme::Palette;
 	using Role = sf::Color Colors::*;
 	const std::pair<Role, Role> textPairs[] = {
-	    {&Colors::text, &Colors::canvas},       {&Colors::muted, &Colors::canvas},
-	    {&Colors::text, &Colors::background},   {&Colors::edgeText, &Colors::canvas},
-	    {&Colors::text, &Colors::captionBg},    {&Colors::uiText, &Colors::panel},
-	    {&Colors::uiMuted, &Colors::panel},     {&Colors::paragraph, &Colors::panel},
-	    {&Colors::accent, &Colors::panel},      {&Colors::warning, &Colors::panel},
-	    {&Colors::success, &Colors::panel},     {&Colors::codeText, &Colors::panel},
-	    {&Colors::lineNumber, &Colors::panel},  {&Colors::uiText, &Colors::panel2},
-	    {&Colors::uiMuted, &Colors::panel2},    {&Colors::uiText, &Colors::frame},
-	    {&Colors::uiText, &Colors::frameHover}, {&Colors::uiText, &Colors::button},
-	    {&Colors::uiMuted, &Colors::button},    {&Colors::uiText, &Colors::header},
-	    {&Colors::uiText, &Colors::popup},      {&Colors::uiMuted, &Colors::popup},
-	    {&Colors::uiText, &Colors::accentDim},  {&Colors::uiText, &Colors::tabSelected},
-	    {&Colors::uiText, &Colors::danger},     {&Colors::codeText, &Colors::panel2},
-	    {&Colors::lineNumber, &Colors::panel2}, {&Colors::muted, &Colors::lane},
-	    {&Colors::text, &Colors::lane},         {&Colors::uiText, &Colors::shell},
+	    {&Colors::text, &Colors::canvas},
+	    {&Colors::muted, &Colors::canvas},
+	    {&Colors::text, &Colors::background},
+	    {&Colors::edgeText, &Colors::canvas},
+	    {&Colors::text, &Colors::captionBg},
+	    {&Colors::uiText, &Colors::panel},
+	    {&Colors::uiMuted, &Colors::panel},
+	    {&Colors::paragraph, &Colors::panel},
+	    {&Colors::accent, &Colors::panel},
+	    {&Colors::warning, &Colors::panel},
+	    {&Colors::success, &Colors::panel},
+	    {&Colors::codeText, &Colors::panel},
+	    {&Colors::lineNumber, &Colors::panel},
+	    {&Colors::uiText, &Colors::panel2},
+	    {&Colors::uiMuted, &Colors::panel2},
+	    {&Colors::uiText, &Colors::frame},
+	    {&Colors::uiText, &Colors::frameHover},
+	    {&Colors::uiText, &Colors::button},
+	    {&Colors::uiMuted, &Colors::button},
+	    {&Colors::uiText, &Colors::header},
+	    {&Colors::uiText, &Colors::popup},
+	    {&Colors::uiMuted, &Colors::popup},
+	    {&Colors::uiText, &Colors::accentDim},
+	    {&Colors::uiText, &Colors::tabSelected},
+	    {&Colors::uiText, &Colors::danger},
+	    {&Colors::codeText, &Colors::panel2},
+	    {&Colors::lineNumber, &Colors::panel2},
+	    {&Colors::muted, &Colors::lane},
+	    {&Colors::text, &Colors::lane},
+	    {&Colors::uiText, &Colors::shell},
 	    {&Colors::uiMuted, &Colors::shell},
+	    // The cards, the second accent, the status bar and the drawing area's vignette edge
+	    {&Colors::uiText, &Colors::card},
+	    {&Colors::uiMuted, &Colors::card},
+	    {&Colors::paragraph, &Colors::card},
+	    {&Colors::accent, &Colors::card},
+	    {&Colors::codeText, &Colors::card},
+	    {&Colors::lineNumber, &Colors::card},
+	    {&Colors::warning, &Colors::card},
+	    {&Colors::success, &Colors::card},
+	    {&Colors::accent2, &Colors::panel},
+	    {&Colors::accent2, &Colors::card},
+	    {&Colors::accent2, &Colors::statusBar},
+	    {&Colors::uiText, &Colors::statusBar},
+	    {&Colors::uiMuted, &Colors::statusBar},
+	    {&Colors::accent, &Colors::statusBar},
+	    {&Colors::warning, &Colors::statusBar},
+	    {&Colors::success, &Colors::statusBar},
+	    {&Colors::text, &Colors::canvasEdge},
+	    {&Colors::muted, &Colors::canvasEdge},
+	};
+	// Edges and focus rings that must be seen (WCAG non-text contrast, 3:1)
+	const std::pair<Role, Role> edgePairs[] = {
+	    {&Colors::borderStrong, &Colors::panel},     {&Colors::borderStrong, &Colors::card},
+	    {&Colors::borderStrong, &Colors::statusBar}, {&Colors::accent, &Colors::panel},
+	    {&Colors::accent, &Colors::frame},
 	};
 	const Role marks[] = {&Colors::bar,       &Colors::barDimmed, &Colors::compare,  &Colors::swap,
 	                      &Colors::write,     &Colors::pivot,     &Colors::sorted,   &Colors::aux,
@@ -499,6 +541,17 @@ void testTheme() {
 				            std::format("{}: a text pair is below 4.5:1 ({:.2f})", name,
 				                        theme::contrast(t.*text, t.*background)));
 			}
+			for (auto [edge, background] : edgePairs) {
+				test::check(theme::contrast(t.*edge, t.*background) >= 3.0,
+				            std::format("{}: an edge is below 3:1 ({:.2f})", name,
+				                        theme::contrast(t.*edge, t.*background)));
+			}
+			// The card stands out from the panel, and the stage's vignette edge from the canvas, but
+			// only just (a surface, not a frame)
+			test::check(t.card != t.panel && theme::contrast(t.card, t.panel) < 1.25,
+			            name + ": the card surface is a slight step from the panel");
+			test::check(t.canvasEdge != t.canvas && theme::contrast(t.canvasEdge, t.canvas) < 1.25,
+			            name + ": the vignette is soft");
 			for (Role mark : marks) {
 				test::check(theme::contrast(theme::readable(t.*mark, t.panel), t.panel) >= 4.5,
 				            name + ": a mark colour as text on the panel");
@@ -751,6 +804,184 @@ void testTokens() {
 	theme::set(theme::Look::Dark, theme::Palette::Standard);
 }
 
+// The status bar (gui/status_bar.hpp): state labels, step and percent text, input summaries, which items
+// a narrow window hides first, notices fading out, and what the tabs report (the same checks as
+// web/src/app/shared/status-bar.spec.ts)
+void testStatusBar() {
+	using namespace status_bar;
+	auto info = [](auto change) {
+		Info i;
+		change(i);
+		return i;
+	};
+	check(stateLabel(State::Playing) == "Playing" && stateLabel(State::RaceFinished) == "Race finished",
+	      "status: state labels");
+	check(pillText(info([](Info& i) { i.state = State::Recording, i.frames = 42; })) ==
+	          "Recording GIF \u00B7 42 frames",
+	      "status: recording pill");
+	check(pillText(info([](Info& i) { i.state = State::Recording, i.frames = 1; })) ==
+	          "Recording GIF \u00B7 1 frame",
+	      "status: one frame");
+	check(pillText(info([](Info& i) { i.state = State::Benchmark, i.progress = 0.406; })) == "Benchmark 40%",
+	      "status: benchmark pill");
+	check(pillText(info([](Info& i) { i.state = State::Quiz; })) == "Quiz", "status: quiz pill");
+
+	check(percent(40, 120) == 33 && percent(0, 0) == 0 && percent(130, 120) == 100, "status: percent");
+	check(stepText(info([](Info& i) { i.step = 40, i.total = 120; })) == "Step 40 / 120 \u00B7 33%",
+	      "status: step text");
+	check(stepText(info([](Info& i) { i.step = 40, i.total = 120, i.totalKnown = false; })) ==
+	          "Step 40 / 120+",
+	      "status: step text with an unknown total");
+	check(stepText(info([](Info& i) { i.step = 5, i.total = 10, i.operations = true; })) ==
+	          "Op 5 / 10 \u00B7 50%",
+	      "status: race operations");
+	check(stepText(info([](Info& i) { i.steps = false; })).empty(), "status: no step counter");
+	check(speedText(0.5) == "0.5 steps/s" && speedText(20.0) == "20 steps/s" &&
+	          speedText(1200.0, true) == "1200 ops/s" && speedText(0.0).empty(),
+	      std::format("status: speed text ({})", speedText(0.5)));
+
+	check(valuesInput(30) == "30 values" && valuesInput(1) == "1 value", "status: values input");
+	check(gridInput(41, 37) == "Grid 41\u00D737", "status: grid input");
+	check(graphInput(12, 1) == "12 nodes, 1 edge", "status: graph input");
+	check(operationsInput(14) == "14 operations", "status: operations input");
+	check(lookText("dark", "colour-blind") == "Dark \u00B7 colour-blind", "status: look text");
+	check(sizeText(1.25f, 100) == "UI 125% \u00B7 text 100%", "status: size text");
+
+	// Nine items of 100 and eight gaps of 10 = 980: 975 drops one (size), 860 two (size, look)
+	std::array<float, ITEMS> widths{};
+	widths.fill(100.f);
+	auto all = fit(widths, 10'000.f, 10.f);
+	check(std::ranges::all_of(all, [](bool b) { return b; }), "status: a wide bar shows everything");
+	auto one = fit(widths, 975.f, 10.f);
+	check(!one[static_cast<std::size_t>(Item::Size)] && one[static_cast<std::size_t>(Item::Look)],
+	      "status: the sizes go first");
+	auto two = fit(widths, 860.f, 10.f);
+	check(!two[static_cast<std::size_t>(Item::Size)] && !two[static_cast<std::size_t>(Item::Look)] &&
+	          two[static_cast<std::size_t>(Item::Tab)],
+	      "status: then the look");
+	auto none = fit(widths, 50.f, 10.f);
+	check(std::ranges::count(none, true) == 1 && none[static_cast<std::size_t>(Item::State)],
+	      "status: the state pill always stays");
+	std::array<float, ITEMS> sparse{};
+	sparse[static_cast<std::size_t>(Item::State)] = 100.f;
+	sparse[static_cast<std::size_t>(Item::Step)] = 100.f;
+	auto shownSparse = fit(sparse, 210.f, 10.f);
+	check(shownSparse[static_cast<std::size_t>(Item::Step)] &&
+	          !shownSparse[static_cast<std::size_t>(Item::Notice)],
+	      "status: empty items take no room");
+	const Item order[] = {Item::Size,  Item::Look,   Item::Tab,       Item::Input,
+	                      Item::Speed, Item::Notice, Item::Algorithm, Item::Step};
+	check(std::ranges::equal(HIDE_ORDER, order), "status: the hide order is the web app's");
+
+	check(noticeAlpha(0.0) == 1.f && noticeAlpha(4.9) == 1.f && std::abs(noticeAlpha(5.5) - 0.5f) < 1e-5f &&
+	          noticeAlpha(NOTICE_SECONDS) == 0.f && noticeAlpha(60.0) == 0.f,
+	      "status: notices fade out after six seconds");
+	check(noticeIsError("Could not write C:\\x.gif") && !noticeIsError("Saved the scenario"),
+	      "status: errors are told apart");
+	check(noticePath("Saved the scenario to C:\\Users\\me\\algoviz-grid.json") ==
+	          "C:\\Users\\me\\algoviz-grid.json",
+	      "status: the path of a saved file");
+	check(noticePath(
+	          "Saved 3 frames (1 KB) to /home/me/a.gif (the drawing area changed size, so it stopped)") ==
+	          "/home/me/a.gif",
+	      "status: the path without the remark");
+	check(noticePath("Copied the code (40 characters)").empty() &&
+	          noticePath("Saved the step log (12 steps).").empty(),
+	      "status: no path");
+
+	// What the tabs report
+	SortMode sort;
+	sort.seek(40);
+	Info s = sort.status();
+	check(s.state == State::Paused && s.step == 40 && s.input == "30 values" && !s.algorithm.empty() &&
+	          s.speed > 0.0,
+	      std::format("status: the sorting tab ({} {} {})", stateLabel(s.state), s.step, s.input));
+	sort.seek(1'000'000);
+	check(sort.status().state == State::Finished && sort.status().totalKnown, "status: a finished run");
+	GridMode grid;
+	check(grid.status().input == "Grid 41\u00D737",
+	      std::format("status: the grid tab ({})", grid.status().input));
+	GraphMode graph;
+	check(graph.status().input.find("nodes") != std::string::npos, "status: the graph tab");
+	StructuresMode structures;
+	check(structures.status().input.find("operations") != std::string::npos, "status: the structures tab");
+}
+
+// The side panels' folding sections: ids, settings keys, the open state and its motion
+// (web/src/app/shared/sections.spec.ts checks the same)
+void testSections() {
+	using namespace sections;
+	check(slug("Current step") == "current_step" && slug("Call stack") == "call_stack" &&
+	          slug("Measured: Bubble sort") == "measured_bubble_sort" && slug("  Keys ") == "keys" &&
+	          key("sort", "current_step") == "section.sort.current_step",
+	      "section ids and settings keys");
+
+	Store store;
+	check(store.open("section.sort.keys") && store.open("section.graph.colours"), "sections start open");
+	store.toggle("section.sort.keys");
+	check(!store.open("section.sort.keys") && store.open("section.grid.keys"),
+	      "toggling one section leaves the others (also another tab's) alone");
+	std::vector<std::string> panel{"section.sort.algorithm", "section.sort.input", "section.sort.keys"};
+	check(store.anyOpen(panel), "some are open");
+	store.setAll(panel, false);
+	check(!store.anyOpen(panel), "collapse all");
+	store.setAll(panel, true);
+	check(store.anyOpen(panel) && store.open("section.sort.keys"), "expand all");
+
+	store.set("section.sort.keys", false);
+	store.set("section.grid.maze", true);
+	Settings saved;
+	store.save(saved);
+	check(saved.get("section.sort.keys") == "closed" && saved.get("section.grid.maze") == "open",
+	      "saved as open / closed");
+	Store loaded;
+	loaded.load(Settings::parse(saved.serialize()));
+	check(!loaded.open("section.sort.keys") && loaded.open("section.grid.maze") &&
+	          loaded.open("section.sort.input"),
+	      "the section settings round trip");
+	Store bad;
+	bad.load(Settings::parse("section.sort.keys = maybe\nsection.sort.view = off\n"));
+	check(bad.open("section.sort.keys") && !bad.open("section.sort.view"),
+	      "bad values: open; off reads as closed");
+
+	Store options;
+	check(setOption(options, "section.sort.keys", "closed") && !options.open("section.sort.keys") &&
+	          setOption(options, "section.sort.keys", "open") && options.open("section.sort.keys"),
+	      "--option section.sort.keys=closed");
+	check(!setOption(options, "section.sort.keys", "shut") && !setOption(options, "section.sort", "closed") &&
+	          !setOption(options, "section..keys", "closed") && isOption("section.grid.maze") &&
+	          !isOption("layout.left_open"),
+	      "bad section options are refused");
+
+	Fold fold(false);
+	check(fold.progress() == 0.f && fold.step(false, 1.f / 60.f, false) == 0.f,
+	      "a closed section stays closed");
+	bool rising = true;
+	float last = 0.f;
+	int frames = 0;
+	while (frames < 100) {
+		float p = fold.step(true, 1.f / 60.f, false);
+		frames++;
+		rising = rising && p > last && p <= 1.f;
+		last = p;
+		if (!fold.moving()) {
+			break;
+		}
+	}
+	check(rising && fold.progress() == 1.f && frames == 11, "opening eases to 1 in 180 ms, never past it");
+	Fold half(true);
+	half.step(false, panel_layout::DURATION / 2.f, false);
+	check(std::abs(half.progress() - 0.125f) < 1e-4f, "halfway through closing, ease-out has gone 87.5%");
+	bool above = true;
+	for (int i = 0; i < 30; i++) {
+		above = above && half.step(true, 1.f / 144.f, false) <= 1.f;
+	}
+	check(above && half.progress() == 1.f, "turned around, it opens again without overshooting");
+	Fold reduced(true);
+	check(reduced.step(false, 0.f, true) == 0.f && !reduced.moving() && reduced.step(true, 0.f, true) == 1.f,
+	      "reduced motion: at once");
+}
+
 int main() {
 	testSortCaptions();
 	testGridCaptions();
@@ -764,5 +995,7 @@ int main() {
 	testTheme();
 	testPanelLayout();
 	testTokens();
+	testStatusBar();
+	testSections();
 	return test::report("gui_logic_test");
 }

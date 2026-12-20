@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, effect, input, signal } from '@angular/core';
 import {
   Scenario,
   ScenarioTab,
@@ -9,6 +9,7 @@ import {
 } from '../core/scenario';
 import { download, exportStamp } from './export-panel';
 import { urlOptions } from './settings';
+import { notify } from './status-bar';
 
 /** Loads a scenario into a tab; returns an error ('' when loaded) and adds notes */
 export type ScenarioLoader = (scenario: Scenario, notes: string[]) => string;
@@ -120,6 +121,11 @@ export class ScenarioPanel {
   readonly notice = input('');
 
   protected readonly message = signal('');
+  // The status bar shows what saving, copying and loading said (and the address's scenario notes)
+  private readonly toStatusBar = [
+    effect(() => notify(this.message())),
+    effect(() => notify(this.notice())),
+  ];
 
   protected save(): void {
     const scenario = this.scenario()();

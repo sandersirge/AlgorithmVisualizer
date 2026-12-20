@@ -41,6 +41,7 @@ import { ExportPanel } from '../shared/export-panel';
 import { PlaybackBar } from '../shared/playback-bar';
 import { Caption, RunController, follow } from '../shared/run-controller';
 import { CallStack, CaptionView, Pseudocode, Quiz, Section, Stats } from '../shared/run-panels';
+import { SECTION_TAB } from '../shared/sections';
 import { Settings, shareLink, startSettings, urlOptions } from '../shared/settings';
 import { DrawFn, StageCanvas } from '../shared/stage-canvas';
 import { ScenarioLoader, ScenarioPanel, scenarioFromAddress } from '../shared/scenario-panel';
@@ -58,6 +59,7 @@ import {
   zoomAt,
 } from './graph-renderer';
 import { Swatch } from '../shared/swatch';
+import { graphInput, provideStatus, runStatus } from '../shared/status-bar';
 
 /** One entry of the algorithm list: a path search or a graph algorithm */
 interface Entry {
@@ -88,6 +90,8 @@ const ERRORS_SHOWN = 6;
 
 @Component({
   selector: 'app-graph-page',
+  // The tab of its sections' settings keys (section.graph.<id>)
+  providers: [{ provide: SECTION_TAB, useValue: 'graph' }],
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     Swatch,
@@ -514,7 +518,18 @@ export class GraphPage implements OnInit, OnDestroy {
     return '';
   };
 
+  /** A node is dragged or an edge drawn (the status bar shows Editing) */
+  private readonly editing = signal(false);
+  /** The status bar: the run, Editing while the graph is edited */
+  private readonly stopStatus = provideStatus(() => {
+    this.graphVersion();
+    const input = graphInput(this.graph.nodeCount(), this.graph.edgeCount());
+    const status = runStatus(this.ctrl, 'Graph', this.entry().name, input);
+    return this.editing() ? { ...status, state: 'editing' } : status;
+  });
+
   ngOnDestroy(): void {
+    this.stopStatus();
     this.ctrl.stop();
   }
 
@@ -699,6 +714,7 @@ export class GraphPage implements OnInit, OnDestroy {
     const node = nodeAt(this.graph, w, h, x, y, this.view);
     if (e.button === 2) {
       if (node >= 0) this.edgeFrom = node;
+      this.editing.set(node >= 0);
       return;
     }
     if (e.button !== 0) return;
@@ -735,6 +751,7 @@ export class GraphPage implements OnInit, OnDestroy {
     if (this.dragNode >= 0) {
       if (!this.dragged) this.remember();
       this.dragged = true;
+      this.editing.set(true);
       const [gx, gy] = toGraph(this.view, w, h, x, y);
       this.graph.moveNode(this.dragNode, gx, gy);
     }
@@ -768,6 +785,7 @@ export class GraphPage implements OnInit, OnDestroy {
       }
       this.edgeFrom = -1;
     }
+    this.editing.set(false);
   }
 
   /** The wheel zooms around the mouse */

@@ -40,6 +40,17 @@ public:
 	// the mouse would (for screenshots of a repair); heuristic=ID (heuristicId), weight=W (weighted A*,
 	// 1..5); other options as PlayerMode
 	bool setOption(std::string_view name, std::string_view value) override;
+	// The race when shown; Editing while a stroke paints or the run waits for an edit
+	status_bar::Info status() const override {
+		if (view_ == View::Race) {
+			return race_.status();
+		}
+		status_bar::Info info = PlayerMode::status();
+		if (drag_ != Drag::None || runOutdated_) {
+			info.state = status_bar::State::Editing;
+		}
+		return info;
+	}
 	void saveSettings(Settings& settings) const override;
 	void loadSettings(const Settings& settings) override;
 	// The edited grid, search, heuristic and w (the step: of the search shown, not of a maze build or race)
@@ -96,6 +107,7 @@ private:
 	std::string_view algorithmName() const override {
 		return building_ ? mazeName(buildMaze().kind) : algorithm().name;
 	}
+	std::string inputSummary() const override { return status_bar::gridInput(grid_.width(), grid_.height()); }
 	const std::vector<std::string_view>& pseudocode() const override {
 		return building_ ? buildMaze().pseudocode : algorithm().pseudocode;
 	}

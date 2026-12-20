@@ -160,81 +160,89 @@ void BenchmarkView::update(double seconds) {
 
 void BenchmarkView::controls() {
 	bool changed = false;
-	ui::section("Compare");
-	auto all = sortAlgorithms();
-	// Two columns in the small font, so the longer names fit
-	if (ui::fonts().small) {
-		ImGui::PushFont(ui::fonts().small);
-	}
-	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2{px(3.f), px(2.f)});
-	if (ImGui::BeginTable("algorithms", 2)) {
-		for (std::size_t i = 0; i < all.size(); i++) {
-			ImGui::TableNextColumn();
-			bool on = selected_[i];
-			if (ImGui::Checkbox(std::string(all[i].name).c_str(), &on)) {
-				selected_[i] = on;
-				changed = true;
-			}
-			if (all[i].id == "bogo" || all[i].id == "stooge") {
-				ImGui::SetItemTooltip("%s is very slow: its curve stops early (over %s steps)",
-				                      std::string(all[i].name).c_str(),
-				                      shortCount(SortBenchmark::DEFAULT_LIMIT).c_str());
-			} else {
-				ImGui::SetItemTooltip("%s (%s)", std::string(all[i].name).c_str(),
-				                      std::string(all[i].family).c_str());
-			}
+	if (ui::beginSection("Compare")) {
+		auto all = sortAlgorithms();
+		// Two columns in the small font, so the longer names fit
+		if (ui::fonts().small) {
+			ImGui::PushFont(ui::fonts().small);
 		}
-		ImGui::EndTable();
-	}
-	ImGui::PopStyleVar();
-	if (ui::fonts().small) {
-		ImGui::PopFont();
-	}
-	float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2.f;
-	if (ImGui::Button("All", ImVec2{half, 0.f})) {
-		selected_.assign(selected_.size(), true);
-		changed = true;
-	}
-	ImGui::SameLine();
-	if (ImGui::Button("None", ImVec2{-1.f, 0.f})) {
-		selected_.assign(selected_.size(), false);
-		changed = true;
+		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2{px(3.f), px(2.f)});
+		if (ImGui::BeginTable("algorithms", 2)) {
+			for (std::size_t i = 0; i < all.size(); i++) {
+				ImGui::TableNextColumn();
+				bool on = selected_[i];
+				if (ImGui::Checkbox(std::string(all[i].name).c_str(), &on)) {
+					selected_[i] = on;
+					changed = true;
+				}
+				if (all[i].id == "bogo" || all[i].id == "stooge") {
+					ImGui::SetItemTooltip("%s is very slow: its curve stops early (over %s steps)",
+					                      std::string(all[i].name).c_str(),
+					                      shortCount(SortBenchmark::DEFAULT_LIMIT).c_str());
+				} else {
+					ImGui::SetItemTooltip("%s (%s)", std::string(all[i].name).c_str(),
+					                      std::string(all[i].family).c_str());
+				}
+			}
+			ImGui::EndTable();
+		}
+		ImGui::PopStyleVar();
+		if (ui::fonts().small) {
+			ImGui::PopFont();
+		}
+		float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2.f;
+		if (ImGui::Button("All", ImVec2{half, 0.f})) {
+			selected_.assign(selected_.size(), true);
+			changed = true;
+		}
+		ImGui::SameLine();
+		if (ImGui::Button("None", ImVec2{-1.f, 0.f})) {
+			selected_.assign(selected_.size(), false);
+			changed = true;
+		}
+		ui::endSection();
 	}
 
-	ui::section("Count");
-	for (BenchmarkMetric metric : ALL_METRICS) {
-		if (ImGui::RadioButton(std::string(metricName(metric)).c_str(), metric_ == metric)) {
-			metric_ = metric; // the runs already counted everything: nothing to measure again
+	if (ui::beginSection("Count")) {
+		for (BenchmarkMetric metric : ALL_METRICS) {
+			if (ImGui::RadioButton(std::string(metricName(metric)).c_str(), metric_ == metric)) {
+				metric_ = metric; // the runs already counted everything: nothing to measure again
+			}
 		}
+		ui::endSection();
 	}
 
-	ui::section("Input");
-	ImGui::SetNextItemWidth(-px(90.f));
-	if (ImGui::BeginCombo("Order", std::string(distributionName(ALL_DISTRIBUTIONS[orderIndex_])).c_str())) {
-		for (int i = 0; i < static_cast<int>(std::size(ALL_DISTRIBUTIONS)); i++) {
-			if (ImGui::Selectable(std::string(distributionName(ALL_DISTRIBUTIONS[i])).c_str(),
-			                      i == orderIndex_)) {
-				orderIndex_ = i;
-				changed = true;
+	if (ui::beginSection("Input")) {
+		ui::field("Order");
+		if (ImGui::BeginCombo("##order",
+		                      std::string(distributionName(ALL_DISTRIBUTIONS[orderIndex_])).c_str())) {
+			for (int i = 0; i < static_cast<int>(std::size(ALL_DISTRIBUTIONS)); i++) {
+				if (ImGui::Selectable(std::string(distributionName(ALL_DISTRIBUTIONS[i])).c_str(),
+				                      i == orderIndex_)) {
+					orderIndex_ = i;
+					changed = true;
+				}
 			}
+			ImGui::EndCombo();
 		}
-		ImGui::EndCombo();
-	}
-	ImGui::SetItemTooltip("Sorted and reversed inputs show the best and worst cases");
-	ImGui::SetNextItemWidth(-px(90.f));
-	std::string largest = std::to_string(maxSize());
-	if (ImGui::BeginCombo("Up to n", largest.c_str())) {
-		for (int i = 0; i < static_cast<int>(std::size(MAX_SIZES)); i++) {
-			if (ImGui::Selectable(std::to_string(MAX_SIZES[i]).c_str(), i == maxSizeIndex_)) {
-				maxSizeIndex_ = i;
-				changed = true;
+		ImGui::SetItemTooltip("Sorted and reversed inputs show the best and worst cases");
+		ui::field("Up to n");
+		std::string largest = std::to_string(maxSize());
+		if (ImGui::BeginCombo("##up_to_n", largest.c_str())) {
+			for (int i = 0; i < static_cast<int>(std::size(MAX_SIZES)); i++) {
+				if (ImGui::Selectable(std::to_string(MAX_SIZES[i]).c_str(), i == maxSizeIndex_)) {
+					maxSizeIndex_ = i;
+					changed = true;
+				}
 			}
+			ImGui::EndCombo();
 		}
-		ImGui::EndCombo();
+		ui::paragraph(
+		    std::format("Every algorithm sorts the same input for each n. A run that needs more than "
+		                "{} steps ends its curve.",
+		                shortCount(SortBenchmark::DEFAULT_LIMIT)));
+		ui::endSection();
 	}
-	ui::paragraph(std::format("Every algorithm sorts the same input for each n. A run that needs more than "
-	                          "{} steps ends its curve.",
-	                          shortCount(SortBenchmark::DEFAULT_LIMIT)));
 	if (changed) {
 		start();
 	}
@@ -266,11 +274,14 @@ void BenchmarkView::bar() {
 }
 
 void BenchmarkView::info(const SortAlgorithm& highlighted) {
-	ui::section("Reading the chart");
-	ui::paragraph("Both axes are logarithmic, so a power law is a straight line whose slope is the exponent: "
-	              "n\u00B2 climbs twice as steeply as n. The dashed lines are n, n log n and n\u00B2. "
-	              "Curves parallel to a dashed line grow like it; the vertical gap is a constant factor.");
-	ui::paragraph("The highlighted curve is the algorithm selected above.");
+	if (ui::beginSection("Reading the chart")) {
+		ui::paragraph(
+		    "Both axes are logarithmic, so a power law is a straight line whose slope is the exponent: "
+		    "n\u00B2 climbs twice as steeply as n. The dashed lines are n, n log n and n\u00B2. "
+		    "Curves parallel to a dashed line grow like it; the vertical gap is a constant factor.");
+		ui::paragraph("The highlighted curve is the algorithm selected above.");
+		ui::endSection();
+	}
 
 	const SortBenchmark::Series* series = nullptr;
 	for (const auto& s : benchmark_.series()) {
@@ -278,13 +289,17 @@ void BenchmarkView::info(const SortAlgorithm& highlighted) {
 			series = &s;
 		}
 	}
-	ui::section(std::format("Measured: {}", highlighted.name).c_str());
+	if (!ui::beginSection(std::format("Measured: {}", highlighted.name).c_str(), "measured")) {
+		return;
+	}
 	if (!series) {
 		ui::note("Tick this algorithm under Compare to measure it.", ui::ACCENT);
+		ui::endSection();
 		return;
 	}
 	if (series->points.empty()) {
 		ui::hint("Nothing measured yet.");
+		ui::endSection();
 		return;
 	}
 	std::string metric(metricName(metric_));
@@ -316,6 +331,7 @@ void BenchmarkView::info(const SortAlgorithm& highlighted) {
 		ui::note(std::format("Stopped at n = {}: that run needed more than {} steps.", series->stoppedAt,
 		                     shortCount(SortBenchmark::DEFAULT_LIMIT)));
 	}
+	ui::endSection();
 }
 
 void BenchmarkView::draw(sf::FloatRect area, const SortAlgorithm& highlighted) {

@@ -223,119 +223,133 @@ bool StructuresMode::keyPressed(const sf::Event::KeyPressed& key) {
 // Panels -----------------------------------------------------------------------------------------
 
 void StructuresMode::controls() {
-	ui::section("Structure");
-	ImGui::SetNextItemWidth(-1.f);
-	if (ImGui::BeginCombo("##structure", std::string(structure_->name).c_str(),
-	                      ImGuiComboFlags_HeightLarge)) {
-		std::span<const DataStructure> all = dataStructures();
-		for (std::size_t i = 0; i < all.size(); i++) {
-			if (i == 0 || all[i].family != all[i - 1].family) {
-				ImGui::SeparatorText(std::string(all[i].family).c_str());
+	if (ui::beginSection("Structure")) {
+		ImGui::SetNextItemWidth(-1.f);
+		if (ImGui::BeginCombo("##structure", std::string(structure_->name).c_str(),
+		                      ImGuiComboFlags_HeightLarge)) {
+			std::span<const DataStructure> all = dataStructures();
+			for (std::size_t i = 0; i < all.size(); i++) {
+				if (i == 0 || all[i].family != all[i - 1].family) {
+					ImGui::SeparatorText(std::string(all[i].family).c_str());
+				}
+				if (ImGui::Selectable(std::string(all[i].name).c_str(), &all[i] == structure_)) {
+					selectAlgorithm(all[i].id);
+				}
 			}
-			if (ImGui::Selectable(std::string(all[i].name).c_str(), &all[i] == structure_)) {
-				selectAlgorithm(all[i].id);
-			}
+			ImGui::EndCombo();
 		}
-		ImGui::EndCombo();
+		ui::endSection();
 	}
 
-	ui::section("Operations");
-	if (typed_) {
-		ImGui::TextColored(ui::ACCENT, "Running your %zu operations",
-		                   static_cast<std::size_t>(std::ranges::count_if(
-		                       ops_, [](const Operation& op) { return op.kind != StructOpKind::Create; })));
-		if (ImGui::Button("Back to random operations", ImVec2{-1.f, 0.f})) {
-			typed_ = false;
-			typedMessage_.clear();
-			regenerate();
+	if (ui::beginSection("Operations")) {
+		if (typed_) {
+			ImGui::TextColored(ui::ACCENT, "Running your %zu operations",
+			                   static_cast<std::size_t>(std::ranges::count_if(ops_, [](const Operation& op) {
+				                   return op.kind != StructOpKind::Create;
+			                   })));
+			if (ImGui::Button("Back to random operations", ImVec2{-1.f, 0.f})) {
+				typed_ = false;
+				typedMessage_.clear();
+				regenerate();
+			}
+		} else {
+			ui::field(kind() == StructureKind::UnionFind ? "Elements" : "Keys");
+			if (ImGui::SliderInt("##size", &size_, MIN_SIZE, MAX_SIZE, "%d", ImGuiSliderFlags_AlwaysClamp)) {
+				regenerate();
+			}
+			ui::field("Seed");
+			if (ImGui::InputInt("##seed", &seed_)) {
+				seed_ = std::clamp(seed_, 1, 999'999);
+				regenerate();
+			}
+			if (ImGui::Button("New random operations (R)", ImVec2{-1.f, 0.f})) {
+				seed_ = nextSeed(seed_);
+				regenerate();
+			}
 		}
-	} else {
-		ImGui::SetNextItemWidth(-px(90.f));
-		if (ImGui::SliderInt(kind() == StructureKind::UnionFind ? "Elements" : "Keys", &size_, MIN_SIZE,
-		                     MAX_SIZE, "%d", ImGuiSliderFlags_AlwaysClamp)) {
-			regenerate();
+		ui::hint("Or type your own (%s):", std::string(structure_->operations).c_str());
+		ImGui::SetNextItemWidth(-px(52.f));
+		bool entered = ImGui::InputTextWithHint("##typed", hint(kind()), typedText_.data(), typedText_.size(),
+		                                        ImGuiInputTextFlags_EnterReturnsTrue);
+		ImGui::SameLine();
+		if (ImGui::Button("Run", ImVec2{-1.f, 0.f}) || entered) {
+			applyTyped(typedText_.data());
 		}
-		ImGui::SetNextItemWidth(-px(90.f));
-		if (ImGui::InputInt("Seed", &seed_)) {
-			seed_ = std::clamp(seed_, 1, 999'999);
-			regenerate();
+		if (!typedMessage_.empty()) {
+			ImGui::PushTextWrapPos(0.f);
+			ImGui::TextColored(ui::WARNING, "%s", typedMessage_.c_str());
+			ImGui::PopTextWrapPos();
 		}
-		if (ImGui::Button("New random operations (R)", ImVec2{-1.f, 0.f})) {
-			seed_ = nextSeed(seed_);
-			regenerate();
-		}
-	}
-	ui::hint("Or type your own (%s):", std::string(structure_->operations).c_str());
-	ImGui::SetNextItemWidth(-px(52.f));
-	bool entered = ImGui::InputTextWithHint("##typed", hint(kind()), typedText_.data(), typedText_.size(),
-	                                        ImGuiInputTextFlags_EnterReturnsTrue);
-	ImGui::SameLine();
-	if (ImGui::Button("Run", ImVec2{-1.f, 0.f}) || entered) {
-		applyTyped(typedText_.data());
-	}
-	if (!typedMessage_.empty()) {
-		ImGui::PushTextWrapPos(0.f);
-		ImGui::TextColored(ui::WARNING, "%s", typedMessage_.c_str());
-		ImGui::PopTextWrapPos();
+		ui::endSection();
 	}
 
 	// The list: click an operation to jump to its start
-	ui::section("Operation list");
-	int current = currentOperation();
-	float rows = std::min(static_cast<float>(ops_.size()), 9.f);
-	if (ImGui::BeginChild("##ops", ImVec2{0.f, rows * ImGui::GetTextLineHeightWithSpacing() + px(8.f)},
-	                      ImGuiChildFlags_Borders)) {
-		for (int i = 0; i < static_cast<int>(ops_.size()); i++) {
-			std::string label =
-			    std::format("{:>3}  {}##op{}", i + 1, operationText(ops_[static_cast<size_t>(i)], kind()), i);
-			bool done = i < current;
-			if (done) {
-				ImGui::PushStyleColor(ImGuiCol_Text, ui::MUTED);
-			}
-			if (ImGui::Selectable(label.c_str(), i == current)) {
-				seekOperation(i);
-			}
-			if (done) {
-				ImGui::PopStyleColor();
-			}
-			if (i == current && player_.playing()) {
-				ImGui::SetScrollHereY(0.5f);
+	if (ui::beginSection("Operation list")) {
+		int current = currentOperation();
+		float rows = std::min(static_cast<float>(ops_.size()), 9.f);
+		if (ImGui::BeginChild("##ops", ImVec2{0.f, rows * ImGui::GetTextLineHeightWithSpacing() + px(8.f)},
+		                      ImGuiChildFlags_Borders)) {
+			for (int i = 0; i < static_cast<int>(ops_.size()); i++) {
+				std::string label = std::format("{:>3}  {}##op{}", i + 1,
+				                                operationText(ops_[static_cast<size_t>(i)], kind()), i);
+				bool done = i < current;
+				if (done) {
+					ImGui::PushStyleColor(ImGuiCol_Text, ui::MUTED);
+				}
+				if (ImGui::Selectable(label.c_str(), i == current)) {
+					seekOperation(i);
+				}
+				if (done) {
+					ImGui::PopStyleColor();
+				}
+				if (i == current && player_.playing()) {
+					ImGui::SetScrollHereY(0.5f);
+				}
 			}
 		}
-	}
-	ImGui::EndChild();
-
-	ui::section("View");
-	motionCheckbox();
-
-	ui::section("Colours");
-	if (kind() == StructureKind::RedBlack) {
-		ui::legend(theme::colors().redNode, "red node");
-		ui::legend(theme::colors().blackNode, "black node");
-	}
-	ui::legend(theme::COMPARE, "compared / walked past");
-	ui::legend(theme::SORTED, "found");
-	ui::legend(theme::FRONTIER, "being worked on");
-	if (kind() == StructureKind::Avl || kind() == StructureKind::RedBlack) {
-		ui::legend(theme::PIVOT, "rotation pivot");
-	}
-	ui::legend(theme::WRITE, "just written");
-	if (kind() == StructureKind::HashProbing) {
-		ui::legend(theme::BAR_DIMMED, "× tombstone (deleted)");
+		ImGui::EndChild();
+		ui::endSection();
 	}
 
-	ui::section("Keys");
-	ui::keys("Space", "play / pause");
-	ui::keys("← →", "step back / forward");
-	ui::keys("Shift+← →", "a whole operation");
-	ui::keys("R", "new random operations");
+	if (ui::beginSection("View")) {
+		motionCheckbox();
+		ui::endSection();
+	}
+
+	if (ui::beginSection("Colours")) {
+		if (kind() == StructureKind::RedBlack) {
+			ui::legend(theme::colors().redNode, "red node");
+			ui::legend(theme::colors().blackNode, "black node");
+		}
+		ui::legend(theme::COMPARE, "compared / walked past");
+		ui::legend(theme::SORTED, "found");
+		ui::legend(theme::FRONTIER, "being worked on");
+		if (kind() == StructureKind::Avl || kind() == StructureKind::RedBlack) {
+			ui::legend(theme::PIVOT, "rotation pivot");
+		}
+		ui::legend(theme::WRITE, "just written");
+		if (kind() == StructureKind::HashProbing) {
+			ui::legend(theme::BAR_DIMMED, "× tombstone (deleted)");
+		}
+		ui::endSection();
+	}
+
+	if (ui::beginSection("Keys")) {
+		ui::keys("Space", "play / pause");
+		ui::keys("← →", "step back / forward");
+		ui::keys("Shift+← →", "a whole operation");
+		ui::keys("R", "new random operations");
+		ui::endSection();
+	}
 }
 
 void StructuresMode::info() {
 	ui::title(structure_->name, structure_->family);
 	ui::paragraph(structure_->description);
-	ui::section("Complexity");
-	ui::chips({{"Time", std::string(structure_->time)}, {"Memory", std::string(structure_->space)}});
+	if (ui::beginSection("Complexity")) {
+		ui::chips({{"Time", std::string(structure_->time)}, {"Memory", std::string(structure_->space)}});
+		ui::endSection();
+	}
 
 	const StructureState& s = player_.state();
 	int started = std::max(0, currentOperation() + 1);

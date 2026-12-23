@@ -3,8 +3,8 @@
 #include "core/settings.hpp"
 
 #include <algorithm>
-#include <charconv>
 #include <cmath>
+#include <cstdlib>
 #include <optional>
 #include <string>
 
@@ -135,9 +135,11 @@ bool isOption(std::string_view name) {
 
 bool setOption(State& state, std::string_view name, std::string_view value) {
 	if (name == LEFT_WIDTH || name == RIGHT_WIDTH) {
-		float width = 0.f;
-		auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), width);
-		if (error != std::errc{} || end != value.data() + value.size() || !std::isfinite(width)) {
+		// strtof, not from_chars: floating-point from_chars needs macOS 26 (the package targets older)
+		std::string text(value);
+		char* end = nullptr;
+		float width = std::strtof(text.c_str(), &end);
+		if (text.empty() || end != text.c_str() + text.size() || !std::isfinite(width)) {
 			return false;
 		}
 		Side side = name == LEFT_WIDTH ? Side::Left : Side::Right;

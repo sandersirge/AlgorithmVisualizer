@@ -218,6 +218,13 @@ const ACTIONS: readonly {
   { id: 'link', name: 'Copy link to this view', aliases: 'share url address', key: '', app: 'web' },
   { id: 'help', name: 'Keyboard shortcuts', aliases: 'keys help hotkeys', key: '?', app: 'both' },
   {
+    id: 'tour',
+    name: 'Show the tour',
+    aliases: 'introduction guide tutorial walkthrough',
+    key: '',
+    app: 'both',
+  },
+  {
     id: 'about',
     name: 'About and view settings',
     aliases: 'version help preferences options text size',

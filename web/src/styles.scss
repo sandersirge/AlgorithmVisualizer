@@ -866,3 +866,56 @@ summary {
 .gap-above {
   margin-top: var(--space-2);
 }
+
+// The tour (shared/tour-card.ts) shows a shut panel or card open for a step. Only on the screen: the
+// saved layout stays as it is, and everything is back when the class goes.
+.page.tour-left,
+.page.tour-right {
+  --left-col: var(--tour-left) !important;
+  --right-col: var(--tour-right) !important;
+}
+
+.page.tour-left {
+  --left-open: var(--tour-left) !important;
+
+  > .page-grid > .controls {
+    visibility: visible;
+  }
+
+  .bar.left .label {
+    opacity: 1 !important;
+  }
+
+  .strip.left {
+    visibility: hidden !important;
+    transition: none !important;
+  }
+}
+
+.page.tour-right {
+  --right-open: var(--tour-right) !important;
+
+  > .page-grid > .info {
+    visibility: visible;
+  }
+
+  .bar.right .label {
+    opacity: 1 !important;
+  }
+
+  .strip.right {
+    visibility: hidden !important;
+    transition: none !important;
+  }
+}
+
+app-section.tour-open {
+  .body {
+    grid-template-rows: 1fr !important;
+  }
+
+  .inner {
+    opacity: 1 !important;
+    visibility: visible !important;
+  }
+}

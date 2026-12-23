@@ -421,6 +421,13 @@ bool exitButton(const char* label, float width) {
 // The tabs' names in the section settings (section.<tab>.<id>), in the order of modes_
 constexpr const char* SECTION_TABS[] = {"sort", "grid", "graph", "structures"};
 
+// Where the last item was drawn
+tour::Rect itemRect() {
+	const ImVec2 min = ImGui::GetItemRectMin();
+	const ImVec2 size = ImGui::GetItemRectSize();
+	return {min.x, min.y, size.x, size.y};
+}
+
 // How far a panel is open (0 at the strip, 1 at its open width), which turns its hide / show chevrons
 float openProgress(const panel_layout::Tween& shown, float openWidth) {
 	float range = openWidth - panel_layout::COLLAPSED;
@@ -468,6 +475,7 @@ void App::leftPanel(float height) {
 		if (searchButton()) {
 			openSearch("");
 		}
+		tourSearch_ = itemRect();
 		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2{scale::px(4.f), scale::px(8.f)});
 		ImGui::Dummy(ImVec2{0.f, scale::px(10.f)});
 		if (fonts.small) {
@@ -527,6 +535,7 @@ void App::leftPanel(float height) {
 		if (searchButton()) {
 			openSearch("");
 		}
+		tourSearch_ = itemRect();
 		ImGui::SameLine();
 		ui::foldAllButton(panel_layout::Side::Left);
 		ImGui::SameLine();
@@ -540,9 +549,12 @@ void App::leftPanel(float height) {
 	for (const auto& m : modes_) {
 		names.push_back(m->name());
 	}
+	const ImVec2 tabs = ImGui::GetCursorScreenPos();
+	tourTabs_ = {tabs.x, tabs.y, ImGui::GetContentRegionAvail().x, 0.f};
 	if (int clicked = ui::tabs("modes", names, active_); clicked >= 0) {
 		active_ = clicked;
 	}
+	tourTabs_.height = ImGui::GetCursorScreenPos().y - ImGui::GetStyle().ItemSpacing.y - tabs.y;
 	forcedTab_ = -1;
 
 	// The controls of the tab scroll, as cards (ui::beginSection); About and Exit stay at the bottom in a
@@ -550,11 +562,13 @@ void App::leftPanel(float height) {
 	namespace tokens = theme::tokens;
 	float footer = ImGui::GetFrameHeight() + scale::px(tokens::SPACE_2 + tokens::SPACE_3);
 	ImGui::BeginChild("controls", ImVec2{0.f, -footer});
+	tourScroll(panel_layout::Side::Left);
 	ui::setSectionScope(SECTION_TABS[static_cast<size_t>(active_) % std::size(SECTION_TABS)],
 	                    panel_layout::Side::Left);
 	mode().controls();
 	ImGui::Dummy(ImVec2{0.f, scale::px(tokens::SPACE_1)});
 	ImGui::EndChild();
+	tourControls_ = itemRect();
 	float rule = ImGui::GetItemRectMax().y + scale::px(tokens::SPACE_2);
 	ImVec2 panelPos = ImGui::GetWindowPos();
 	ImGui::GetWindowDrawList()->AddLine({panelPos.x, rule}, {panelPos.x + ImGui::GetWindowWidth(), rule},
@@ -614,6 +628,7 @@ void App::rightPanel(float x, float height) {
 	}
 	ImGui::Dummy(ImVec2{0.f, scale::px(2.f)});
 	ImGui::BeginChild("info", ImVec2{0.f, 0.f});
+	tourScroll(panel_layout::Side::Right);
 	ui::setSectionScope(SECTION_TABS[static_cast<size_t>(active_) % std::size(SECTION_TABS)],
 	                    panel_layout::Side::Right);
 	mode().info();
@@ -646,6 +661,7 @@ void App::layoutPanels() {
 	aboutDialog();
 	shortcutList();
 	searchPalette();
+	tourCard(); // over everything else
 }
 
 namespace {
@@ -688,6 +704,9 @@ void App::applySettings(const Settings& settings) {
 	ui::sectionStore().load(settings);
 	recent_ = search::loadRecent(settings);
 	statusBarOn_ = settings.getBool("app.status_bar", true);
+	if (settings.get(tour::DONE_KEY)) {
+		tourDone_ = settings.getBool(tour::DONE_KEY, true);
+	}
 	panelsSettled_ = false; // the first frame shows the saved widths without motion
 	for (auto& m : modes_) {
 		m->loadSettings(settings);
@@ -699,6 +718,7 @@ void App::applySettings(const Settings& settings) {
 
 void App::quit() {
 	stopRecording();
+	endTour(false); // the panels it opened are not the user's layout
 	if (!settingsFile_.empty() && window_.isOpen()) {
 		// Start from the file so keys of other versions survive
 		Settings settings = Settings::load(settingsFile_);
@@ -709,6 +729,9 @@ void App::quit() {
 		ui::sectionStore().save(settings);
 		search::saveRecent(recent_, settings);
 		settings.setBool("app.status_bar", statusBarOn_);
+		if (tourDone_) {
+			settings.setBool(tour::DONE_KEY, *tourDone_);
+		}
 		settings.setDouble("app.ui_scale", scaleSetting_);
 		theme::saveSettings(settings);
 		for (const auto& m : modes_) {
@@ -784,6 +807,11 @@ void App::aboutDialog() {
 	ImGui::SetItemTooltip("Larger, smaller, automatic: Ctrl+  Ctrl-  Ctrl+0");
 	ImGui::SameLine();
 	ui::hint("Ctrl+  Ctrl-  Ctrl+0");
+	if (ui::button(std::string(tour::SHOW).c_str(), {0.f, 0.f}, ui::ButtonKind::Secondary,
+	               "What is where, in five short steps")) {
+		ImGui::CloseCurrentPopup();
+		startTour(0);
+	}
 
 	ui::section("Built with");
 	std::string sfml =
@@ -859,6 +887,12 @@ int App::run(const std::optional<Screenshot>& screenshot, const std::filesystem:
 			return 2;
 		}
 		std::optional<std::string> searchQuery;
+		int tourStep = -1;
+		auto setTour = [&](std::string_view value) {
+			std::optional<int> step = tour::parseOption(value, static_cast<int>(tourSteps().size()));
+			tourStep = step.value_or(-1);
+			return step.has_value();
+		};
 		for (const auto& [name, value] : screenshot->options) {
 			// The look (theme, palette, patterns, text size) and the panels (layout.*) are the app's;
 			// other options the tab's
@@ -871,6 +905,7 @@ int App::run(const std::optional<Screenshot>& screenshot, const std::filesystem:
 			               ? (value == "on" || value == "off") && ((openShortcuts_ = value == "on"), true)
 			           : name == "focus"
 			               ? (value == "on" || value == "off") && ((focus_ = value == "on"), true)
+			           : name == "tour"   ? setTour(value)
 			           : name == "search" ? (searchQuery = value, true)
 			                              : mode().setOption(name, value);
 			if (!set) {
@@ -879,6 +914,9 @@ int App::run(const std::optional<Screenshot>& screenshot, const std::filesystem:
 		}
 		if (searchQuery) {
 			openSearch(*searchQuery);
+		}
+		if (tourStep >= 0) {
+			startTour(tourStep);
 		}
 		if (scenario.empty() || screenshot->step > 0) {
 			mode().seek(screenshot->step);
@@ -919,7 +957,14 @@ int App::run(const std::optional<Screenshot>& screenshot, const std::filesystem:
 		window_.setView(sf::View(sf::FloatRect({0.f, 0.f}, sf::Vector2f(window_.getSize()))));
 	} else if (!settingsFile.empty()) {
 		settingsFile_ = settingsFile;
+		std::error_code error;
+		const bool saved = std::filesystem::exists(settingsFile_, error);
 		applySettings(Settings::load(settingsFile_));
+		// Only on the very first start: who has settings knows the app
+		if (tour::starts({.saved = saved, .done = tourDone_, .content = !scenario.empty()})) {
+			tourDone_ = false; // closed before its end, it is there again next time
+			startTour(0);
+		}
 	}
 	if (!screenshot && !scenario.empty()) {
 		(void)openScenario(scenario, true, scenarioMessage_);
@@ -956,16 +1001,24 @@ int App::run(const std::optional<Screenshot>& screenshot, const std::filesystem:
 			// the focus frame again) the keys ImGui would navigate with stay the tab's shortcuts only.
 			const auto* key = event->getIf<sf::Event::KeyPressed>();
 			// The search palette takes every key while it is open.
+			const bool typing = key || event->is<sf::Event::TextEntered>();
+			const bool toTour = tour_ && typing;
 			bool withheld =
 			    key && !searchOpen_ && !io.NavVisible && !io.WantCaptureKeyboard && navigationKey(key->code);
-			if (!withheld) {
+			if (!withheld && !toTour) {
 				ImGui::SFML::ProcessEvent(window_, *event);
 			}
 			if (event->is<sf::Event::Closed>()) {
 				quit();
 			} else if (const auto* resized = event->getIf<sf::Event::Resized>()) {
 				window_.setView(sf::View(sf::FloatRect({0.f, 0.f}, sf::Vector2f(resized->size))));
-			} else if (searchOpen_ && (key || event->is<sf::Event::TextEntered>())) {
+			} else if (toTour) {
+				// The tour takes every key: no shortcut fires behind it
+				held.reset();
+				if (key) {
+					tourKey(*key);
+				}
+			} else if (searchOpen_ && typing) {
 				held.reset();
 			} else if (key) {
 				release();
@@ -979,7 +1032,7 @@ int App::run(const std::optional<Screenshot>& screenshot, const std::filesystem:
 					held.reset();
 					openShortcuts_ = true;
 				}
-			} else if (!io.WantCaptureMouse || event->is<sf::Event::MouseButtonReleased>() ||
+			} else if ((!io.WantCaptureMouse && !tour_) || event->is<sf::Event::MouseButtonReleased>() ||
 			           event->is<sf::Event::FocusLost>()) {
 				// Releases always reach the mode, also over a panel, so a drag cannot get stuck
 				sf::Vector2f mouse = window_.mapPixelToCoords(mousePixel(*event, window_));

@@ -367,6 +367,8 @@ void App::doAction(std::string_view id) {
 		ui::setAllSections(panel_layout::Side::Right, id == "unfold");
 	} else if (id == "help") {
 		openShortcuts_ = true;
+	} else if (id == "tour") {
+		startTour(0);
 	} else if (id == "about") {
 		openAbout_ = true;
 	}

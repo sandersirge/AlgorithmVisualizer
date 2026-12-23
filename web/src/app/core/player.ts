@@ -41,6 +41,8 @@ export class Player<S> {
   private gate: ((e: Event) => boolean) | null = null;
   private gatedAt = -1;
   private gateOpenAt = -1;
+  /** Counts the runs loaded, so what is kept per run (the step slider's marks) knows when to start over */
+  runs = 0;
   /** Bumped on every change, so views can tell when to redraw */
   version = 0;
 
@@ -61,6 +63,7 @@ export class Player<S> {
     this.breakCursor = -1;
     this.gatedAt = -1;
     this.gateOpenAt = -1;
+    this.runs++;
     this.version++;
   }
 
@@ -102,6 +105,9 @@ export class Player<S> {
   }
   lineAt(index: number): number {
     return this.log.line(index);
+  }
+  beginsAt(index: number): boolean {
+    return this.log.begins(index);
   }
 
   stepForward(): boolean {

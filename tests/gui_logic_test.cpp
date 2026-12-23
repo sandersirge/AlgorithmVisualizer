@@ -9,10 +9,12 @@
 #include "core/settings.hpp"
 #include "core/sorts.hpp"
 #include "core/structures.hpp"
+#include "core/timeline.hpp"
 #include "gui/context_menu.hpp"
 #include "gui/graph_mode.hpp"
 #include "gui/grid_mode.hpp"
 #include "gui/panel_layout.hpp"
+#include "gui/playback.hpp"
 #include "gui/search.hpp"
 #include "gui/sections.hpp"
 #include "gui/sort_mode.hpp"
@@ -21,6 +23,7 @@
 #include "gui/structures_mode.hpp"
 #include "gui/theme.hpp"
 #include "gui/toolbar.hpp"
+#include "gui/tour.hpp"
 #include "gui/ui.hpp"
 
 #include <algorithm>
@@ -829,6 +832,7 @@ void testSearch() {
 	    {"sort", "race", "action/view_race"},
 	    {"sort", "light", "action/theme_light"},
 	    {"sort", "fullscreen", "action/focus_on"},
+	    {"sort", "tour", "action/tour"},
 	    {"sort", "go to", "action/tab_grid action/tab_graph action/tab_structures"},
 	    {"sort", "xyzzy", ""},
 	};
@@ -836,7 +840,7 @@ void testSearch() {
 		std::string got = ids(c.query, c.tab, 1 + static_cast<std::size_t>(std::ranges::count(c.first, ' ')));
 		check(got == c.first, std::format("search \"{}\" in {}: {}", c.query, c.tab, got));
 	}
-	check(listingHash() == 0x3226B01DU, std::format("the tables are the web app's: {:x}", listingHash()));
+	check(listingHash() == 0x81DAF4ACU, std::format("the tables are the web app's: {:x}", listingHash()));
 
 	// Every registered algorithm once per tab, the mazes and the presets
 	const std::vector<Entry> all = entries({});
@@ -912,7 +916,7 @@ void testSearch() {
 		return out;
 	};
 	check(actions({}) == "tab_grid tab_graph tab_structures play restart end random view_race view_benchmark "
-	                     "theme_light palette_safe motion_off focus_on fold unfold help about",
+	                     "theme_light palette_safe motion_off focus_on fold unfold help tour about",
 	      std::format("the actions at the start: {}", actions({})));
 	std::string graph = actions({.tab = "graph",
 	                             .dark = false,
@@ -923,7 +927,7 @@ void testSearch() {
 	                             .canRedo = true,
 	                             .app = toolbar::App::Web});
 	check(graph == "tab_sort tab_grid tab_structures play restart end random undo redo theme_dark "
-	               "palette_standard motion_on focus_off link help about",
+	               "palette_standard motion_on focus_off link help tour about",
 	      std::format("the actions in focus mode: {}", graph));
 	check(actions({.view = "benchmark"}).contains("play view_animation view_race theme") &&
 	          actions({.tab = "grid", .view = "race"}).contains("random view_animation theme"),
@@ -1668,6 +1672,256 @@ void testContextMenus() {
 	}
 }
 
+// The marks on the step slider: the same table as web/src/app/shared/timeline.spec.ts
+void testTimeline() {
+	using namespace timeline;
+	auto range = [](std::uint32_t first, std::uint32_t last, std::uint32_t by) {
+		Steps steps;
+		for (std::uint32_t s = first; s <= last; s += by) {
+			steps.push_back(s);
+		}
+		return steps;
+	};
+	Steps under = range(19, 979, 40);
+	under.push_back(999);
+	struct Case {
+		std::string_view name;
+		Steps starts, breaks;
+		std::size_t total;
+		double width;
+		Marks expected;
+	};
+	const std::vector<Case> cases = {
+	    {"room for all", {0, 3, 6}, {}, 10, 100, {{0, 3, 6}, {}}},
+	    {"breakpoints merge and win over ticks", {0, 3, 6}, {3, 4, 9}, 10, 100, {{0, 6}, {3, 9}}},
+	    {"a squeezed end", {0, 50, 80, 95, 97, 99}, {}, 100, 100, {{0, 50, 80, 95}, {}}},
+	    {"every 20th of a dense run", range(0, 999, 1), {}, 1000, 300, {range(19, 999, 20), {}}},
+	    {"a breakpoint on every step", {}, range(1, 1000, 1), 1000, 300, {{}, range(1, 1000, 40)}},
+	    {"breakpoints hide only the ticks under them",
+	     range(0, 999, 1),
+	     range(1, 1000, 1),
+	     1000,
+	     300,
+	     {under, range(1, 1000, 40)}},
+	    {"the ends", {0}, {100}, 100, 50, {{0}, {100}}},
+	    {"an empty run", {}, {}, 0, 100, {{}, {}}},
+	    {"no width", {0, 5}, {3}, 10, 0, {{}, {}}},
+	};
+	for (const Case& c : cases) {
+		check(layout(c.starts, c.breaks, c.total, c.width) == c.expected, "timeline: " + std::string(c.name));
+	}
+	check(layout({0, 3, 6}, {3, 4, 9}, 10, 200, 12, 24) == Marks{{0, 6}, {3, 9}},
+	      "timeline: at twice the scale");
+	check(layout(range(0, 299'999, 1), {}, 2'000'000, 900).ticks.size() < 150, "timeline: a capped run");
+
+	check(tickStride(0, 100, 6) == 1 && tickStride(16, 100, 6) == 1 && tickStride(17, 100, 6) == 2 &&
+	          tickStride(40, 100, 6) == 5 && tickStride(100, 100, 6) == 10 && tickStride(5, 0, 6) == 5,
+	      "timeline: tick strides 1, 2, 5, 10, ...");
+
+	check(stepAt(-5, 10, 100) == 0 && stepAt(14, 10, 100) == 1 && stepAt(15, 10, 100) == 2 &&
+	          stepAt(400, 10, 100) == 10 && stepAt(5, 0, 100) == 0 && stepAt(5, 10, 0) == 0,
+	      "timeline: the step under a pixel");
+	check(position(5, 10, 100) == 50 && position(0, 0, 100) == 0, "timeline: the pixel of a step");
+
+	const Steps marks{20, 26, 80};
+	check(snap(16, marks, 100, 100) == 20U && snap(14.9, marks, 100, 100) == std::nullopt &&
+	          snap(15, marks, 100, 100) == 20U && snap(24, marks, 100, 100) == 26U &&
+	          snap(23, marks, 100, 100) == 20U && snap(85, marks, 100, 100) == 80U &&
+	          snap(90, marks, 100, 100, 10) == 80U && snap(20, {}, 100, 100) == std::nullopt,
+	      "timeline: clicks snap to the nearest mark within reach");
+
+	const Steps starts{2, 10, 20};
+	check(unitNumber(starts, 0) == 0 && unitNumber(starts, 2) == 1 && unitNumber(starts, 9) == 1 &&
+	          unitNumber(starts, 10) == 2 && unitNumber(starts, 500) == 3,
+	      "timeline: unit numbers");
+	check(hoverText(12, starts, "pass", 4, "    swap a, b", false) ==
+	          HoverText{"Step 12 · pass 2", "Line 5: swap a, b"},
+	      "timeline: hover text");
+	check(hoverText(10, starts, "pass", 4, "swap", true) ==
+	          HoverText{"Step 10 · start of pass 2", "Breakpoint, line 5: swap"},
+	      "timeline: hover text at a start and a breakpoint");
+	check(hoverText(1, starts, "pass", -1, "", false) == HoverText{"Step 1", ""} &&
+	          hoverText(12, starts, "", -1, "", false) == HoverText{"Step 12", ""},
+	      "timeline: hover text without a unit or a line");
+}
+
+// A run for the slider: 100 events, a unit every 10, line 1 at events 29 and 59 (steps 30 and 60)
+struct CountState {
+	int value = 0;
+};
+void apply(CountState& state, const Event&) {
+	state.value++;
+}
+void undo(CountState& state, const Event&) {
+	state.value--;
+}
+Generator<Event> countRun() {
+	for (int i = 0; i < 100; i++) {
+		co_yield Event{.begins = i % 10 == 0, .line = toLine(i == 29 || i == 59 ? 1 : 0)};
+	}
+}
+
+void testStepSlider() {
+	Player<CountState> player;
+	player.load({}, countRun());
+	{
+		// The index follows the recording and starts over with a new run or other breakpoints
+		timeline::Index index;
+		player.prefetch(35);
+		index.update(player.runs(), player.history(), {false, true});
+		check(index.starts() == timeline::Steps{0, 10, 20, 30} && index.breaks() == timeline::Steps{30},
+		      "timeline: only recorded steps are marked");
+		check(player.recorded() == 35, "timeline: marks record nothing");
+		player.prefetch(1000);
+		index.update(player.runs(), player.history(), {false, true});
+		check(index.starts().size() == 10 && index.breaks() == timeline::Steps{30, 60} && index.isBreak(60) &&
+		          !index.isBreak(59),
+		      "timeline: the rest follows");
+		std::size_t revision = index.revision();
+		index.update(player.runs(), player.history(), {false, true});
+		check(index.revision() == revision, "timeline: nothing new, nothing changed");
+		index.update(player.runs(), player.history(), {false, false});
+		check(index.breaks().empty() && index.starts().size() == 10, "timeline: a removed breakpoint");
+		player.load({}, countRun());
+		index.update(player.runs(), player.history(), {false, true});
+		check(index.starts().empty() && index.breaks().empty(), "timeline: a new run");
+	}
+
+	// The slider itself, with a made-up mouse (ImGui needs no window for that)
+	player.prefetch(1000);
+	player.setBreakpoints({false, true});
+	ImGuiContext* previous = ImGui::GetCurrentContext();
+	ImGuiContext* context = ImGui::CreateContext();
+	ImGui::SetCurrentContext(context);
+	ImGuiIO& io = ImGui::GetIO();
+	io.IniFilename = nullptr;
+	io.DisplaySize = {600.f, 200.f};
+	unsigned char* pixels = nullptr;
+	int w = 0;
+	int h = 0;
+	io.Fonts->GetTexDataAsAlpha8(&pixels, &w, &h);
+	playback::Timeline line;
+	const std::vector<std::string_view> code{"count", "stop here"};
+	float left = 0.f;
+	float y = 0.f;
+	auto frame = [&](double step, float pixels_, bool down) {
+		io.DeltaTime = 1.f / 60.f;
+		io.AddMousePosEvent(left + static_cast<float>(step / 100.0 * line.width) + pixels_, y);
+		io.AddMouseButtonEvent(0, down);
+		// The press may be handled a frame after the move
+		for (int i = 0; i < 2; i++) {
+			ImGui::NewFrame();
+			ImGui::SetNextWindowPos({0.f, 100.f});
+			ImGui::SetNextWindowSize({600.f, 100.f});
+			ImGui::Begin("Playback", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove);
+			ImVec2 at = ImGui::GetCursorScreenPos();
+			left = at.x + 2.f + ImGui::GetStyle().GrabMinSize / 2.f;
+			y = at.y + ImGui::GetFrameHeight() / 2.f;
+			playback::stepSlider(player, line, "round", code);
+			ImGui::End();
+			ImGui::Render();
+		}
+		return player.cursor();
+	};
+	(void)frame(0, 0.f, false);
+	(void)frame(0, 0.f, false);
+	check(line.marks.breakpoints == timeline::Steps{30, 60} && line.marks.ticks.size() == 8,
+	      "step slider: marks (two ticks give way)");
+	(void)frame(45, 0.f, false);
+	check(player.cursor() == 0, "step slider: pointing moves nothing");
+	check(frame(45, 0.f, true) == 45 && frame(45, 0.f, false) == 45, "step slider: a click seeks");
+	// A step is 5.7 px here: without snapping these would be steps 29 and 61 (ImGui floors the mouse)
+	(void)frame(30, -3.6f, false);
+	check(frame(30, -3.6f, true) == 30, "step slider: a press near a mark snaps");
+	check(frame(30, -3.6f, false) == 30, "step slider: and stays there when released");
+	(void)frame(60, 4.6f, false);
+	check(frame(60, 4.6f, true) == 60, "step slider: from the other side too");
+	check(frame(70, 0.f, true) == 70, "step slider: dragging leaves the mark");
+	check(frame(30, 4.6f, true) == 31, "step slider: a drag does not snap");
+	check(frame(80, 0.f, true) == 80 && frame(80, 0.f, false) == 80, "step slider: a drag ends where it is");
+	player.play();
+	(void)frame(30, 3.f, false);
+	(void)frame(30, 3.f, true);
+	check(player.cursor() == 30 && !player.playing(), "step slider: a click pauses");
+	ImGui::DestroyContext(context);
+	ImGui::SetCurrentContext(previous);
+}
+
+// The tour: its steps on every tab, the keys, when it starts by itself and where its card goes
+// (web/src/app/shared/tour.spec.ts checks the same table and hash)
+void testTour() {
+	using namespace tour;
+	check(listingHash() == 0xEFC55A17U,
+	      std::format("tour: the texts are the web app's: {:x}", listingHash()));
+	auto titles = [](std::string_view tab, bool toolbar) {
+		std::string out;
+		for (const Step& s : steps(tab, toolbar)) {
+			out += std::format("{}{}{}", out.empty() ? "" : " ", s.id, s.tab.empty() ? "" : "/");
+			out += s.tab;
+		}
+		return out;
+	};
+	check(titles("sort", false) == "choose play explain edit find" &&
+	          titles("structures", false) == "choose play explain edit find" &&
+	          titles("grid", true) == "choose play explain edit/grid find" &&
+	          titles("grid", false) == "choose play explain edit find" &&
+	          titles("graph", true) == "choose play explain edit/graph find",
+	      "tour: five steps, with the tab's own tools when it has them");
+	const std::vector<Step> all = steps("sort", false);
+	check(points(all[0], "tabs") && points(all[0], "controls") && !points(all[0], "control") &&
+	          points(all[4], "corner") && !points(all[1], "tabs"),
+	      "tour: what a step points at");
+
+	check(keyMove("Enter") == Move::Next && keyMove("ArrowRight") == Move::Next &&
+	          keyMove("ArrowLeft") == Move::Back && keyMove("Escape") == Move::Skip &&
+	          keyMove(" ") == Move::None && keyMove("z") == Move::None && keyMove("") == Move::None,
+	      "tour: the keys");
+	check(moved(0, Move::Next, 5) == 1 && moved(4, Move::Next, 5) == std::nullopt &&
+	          moved(3, Move::Back, 5) == 2 && moved(0, Move::Back, 5) == 0 &&
+	          moved(2, Move::Skip, 5) == std::nullopt && moved(2, Move::None, 5) == 2,
+	      "tour: on, back and out");
+
+	check(starts({}) && !starts({.saved = true}), "tour: only without settings of an earlier run");
+	check(!starts({.done = true}) && !starts({.saved = true, .done = true}) &&
+	          starts({.saved = true, .done = false}),
+	      "tour: not again once ended, again when the program was closed before its end");
+	check(!starts({.keeps = false}) && !starts({.automated = true}) && !starts({.content = true}) &&
+	          !starts({.keeps = false, .done = false}) && !starts({.done = false, .automated = true}) &&
+	          !starts({.done = false, .content = true}),
+	      "tour: never without settings, in automated runs or over opened content");
+
+	check(parseOption("on", 5) == 0 && parseOption("off", 5) == -1 && parseOption("1", 5) == 0 &&
+	          parseOption("5", 5) == 4,
+	      "tour: the option on, off and a step");
+	for (std::string_view bad : {"", "0", "6", "-1", "2x", "yes", "99999999999999999999"}) {
+		check(parseOption(bad, 5) == std::nullopt, std::format("tour: the option {} is refused", bad));
+	}
+
+	const Rect window{0.f, 0.f, 1000.f, 700.f};
+	const Rect card{0.f, 0.f, 300.f, 150.f};
+	auto put = [&](std::vector<Rect> targets, Rect in) {
+		const Rect r = place(targets, card, in, 10.f);
+		check(r.width == card.width && r.height == card.height, "tour: the card keeps its size");
+		return std::pair{r.x, r.y};
+	};
+	using At = std::pair<float, float>;
+	check(put({}, window) == At{350.f, 275.f}, "tour: no target: the middle");
+	check(put({{200.f, 0.f, 600.f, 40.f}}, window) == At{350.f, 50.f}, "tour: below a bar at the top");
+	check(put({{200.f, 600.f, 600.f, 100.f}}, window) == At{350.f, 440.f}, "tour: above a bar at the bottom");
+	check(put({{0.f, 40.f, 250.f, 600.f}}, window) == At{260.f, 40.f}, "tour: right of a left panel");
+	check(put({{700.f, 0.f, 300.f, 700.f}}, window) == At{390.f, 10.f}, "tour: left of a right panel");
+	check(put({{960.f, 0.f, 40.f, 30.f}}, window) == At{690.f, 40.f}, "tour: kept inside the window");
+	check(put({{300.f, 100.f, 400.f, 60.f}, {300.f, 300.f, 400.f, 60.f}}, window) == At{350.f, 370.f},
+	      "tour: beside the last target");
+	check(put({{300.f, 400.f, 400.f, 60.f}, {300.f, 300.f, 400.f, 60.f}}, window) == At{350.f, 140.f},
+	      "tour: not over another target");
+	const Rect phone{0.f, 0.f, 320.f, 600.f};
+	check(put({{5.f, 90.f, 310.f, 505.f}}, phone) == At{10.f, 10.f} &&
+	          put({{5.f, 50.f, 310.f, 500.f}}, phone) == At{10.f, 440.f},
+	      "tour: no room beside it: at the edge with more room");
+	check(put({}, {0.f, 0.f, 200.f, 100.f}) == At{10.f, 10.f}, "tour: a window smaller than the card");
+}
+
 } // namespace
 
 int main() {
@@ -1691,5 +1945,8 @@ int main() {
 	testTools();
 	testContextMenuTable();
 	testContextMenus();
+	testTimeline();
+	testStepSlider();
+	testTour();
 	return test::report("gui_logic_test");
 }

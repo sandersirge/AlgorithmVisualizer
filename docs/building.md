@@ -159,8 +159,8 @@ AddressSanitizer and UndefinedBehaviorSanitizer. MinGW has no AddressSanitizer; 
   --ignore-missing`):
 
 ```shell
-git tag -s v1.3.0 -m "Algorithm Visualizer 1.3.0"
-git push origin v1.3.0
+git tag -s v1.4.0 -m "Algorithm Visualizer 1.4.0"
+git push origin v1.4.0
 ```
 
 ## 7. Troubleshooting

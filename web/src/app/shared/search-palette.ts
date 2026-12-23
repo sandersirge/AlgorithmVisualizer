@@ -32,6 +32,7 @@ import { notify } from './status-bar';
 import { changeView, currentView } from './theme';
 import { ToolIcon } from './tool-bar';
 import { ShortcutTab, shortcutsOpen } from './toolbar';
+import { showTour } from './tour';
 
 const ROUTES: Record<ShortcutTab, string> = {
   sort: '/sorting',
@@ -512,6 +513,8 @@ export class SearchPalette {
         return setAllSections('right', id === 'unfold');
       case 'help':
         return shortcutsOpen.set(true);
+      case 'tour':
+        return showTour();
       case 'about':
         return this.viewSettings.emit();
       case 'link':

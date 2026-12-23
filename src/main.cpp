@@ -67,6 +67,8 @@ Screenshots (the window opens, renders a few frames, saves the picture and close
                           data structures tab: ops="insert 5 3 8, delete 3", size=N, seed=N;
                           any tab: code=python (the Python view next to the pseudocode)
                           graph, grid tab: tool=edge, tool=weight, ...; any tab: help=on (the shortcuts)
+  --option breakpoint=5,9 breakpoints on these pseudocode lines, marked on the step slider
+  --option hover_step=N   the step slider's tooltip, as with the mouse over step N
   --preset P              grid maze or graph preset by index
   --hide left|right|both  collapse side panels
   --option layout.left_open=off, layout.right_width=500, reduced_motion=on: panel widths and state
@@ -75,6 +77,7 @@ Screenshots (the window opens, renders a few frames, saves the picture and close
   --option status_bar=off hide the status bar at the bottom
   --option menu=B         the open right-click menu: graph tab a node, menu=B-C an edge, menu=empty;
                           grid tab a cell, menu=X,Y
+  --option tour=on|N      the first-run tour, from its start or at step N
   --option focus=on       focus mode: the drawing fills the window, without panels and toolbar
   --option search=TEXT    the open search palette with this text (empty: the recent algorithms and the tab's)
   --step N                jump to playback step N

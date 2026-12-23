@@ -68,6 +68,7 @@ const CASES: [ShortcutTab, string, string][] = [
   ['sort', 'race', 'action/view_race'],
   ['sort', 'light', 'action/theme_light'],
   ['sort', 'fullscreen', 'action/focus_on'],
+  ['sort', 'tour', 'action/tour'],
   ['sort', 'go to', 'action/tab_grid action/tab_graph action/tab_structures'],
   ['sort', 'xyzzy', ''],
 ];
@@ -77,7 +78,7 @@ const ids = (tab: ShortcutTab, query: string, recent: string[] = []): string[] =
 
 describe('search', () => {
   it('has the tables of the desktop app', () => {
-    expect(searchListingHash().toString(16)).toBe('3226b01d');
+    expect(searchListingHash().toString(16)).toBe('81daf4ac');
   });
 
   it.each(CASES)('in %s: "%s"', (tab, query, first) => {
@@ -163,7 +164,7 @@ describe('search', () => {
         .join(' ');
     expect(has({})).toBe(
       'tab_grid tab_graph tab_structures play restart end random view_race view_benchmark ' +
-        'theme_light palette_safe motion_off focus_on fold unfold help about',
+        'theme_light palette_safe motion_off focus_on fold unfold help tour about',
     );
     expect(
       has({
@@ -178,7 +179,7 @@ describe('search', () => {
       }),
     ).toBe(
       'tab_sort tab_grid tab_structures play restart end random undo redo theme_dark ' +
-        'palette_standard motion_on focus_off link help about',
+        'palette_standard motion_on focus_off link help tour about',
     );
     expect(has({ view: 'benchmark' })).toContain('play view_animation view_race theme');
     expect(has({ tab: 'grid', view: 'race' })).toContain('random view_animation theme');

@@ -11,13 +11,13 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { pageCommands, searchOpen, typeAhead } from './shared/commands';
 import { SEARCH_ICON, focusMode, setFocusMode } from './shared/focus';
 import { escapeLeaves } from './shared/panel-layout';
 import { Panels, changePanels, panelState } from './shared/panels';
 import { SearchPalette } from './shared/search-palette';
-import { Settings } from './shared/settings';
+import { Settings, urlOptions } from './shared/settings';
 import { ShortcutList } from './shared/shortcut-list';
 import { StatusFooter, statusBarSetting } from './shared/status-footer';
 import {
@@ -32,6 +32,16 @@ import {
   themeVersion,
 } from './shared/theme';
 import { ToolIcon } from './shared/tool-bar';
+import {
+  TOUR_DONE,
+  TOUR_WORDS,
+  showTour,
+  storedSettings,
+  tourOption,
+  tourStarts,
+  tourSteps,
+} from './shared/tour';
+import { TourCard } from './shared/tour-card';
 
 /** A dialog or an open menu */
 function popupOpen(): boolean {
@@ -50,6 +60,7 @@ function popupOpen(): boolean {
     ShortcutList,
     SearchPalette,
     ToolIcon,
+    TourCard,
   ],
   host: {
     '[class.focus-mode]': 'focus()',
@@ -144,6 +155,9 @@ function popupOpen(): boolean {
               (change)="showStatusBar($any($event.target).checked)"
             />Status bar</label
           >
+          <button type="button" title="What is where, in five short steps" (click)="startTour()">
+            {{ tourWords.show }}
+          </button>
         </div>
       </details>
       <a
@@ -159,6 +173,7 @@ function popupOpen(): boolean {
       <app-status-bar />
     }
     <app-shortcut-list />
+    <app-tour />
     <!-- Loaded on its own: it knows every algorithm, the pages load only theirs -->
     @defer (when searchOpen(); prefetch on idle) {
       <app-search-palette (viewSettings)="showView()" />
@@ -408,9 +423,13 @@ export class App {
     // Reduce motion (View) also ends the fades of buttons, tabs and pages (styles.scss)
     effect(() => setReducedMotion(this.panels().reducedMotion));
 
+    this.launchTour();
+
     // Ctrl+K (Cmd+K) also while typing in a field, and never the browser's own search. Before the
     // palette's handler, which then takes every key.
     const key = (e: KeyboardEvent): void => {
+      // The tour takes every key: no shortcut fires behind it
+      if (this.tour().key(e)) return;
       const command = e.ctrlKey || e.metaKey;
       const search = command && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k';
       // Asked for and not there yet: what is typed is for its field
@@ -433,6 +452,39 @@ export class App {
     inject(DestroyRef).onDestroy(() =>
       window.removeEventListener('keydown', key, { capture: true }),
     );
+  }
+
+  private readonly tour = viewChild.required(TourCard);
+  protected readonly tourWords = TOUR_WORDS;
+
+  /** The tour by itself on the very first visit, or as ?tour= says, once the page is there */
+  private launchTour(): void {
+    const options = [...urlOptions().keys()].filter((name) => name !== 'tour');
+    const asked = tourOption(tourSteps('', false).length);
+    const done = Settings.shared.get(TOUR_DONE);
+    const stored = storedSettings();
+    const first = tourStarts({
+      keeps: Settings.shared.persistent && stored !== null,
+      saved: stored !== '',
+      done: done === undefined ? null : done !== 'false',
+      automated: navigator.webdriver,
+      content: options.length > 0,
+    });
+    if (asked === -1 || (asked === null && !first)) return;
+    const router = inject(Router);
+    const loaded = router.events.subscribe((e) => {
+      if (!(e instanceof NavigationEnd)) return;
+      loaded.unsubscribe();
+      // Closed before its end, it is there again next time; one that was asked for says nothing
+      if (asked === null) Settings.shared.set(TOUR_DONE, false);
+      showTour(asked ?? 0);
+    });
+  }
+
+  /** From the View menu, which gets the focus back afterwards */
+  protected startTour(): void {
+    this.closeView(true);
+    showTour();
   }
 
   private readonly injector = inject(Injector);

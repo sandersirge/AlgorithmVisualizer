@@ -28,6 +28,7 @@ CASES = [
     ("focus-mode", ["--mode", "2", "--algorithm", "dijkstra", "--step", "12", "--option", "focus=on"]),
     ("graph-menu", ["--mode", "2", "--option", "menu=A"]),
     ("grid-menu", ["--mode", "1", "--option", "menu=10,10"]),
+    ("tour", ["--mode", "2", "--option", "tour=4"]),
     ("search-palette", ["--mode", "0", "--option", "search=flow"]),
     ("benchmark", ["--mode", "0", "--view", "benchmark", "--algorithm", "merge"]),
     ("race", ["--mode", "0", "--view", "race", "--step", "150"]),

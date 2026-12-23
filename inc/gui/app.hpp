@@ -5,6 +5,7 @@
 #include "gui/mode.hpp"
 #include "gui/panel_layout.hpp"
 #include "gui/search.hpp"
+#include "gui/tour.hpp"
 
 #include <SFML/Graphics/RenderWindow.hpp>
 #include <SFML/Graphics/Texture.hpp>
@@ -105,9 +106,24 @@ private:
 	void searchPalette();
 	void choose(const search::Entry& entry);
 	void doAction(std::string_view id);
+	// The short tour (app_tour.cpp; its steps and rules: gui/tour.hpp): starting it at a step, ending it
+	// (done: it does not start by itself again), its keys and buttons, and drawing it over everything. It
+	// opens panels and cards for a step in the live layout; what was there is kept and put back.
+	void startTour(int step);
+	void endTour(bool done);
+	void showTourStep(int step);
+	void restoreTourPanels();
+	void moveTour(tour::Move move);
+	void tourKey(const sf::Event::KeyPressed& key);
+	std::vector<tour::Step> tourSteps() const;
+	bool tourPoints(std::string_view part) const;
+	std::vector<tour::Rect> tourTargets() const;
+	void tourScroll(panel_layout::Side side);
+	void tourCard();
 	// Keys the app handles itself (quit, panels, about). Returns true when used.
 	bool appKey(const sf::Event::KeyPressed& key);
 	Mode& mode() { return *modes_[static_cast<size_t>(active_)]; }
+	const Mode& mode() const { return *modes_[static_cast<size_t>(active_)]; }
 	void applySettings(const Settings& settings);
 	// Saves the settings (unless taking a screenshot) and closes the window
 	void quit();
@@ -164,6 +180,20 @@ private:
 	int searchSelected_ = 0;
 	bool searchScroll_ = false; // bring the selected result into view
 	std::vector<std::string> recent_;
+	// The tour while it is shown: its step and what to put back; whether it was ended before (setting
+	// app.tour_done, not saved while unknown); where the panels' targets were drawn; the panels' scroll
+	// positions to go back to
+	struct Tour {
+		panel_layout::State layout;
+		bool focus = false;
+		int at = 0;
+		tour::Step step;
+	};
+	std::optional<Tour> tour_;
+	std::vector<std::string> tourUnfolded_; // the cards it unfolded, by key
+	std::optional<bool> tourDone_;
+	tour::Rect tourTabs_, tourControls_, tourSearch_;
+	std::array<std::optional<float>, 2> tourScroll_;
 	float scaleSetting_ = 0.f;           // interface scale chosen by the user; 0 = automatic
 	std::filesystem::path settingsFile_; // empty: settings are not kept (screenshots)
 

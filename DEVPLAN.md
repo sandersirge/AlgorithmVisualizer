@@ -7,8 +7,8 @@ item says what to do, why, roughly how big it is (**S** = an evening, **M** = a 
 ## Progress
 
 Items marked **done** below are released: phase 1 in v1.1.0, 2.1, 2.2, 2.4 and 2.5 in v1.2.0, and
-2.3, 2.6, 2.7, 2.9, 2.10, all of phase 3 and the web version (4.4) in v1.3.0. 2.8, 4.1, 4.2, 4.3,
-4.6 and the interface pass below are done and not released yet. Notes:
+2.3, 2.6, 2.7, 2.9, 2.10, all of phase 3 and the web version (4.4) in v1.3.0, and 2.8, 4.1, 4.2, 4.3, 4.6 and the interface
+passes below in v1.4.0. Notes:
 
 - 1.2: `cppcoreguidelines-avoid-reference-coroutine-parameters` is *not* enabled. Every algorithm
   takes its long-lived tracer (and graph or problem) by reference, so the check would flag ~60
@@ -142,7 +142,14 @@ Items marked **done** below are released: phase 1 in v1.1.0, 2.1, 2.2, 2.4 and 2
   file dialogs (`gui/file_dialog`, own thread, no shell); shared playback icons, checkboxes and radio
   buttons (`gui/ui_controls`, `shared/media-icon.ts`); the explanation panel starts with Current step
   and Pseudocode, with Complexity folded; status "Ready" at step 0. Open: try the dialogs on macOS and
-  on Linux with a real zenity/kdialog; ideas left: marks on the step slider, first-run tour.
+  on Linux with a real zenity/kdialog; ideas left: none.
+- Marks on the step slider: shared logic in `core/timeline.hpp` and `shared/timeline.ts` with the same
+  test table. Only recorded steps are marked; ticks thin out like a ruler (1, 2, 5, 10, ...) and
+  breakpoint marks merge below 12 px. The tooltip shows the pseudocode line, not the caption, because
+  captions need the state at that step.
+- First-run tour: steps as a data table (`gui/tour.cpp`, `shared/tour.ts`) compared by a hash in both
+  tests; `app.tour_done` remembers it; it starts by itself only without earlier settings, and panels
+  opened for a step never change the saved layout.
 - Right-click menu, focus mode and search (not a numbered item). Menu: items, order and enabled rules
   are data (`gui/context_menu`, `shared/context-menu.ts`), compared by a hash over sample states in
   both tests; every action uses the existing edit and undo code. Focus mode: rules in

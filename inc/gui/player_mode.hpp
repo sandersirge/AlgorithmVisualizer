@@ -28,13 +28,15 @@
 template <typename State>
 class PlayerMode : public Mode {
 public:
-	void playback() override { playback::bar(player_, stepUnit()); }
+	void playback() override { playback::bar(player_, timeline_, stepUnit(), pseudocode()); }
 	void seek(std::size_t step) override {
 		player_.seek(step);
 		player_.holdAtGate();
 	}
 	// quiz=on: quiz mode; progress=F: the step shown is drawn F (0..1) of the way through its animation
-	// (used by --screenshot --option); code=python|pseudocode: what the code box shows (all tabs)
+	// (used by --screenshot --option); code=python|pseudocode: what the code box shows (all tabs);
+	// breakpoint=5 or 5,9: breakpoints on these pseudocode lines (as numbered in the info panel);
+	// hover_step=N: the step slider's tooltip as if the mouse was over step N
 	bool setOption(std::string_view name, std::string_view value) override {
 		if (name == "code") {
 			ui::CodeView view{};
@@ -42,6 +44,18 @@ public:
 				return false;
 			}
 			ui::setCodeView(view);
+			return true;
+		}
+		if (name == "breakpoint") {
+			return setBreakpointLines(value);
+		}
+		if (name == "hover_step") {
+			std::size_t step = 0;
+			auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), step);
+			if (error != std::errc{} || end != value.data() + value.size()) {
+				return false;
+			}
+			timeline_.shownStep = step;
 			return true;
 		}
 		if (name == "progress") {
@@ -390,6 +404,28 @@ protected:
 	int hoveredFrame_ = -1;
 
 private:
+	// Breakpoints from "5" or "5,9" (1-based line numbers). Returns false (nothing changed) for a line the
+	// pseudocode does not have.
+	bool setBreakpointLines(std::string_view value) {
+		std::vector<bool> lines(pseudocode().size(), false);
+		for (const char *at = value.data(), *end = at + value.size();; at++) {
+			std::size_t line = 0;
+			auto [next, error] = std::from_chars(at, end, line);
+			if (error != std::errc{} || line < 1 || line > lines.size() || (next != end && *next != ',')) {
+				return false;
+			}
+			lines[line - 1] = true;
+			at = next;
+			if (at == end) {
+				break;
+			}
+		}
+		breakpoints_ = std::move(lines);
+		breakpointsFor_ = &pseudocode();
+		player_.setBreakpoints(breakpoints_);
+		return true;
+	}
+
 	static std::string plainText(const Caption& caption) {
 		std::string text;
 		for (const CaptionPart& part : caption) {
@@ -493,6 +529,7 @@ private:
 	int quizRight_ = 0;
 	int quizAsked_ = 0;
 
+	playback::Timeline timeline_; // the marks on the step slider
 	std::string prefix_;
 	std::vector<bool> breakpoints_;                                 // by pseudocode line
 	const std::vector<std::string_view>* breakpointsFor_ = nullptr; // the pseudocode they belong to

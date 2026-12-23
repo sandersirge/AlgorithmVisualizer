@@ -106,6 +106,7 @@ constexpr Action ACTIONS[] = {
     {"unfold", "Expand all sections", "unfold cards open", ""},
     {"link", "Copy link to this view", "share url address", "", App::Web},
     {"help", "Keyboard shortcuts", "keys help hotkeys", "?"},
+    {"tour", "Show the tour", "introduction guide tutorial walkthrough", ""},
     {"about", "About and view settings", "version help preferences options text size", "F1", App::Desktop},
     {"about", "View settings", "preferences options text size status bar", "", App::Web},
 };

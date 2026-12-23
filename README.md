@@ -44,6 +44,9 @@ for the panels.
   as a line, and a fading glow on the cells changed by the last steps.
 - **Breakpoints:** click a pseudocode line (a red dot appears) and playing pauses each time that line
   runs, e.g. on every swap or every merge. Click it again to remove it.
+- **Step slider:** ticks show where each pass, merge or node expansion starts, and triangles where a
+  step hits a breakpoint. Point at it to see the step number, the unit and the pseudocode line; a click
+  next to a breakpoint mark jumps to it.
 - **Call stack:** recursive algorithms (merge, in-place merge, quick and 3-way quick sort, introsort,
   pdqsort, stooge, bitonic, MSD radix, IDA*, Tarjan) list their active calls, innermost on top: `mergeSort(0, 14)` inside
   `mergeSort(0, 29)`. Hover a row to see what that call works on (its range under the bars, or its
@@ -288,6 +291,10 @@ npx ng test --watch=false
 | F1 | about: version, links and licences |
 | Ctrl+ / Ctrl- / Ctrl+0 | larger / smaller / automatic interface size |
 | Ctrl+Q | exit (or the Exit button at the bottom of the left panel) |
+
+**First-run tour:** on the first start five short tips point at the main controls. Enter or Right goes
+on, Left goes back, Esc ends it. Start it again from About > *Show the tour* (web: the View menu) or
+by searching for "tour".
 
 **Search** (Ctrl+K, or the magnifier) finds any algorithm, data structure, maze, graph preset or action
 by name, abbreviation or topic, such as `a*`, `dstar`, `quick 3`, `mst` or `max flow`. Open it with a

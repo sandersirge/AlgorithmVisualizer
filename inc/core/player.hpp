@@ -47,6 +47,7 @@ public:
 		gatedAt_ = NONE;
 		gateOpenAt_ = NONE;
 		jumps_++;
+		runs_++;
 	}
 
 	// Drops the generator (do this before destroying the data it reads)
@@ -228,6 +229,8 @@ public:
 	// Counts the jumps: load() and every seek (also restart() and toEnd()). Stepping one event at a time
 	// does not count, so the drawing can animate single steps and land jumps at once (see StepClock).
 	std::size_t jumps() const { return jumps_; }
+	// Counts the runs loaded, so what is kept per run (the step slider's marks) knows when to start over
+	std::size_t runs() const { return runs_; }
 
 private:
 	static constexpr std::size_t NONE = static_cast<std::size_t>(-1);
@@ -298,6 +301,7 @@ private:
 	std::size_t keyframeSpacing_ = FIRST_KEYFRAME_SPACING;
 	std::size_t cursor_ = 0;
 	std::size_t jumps_ = 0;
+	std::size_t runs_ = 0;
 	std::size_t limit_ = DEFAULT_LIMIT;
 	bool finished_ = true;
 	bool limitReached_ = false;

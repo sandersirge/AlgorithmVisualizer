@@ -109,10 +109,11 @@ export function snap(
   distance = SNAP_DISTANCE,
 ): number | null {
   let best: number | null = null;
-  let closest = distance;
+  let closest = distance + 2 * ROUNDING; // exactly at the limit is still within reach
   for (const step of marks) {
     const away = Math.abs(position(step, total, width) - x);
-    if (away < closest || (away === closest && best === null)) {
+    // Halfway between two marks: the first
+    if (away < closest - ROUNDING) {
       closest = away;
       best = step;
     }

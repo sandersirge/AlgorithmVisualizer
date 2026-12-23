@@ -96,10 +96,10 @@ inline Marks layout(const Steps& starts, const Steps& breaks, std::size_t total,
 inline std::optional<std::size_t> snap(double x, const Steps& marks, std::size_t total, double width,
                                        double distance = SNAP_DISTANCE) {
 	std::optional<std::size_t> best;
-	double closest = distance;
+	double closest = distance + 2.0 * ROUNDING; // exactly at the limit is still within reach
 	for (std::uint32_t step : marks) {
 		double away = std::abs(position(step, total, width) - x);
-		if (away < closest || (away == closest && !best)) {
+		if (away < closest - ROUNDING) { // halfway between two marks: the first, on every compiler
 			closest = away;
 			best = step;
 		}
